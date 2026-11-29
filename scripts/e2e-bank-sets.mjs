@@ -1,0 +1,80 @@
+import { chromium } from 'playwright-core'
+
+const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+await page.goto(BASE)
+// 清空题库与套卷缓存，从零开始
+await page.evaluate(() => {
+  for (const k of ['bank', 'papers']) {
+    localStorage.removeItem(`xingce-cache-v1-${k}`)
+    localStorage.removeItem(`xingce-deleted-v1-${k}`)
+  }
+})
+await page.goto(BASE + '#/question-bank')
+await page.waitForSelector('.page-title', { timeout: 8000 })
+
+const r = {}
+// 空库 → 载入官方题库
+await page.getByRole('button', { name: /载入官方题库/ }).first().click()
+await page.waitForTimeout(1000)
+page.once('dialog', async (d) => { await d.accept() })
+await page.getByRole('button', { name: /确认入库/ }).click()
+await page.waitForTimeout(2500)
+
+// 1. 左右分栏存在
+r.workbench = await page.locator('.qb-workbench').count()
+r.sidebarVisible = await page.locator('.qb-sidebar').isVisible()
+// 2. 套卷列表：130 题应聚合成 1 套
+r.setCount = await page.locator('.qb-set-item').count()
+r.setMeta = (await page.locator('.qb-set-item .qb-set-meta').first().textContent() || '').trim()
+// 3. 右侧详情显示题目
+r.detailTitle = (await page.locator('.qb-detail .pw-detail-title').textContent() || '').trim()
+r.bankItems = await page.locator('.bank-item').count()
+// 4. 右侧不再有「推送到错题」
+r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).count()
+// 5. 左侧有「推送到前台」
+r.pushToFront = await page.getByRole('button', { name: /推送到前台/ }).count()
+
+// 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
+await page.getByRole('button', { name: /推送到前台/ }).first().click()
+await page.waitForTimeout(800)
+r.publishedChip = await page.locator('.qb-published').count()
+r.papersCached = await page.evaluate(() => {
+  const raw = localStorage.getItem('xingce-cache-v1-papers')
+  if (!raw) return 0
+  try { return JSON.parse(raw).length } catch { return -1 }
+})
+
+// 7. 点击「开始刷题」→ 跳转到在线刷题并进入 runner
+await page.getByRole('button', { name: /开始刷题/ }).click()
+await page.waitForTimeout(1200)
+r.urlAfterStart = page.url()
+r.runnerVisible = await page.locator('.pe-topbar').count().catch(() => 0)
+r.errors = errors
+
+console.log(JSON.stringify(r, null, 2))
+
+const ok = r.workbench === 1
+  && r.sidebarVisible
+  && r.setCount === 1
+  && /130 题/.test(r.setMeta)
+  && r.bankItems === 20
+  && r.pushToMistake === 0
+  && r.pushToFront === 1
+  && r.publishedChip === 1
+  && r.papersCached >= 1
+  && /online-practice/.test(r.urlAfterStart)
+  && r.runnerVisible >= 1
+  && r.errors.length === 0
+await browser.close()
+if (!ok) {
+  console.error('E2E FAIL: 套卷分栏 / 推送到前台 / 进入刷题 验证未通过')
+  process.exit(1)
+}
+console.log('E2E PASS: 套卷分栏 + 推送到前台 + 点击进入刷题验证通过')

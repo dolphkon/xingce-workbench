@@ -11,6 +11,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const SCRIPTS = [
   'e2e-workbench.mjs',
   'e2e-bank-import.mjs',
+  'e2e-bank-sets.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {

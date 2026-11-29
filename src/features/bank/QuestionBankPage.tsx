@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { useNavigate } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
-import { put, remove } from '../../lib/db'
+import { put, readCachedAll, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText, pluralDays } from '../../lib/utils'
-import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion } from '../../types'
+import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { normalizeBankImport } from '../../lib/bankImport'
+import { bankSetToPaper, groupBankIntoSets, type BankSet } from '../../lib/bankSets'
 import BankForm from './BankForm'
 import AnswerManager from './AnswerManager'
 import SmartComposePanel from './SmartComposePanel'
@@ -20,9 +21,12 @@ export default function QuestionBankPage() {
   const navigate = useNavigate()
   const { items, error, refresh } = useCollection('bank')
   const { items: mistakes } = useCollection('mistakes')
+  const { items: papers, refresh: refreshPapers } = useCollection('papers')
   const [keyword, setKeyword] = useState('')
   const [moduleFilter, setModuleFilter] = useState<string>('全部')
   const [categoryFilter, setCategoryFilter] = useState<string>('全部')
+  // 当前选中的套卷（按 source 聚合），默认取题数最多的一套
+  const [activeSetId, setActiveSetId] = useState<string | null>(null)
   const [editing, setEditing] = useState<BankQuestion | 'new' | null>(null)
   const [deleting, setDeleting] = useState<BankQuestion | null>(null)
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
@@ -53,7 +57,14 @@ export default function QuestionBankPage() {
   const parsingRef = useRef(false)
   const pasteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const filtered = useMemo(() => items.filter((item) => {
+  // 套卷聚合：按 source 前缀分组；papers 中同名套卷视为已推送到前台
+  const publishedNames = useMemo(() => new Set(papers.map((p) => p.title)), [papers])
+  const sets = useMemo(() => groupBankIntoSets(items, publishedNames), [items, publishedNames])
+  const activeSet = sets.find((s) => s.id === activeSetId) ?? sets[0] ?? null
+
+  // 列表数据源 = 当前套卷的题目（无套卷时回退全库）
+  const scopedItems = activeSet ? activeSet.questions : items
+  const filtered = useMemo(() => scopedItems.filter((item) => {
     if (moduleFilter !== '全部' && item.module !== moduleFilter) return false
     if (categoryFilter !== '全部' && item.category !== categoryFilter) return false
     if (keyword.trim()) {
@@ -61,7 +72,7 @@ export default function QuestionBankPage() {
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
-  }).sort((a, b) => b.createdAt - a.createdAt), [items, keyword, moduleFilter, categoryFilter])
+  }).sort((a, b) => b.createdAt - a.createdAt), [scopedItems, keyword, moduleFilter, categoryFilter])
 
   // 筛选变化后回到第一页，避免停在第 N 页却没结果
   useEffect(() => { setPage(1) }, [keyword, moduleFilter, categoryFilter])
@@ -73,12 +84,12 @@ export default function QuestionBankPage() {
     [filtered, currentPage, pageSize],
   )
 
-  // 模块分布统计（基于全量题库，不受筛选影响）
+  // 模块分布统计（基于当前套卷，不受筛选影响）
   const moduleStats = useMemo(() => {
     const map = new Map<string, number>()
-    items.forEach((q) => map.set(q.module, (map.get(q.module) ?? 0) + 1))
+    scopedItems.forEach((q) => map.set(q.module, (map.get(q.module) ?? 0) + 1))
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
-  }, [items])
+  }, [scopedItems])
 
   /** 统一更新待识别图片：同时同步 state 与 ref */
   const applyDraft = (next: DraftImage[]) => {
@@ -183,9 +194,18 @@ export default function QuestionBankPage() {
     setParseProgress({ percent: 0, stage: '' })
   }
 
-  const pushToMistake = (question: BankQuestion) => {
-    // 通过查询参数把题库题目 id 传给错题库，错题页读取后打开预填表单
-    navigate(`/mistakes?fromBank=${encodeURIComponent(question.id)}`)
+  /** 推送套卷到前台（在线刷题）：同 id 更新，重复推送不产生多份 */
+  const pushToFront = async (set: BankSet) => {
+    const existing = papers.find((p) => p.title === set.name) as Paper | undefined
+    await put('papers', bankSetToPaper(set, existing))
+    refreshPapers()
+  }
+
+  /** 点击套卷进入刷题：确保已推送，带上 activePaperId 直达在线刷题 */
+  const practiceSet = async (set: BankSet) => {
+    await pushToFront(set)
+    const paper = readCachedAll('papers').find((p) => p.title === set.name)
+    navigate('/online-practice', { state: { activePaperId: paper?.id, autoStart: true } })
   }
 
   const exportJson = () => {
@@ -322,25 +342,64 @@ export default function QuestionBankPage() {
         <span className="small muted">共 {filtered.length} 道</span>
       </div>
 
-      <div className="card">
-        <div className="card-body tight">
-          {items.length === 0 ? (
-            <EmptyState
-              icon="layers"
-              title="题库还是空的"
-              description="一键载入官方 130 题、上传图片识别入库，或手动新增一道题"
-              action={<button className="btn btn-primary" onClick={() => void loadOfficialBank()}><Icon name="download" size={15} /> 载入官方题库</button>}
-            />
-          ) : filtered.length === 0 ? (
-            <EmptyState
-              icon="search"
-              title="没有匹配的题目"
-              description="试试换个关键词，或清空筛选条件"
-              action={<button className="btn" onClick={clearFilters}><Icon name="x" size={15} /> 清空筛选</button>}
-            />
-          ) : (
-            <>
-              <div className="bank-list">
+      {items.length === 0 ? (
+        <div className="card"><div className="card-body tight">
+          <EmptyState
+            icon="layers"
+            title="题库还是空的"
+            description="一键载入官方 130 题、上传图片识别入库，或手动新增一道题"
+            action={<button className="btn btn-primary" onClick={() => void loadOfficialBank()}><Icon name="download" size={15} /> 载入官方题库</button>}
+          />
+        </div></div>
+      ) : (
+        <div className="qb-workbench">
+          {/* 左侧：套卷列表 */}
+          <aside className="qb-sidebar">
+            <div className="qb-sidebar-title"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></div>
+            <div className="qb-set-list">
+              {sets.map((set) => (
+                <div key={set.id} className={`qb-set-item${set.id === activeSet?.id ? ' active' : ''}`}>
+                  <button className="qb-set-main" onClick={() => setActiveSetId(set.id)} title={set.name}>
+                    <span className="qb-set-title">{set.name}</span>
+                    <span className="qb-set-meta">{set.count} 题 · {set.answeredCount} 有答案</span>
+                  </button>
+                  <div className="qb-set-actions">
+                    {set.published && <span className="chip chip-success qb-published">已前台</span>}
+                    <button className="qb-push-btn" onClick={() => void pushToFront(set)} title="推送到在线刷题">
+                      <Icon name="target" size={12} /> 推送到前台
+                    </button>
+                    <button className="icon-btn" onClick={() => void practiceSet(set)} title="进入刷题界面"><Icon name="play" size={14} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+
+          {/* 右侧：套卷详情 */}
+          <div className="qb-detail">
+            <div className="qb-detail-head">
+              <div className="qb-detail-title-wrap">
+                <h3 className="pw-detail-title">{activeSet?.name ?? '题目列表'}</h3>
+                <div className="pw-detail-sub muted small">{activeSet?.count ?? 0} 道套卷题 · {filtered.length} 道匹配筛选</div>
+              </div>
+              <div className="pw-detail-actions">
+                <button className="btn btn-primary btn-sm" disabled={!activeSet} onClick={() => { if (activeSet) void practiceSet(activeSet) }}><Icon name="play" size={14} /> 开始刷题</button>
+                <button className="btn btn-sm" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={14} /> 答案管理</button>
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-body tight">
+                {filtered.length === 0 ? (
+                  <EmptyState
+                    icon="search"
+                    title="没有匹配的题目"
+                    description="试试换个关键词，或清空筛选条件"
+                    action={<button className="btn" onClick={clearFilters}><Icon name="x" size={15} /> 清空筛选</button>}
+                  />
+                ) : (
+                  <>
+                    <div className="bank-list">
                 {paged.map((item) => (
                   <div className="bank-item" key={item.id}>
                     <div className="bank-item-head">
@@ -367,7 +426,6 @@ export default function QuestionBankPage() {
                     {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
                     {item.source && <div className="bank-item-source">{item.source}</div>}
                     <div className="bank-item-actions">
-                      <button className="btn btn-sm btn-primary" onClick={() => pushToMistake(item)}><Icon name="target" size={13} /> 推送到错题</button>
                       <button className="btn btn-sm" onClick={() => setJsonView(item)}><Icon name="filetext" size={13} /> 查看 JSON</button>
                       <button className="icon-btn" title="编辑" onClick={() => setEditing(item)}><Icon name="edit" size={16} /></button>
                       <button className="icon-btn danger" title="删除" onClick={() => setDeleting(item)}><Icon name="trash" size={16} /></button>
@@ -382,10 +440,13 @@ export default function QuestionBankPage() {
                   <button className="btn btn-sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
                 </div>
               )}
-            </>
-          )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 图片识别入库弹窗 */}
       {importOpen && (

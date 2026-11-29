@@ -24,6 +24,8 @@ export default function OnlinePracticePage() {
   const [confirmDeletePaper, setConfirmDeletePaper] = useState<Paper | null>(null)
   const [composeOpen, setComposeOpen] = useState(false)
   // 从题库管理页推送过来时，直接选中刚生成的套卷
+  // fromBank=true 表示从题库套卷跳转而来，需直接进入刷题界面
+  const autoStart = (location.state as { activePaperId?: string; autoStart?: boolean } | null)?.autoStart === true
   const [activePaperId, setActivePaperId] = useState<string | null>(
     () => (location.state as { activePaperId?: string } | null)?.activePaperId ?? null,
   )
@@ -32,6 +34,12 @@ export default function OnlinePracticePage() {
   useEffect(() => {
     if (!activePaperId && papers.length > 0) setActivePaperId(papers[0].id)
   }, [papers, activePaperId])
+  // 题库「开始刷题」跳来时，自动进入对应套卷的答题界面
+  useEffect(() => {
+    if (!autoStart || !activePaperId || papers.length === 0) return
+    const paper = papers.find((p) => p.id === activePaperId)
+    if (paper) setActivePaper(paper)
+  }, [autoStart, activePaperId, papers])
 
   const renamePaper = async (paper: Paper, title: string) => {
     await put('papers', { ...paper, title, updatedAt: Date.now() })

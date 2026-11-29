@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 1 个浏览器用例（试卷后台工作台）。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 3 个浏览器用例（试卷后台工作台 / 官方题库导入 / 题库套卷分栏与推送到前台）。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -287,8 +287,8 @@ src/
     │   ├── QuestionReviewModal.tsx   # 单题校对弹窗（题干/选项/答案/题型/解析编辑与校验），试卷工作台使用
     │   └── PaperExamRunner.tsx       # 在线试卷考试运行器：答题卡/计时/草稿/标记收藏，sessionStorage 刷新恢复作答进度，交卷清草稿，成绩报告含正确率环 + 模块维度统计，报告可导出 Markdown
     ├── bank/                         # 题库后台管理
-    │   ├── QuestionBankPage.tsx      # 顶部入口：图片识别入库/列表筛选/JSON查看/推送错题/答案管理/智能组卷
-    │   ├── BankForm.tsx              # 题库题目手动新增/编辑表单
+│   ├── QuestionBankPage.tsx      # 左右分栏：左侧套卷列表(推送到前台/进入刷题) + 右侧该套卷题目详情/筛选/答案管理/智能组卷；图片识别入库/JSON 导入导出
+│   ├── BankForm.tsx              # 题库题目手动新增/编辑表单
     │   ├── AnswerManager.tsx         # 【新增】答案批量管理：答案表粘贴导入（匹配预览）+ 逐题录入 + 导出答案文本
     │   └── SmartComposePanel.tsx     # 【新增】智能组卷面板：四模式选择 + 题量/模块配置 + 生成套卷并进入在线刷题
     ├── mothers/
@@ -654,7 +654,8 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **llm.ts**：泛型 `runStructure<T>(text, systemPrompt, normalize, dedupKey, ...)` 为题库拆题唯一入口（`structureQuestionsForBank`），`BANK_SYSTEM_PROMPT` 约束六模块与字段名，`normalizeBankQuestion` 兼容多种返回格式。题库拆题去重键为 `material(80)+stem+options(100)`，因矫正后 `stem` 只剩设问句，单独用 stem 去重会误删多道同设问题。文档拆题相关的 `SYSTEM_PROMPT`/`structureQuestions`/`generateMarkdown`/`structureMarkdown`/`structureTemplateFill` 及 Markdown 中间层已于 2026-11-28 随文档链路一并移除。
 - **questionRefine.ts**：拆题结果确定性后处理（LLM 与规则兜底均调用）——① 从单行 `A.… B.… C.… D.…` 抽出 4 个独立选项并保留行内「答案：X」；② 将「文段 + 设问」拆成 `material`/`stem`（识别「对上述文段…」「根据上述材料…」「填入画横线…」等设问句型）；③ 答案字母去重/过滤非法字母、回填并清除残留标注；④ 答案 >1 字母自动改「多选题」；⑤ 模块填「常识」但内容有明确关键词时按内容纠正（片段阅读→言语理解、数据段落→资料分析等）。纯函数无副作用。
 - **BANK_SYSTEM_PROMPT 人工矫正锚点**：把用户人工校正后的「免密支付」言语理解题完整写入提示词作为 few-shot 示例，明确 material/stem 边界、4 条独立选项、答案只按原文回填不臆测。
-- **推送到错题**：`pushToMistake` 跳 `/mistakes?fromBank=<id>`；MistakesPage 的 `useEffect` 读参数 → `readCachedById('bank', id)` → 构造 Mistake（materialHtml 先转纯文本再与 stem 合并为题干、module→type、options/answer/analysis/images/source 带入；内嵌图片经 `extractImagesFromHtml` 并入 images，新 `uid()`）→ 打开预填 MistakeForm → 用 `replace` 移除 URL 参数防重复。
+- **套卷左右分栏 + 推送到前台（2026-11-29）**：`lib/bankSets.ts` 按 `source` 前缀（剥掉「· 第N题 · 官方答案」后缀）把散题聚合成套卷，`groupBankIntoSets` 生成稳定 ID（`set-<hash>`，保证刷新/推送幂等）与 published 标记，`bankSetToPaper` 套用 `bankQuestionToQuiz` 把一套题转成 Paper。题库页重构为左侧套卷列表 + 右侧该套卷题目详情（卡片复用 `.bank-item`，**移除逐题「推送到错题」按钮**）：套卷项「推送到前台」写入 `papers`（同 name 更新、不重复）→ 在线刷题可见并标记「已前台」；套卷项播放键 / 右侧「开始刷题」= 推送后带 `{activePaperId, autoStart:true}` 跳 `/online-practice`，`OnlinePracticePage` 读 `autoStart` 自动进入答题界面。筛选/统计改为基于当前套卷。E2E `scripts/e2e-bank-sets.mjs` 覆盖：分栏渲染/130题聚合为1套/推送到前台/已前台标记/papers 落库/进入 runner/零报错，全绿。
+- **推送到错题（历史入口，已从题库卡片移除，保留错题库侧）**：`pushToMistake` 跳 `/mistakes?fromBank=<id>`；MistakesPage 的 `useEffect` 读参数 → `readCachedById('bank', id)` → 构造 Mistake（materialHtml 先转纯文本再与 stem 合并为题干、module→type、options/answer/analysis/images/source 带入；内嵌图片经 `extractImagesFromHtml` 并入 images，新 `uid()`）→ 打开预填 MistakeForm → 用 `replace` 移除 URL 参数防重复。
 - **JSON 批量导入 + 官方题库一键入库（2026-11-29）**：
   - `lib/bankImport.ts`：`normalizeBankImport(input, now?)` 纯函数——兼容三种输入（本站导出 `BankQuestion[]`、备份 `{bank:[]}`、Obsidian 拆题格式 `options` 为 A/B/C/D 对象 + `created` 日期字段）；模块归一（外部「常识判断」→「常识」，未知兜底「常识」）；选项归一为定长 4 项；答案去重/排序、仅留 A-D；非法条目跳过并给出 errors 清单。
   - `data/officialBank.json`：**四海公考 2026 下半年一期行测套题 1** 的 130 题（`ob-q-*` id 前缀避免碰撞），来源为 44 页扫描 PDF 经 macOS Vision OCR → 拆题 → 官方答案 PDF 逐题回填，全部单选、答案与官方表 100% 一致。通过**动态 import** 按需加载（独立 72KB chunk，不进首屏主包）。
@@ -794,7 +795,7 @@ font-family: -apple-system, "PingFang SC", ...
 
 ```bash
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出，含题号重置匹配）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 2 组 E2E，任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 3 组 E2E，任何一组失败即整轮失败
 npm run test:all      # test:refine + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -803,6 +804,7 @@ npm run test:all      # test:refine + build + test:e2e 一条命令跑完整质�
 ```bash
 node scripts/e2e-workbench.mjs     # 试卷后台：套卷切换/收藏/编辑/新增题目（题库卡片版式）
 node scripts/e2e-bank-import.mjs   # 题库页：一键载入官方 130 题→确认入库→分页/模块统计/零报错
+node scripts/e2e-bank-sets.mjs     # 题库页：套卷分栏/推送到前台/已前台标记/papers落库/点击进入刷题/零报错
 ```
 
 覆盖 4 个场景：① 文段/设问/选项全塞进 stem 的言语理解题还原为人工矫正结构；② 选项带字母前缀且答案藏在解析里；③ 多选答案 AD 自动改类别；④ 资料分析数据材料 + 设问拆分。
@@ -866,7 +868,7 @@ PORT=5173 npm run dev
 | **智能组卷四模式** | ✅ **完整可用（2026-11-28）** | 全真模拟/章节练习/随机练习/错题重练，生成套卷直接刷题 |
 | **答题引擎 + 成绩报告** | ✅ **完整可用（2026-11-28）** | sessionStorage 刷新恢复作答进度、交卷清草稿；正确率环 + 分模块维度统计 + Markdown 报告导出 |
 | **套卷↔题库双向同步** | ✅ **完整可用（2026-11-28）** | 推送时勾选同步写入题库，按题 ID 去重回写 |
-| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 图片识别→JSON 结构化入库（唯一 ID/类别/模块/材料/题干/选项）→推送错题编辑页；**JSON 批量导入 + 官方题库一键载入 130 题**；分页/模块分布/题号来源展示；智能组卷入口；见 9.2.1 / 9.2 |
+| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 图片识别→JSON 结构化入库（唯一 ID/类别/模块/材料/题干/选项）；**JSON 批量导入 + 官方题库一键载入 130 题**；**套卷左右分栏**：左侧套卷列表(推送到前台/进入刷题)、右侧该卷题目详情，已移除逐题「推送到错题」；分页/模块分布/题号来源展示；智能组卷入口；见 9.2.1 / 9.2 |
 | 文档转在线刷题 | ❌ **已移除（2026-11-28）** | 链路（上传文档→拆题→结构化模版→生成套卷）已整体删除；套卷改由智能组卷产生，已有套卷数据保留 |
 | 学习计划 + 统计 | ✅ 完整可用 | 周历/计时/子任务/图表 |
 | 本地存储 + 双同步 | ✅ 完整可用 | IndexedDB 镜像、GitHub 同步、WorkBuddy 云同步 |
@@ -1013,6 +1015,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+(待填) feat: 题库套卷左右分栏——左侧套卷列表推送到前台/进入刷题，右侧套卷详情，移除逐题推送到错题
 2de0949 feat: 题库 JSON 批量导入 + 官方题库一键载入 130 题 + 列表分页与信息密度优化
 53daa46 refactor: 移除文档转套卷链路——保留智能组卷/在线刷题/题库后台，清理专属页面/lib/测试/E2E/样式
 f1304ce feat: 在线题库能力补齐——答案批量管理/智能组卷四模式/答题进度恢复与成绩报告/套卷题库双向同步
@@ -1078,7 +1081,7 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 
 ### P1 — 可选增强（用户此前未明确要求，供参考）
 - 离线兜底：Prism 高亮本地化，去除 CDN 依赖。
-- 测试建设：拆题后处理回归测试已固化（`npm run test:refine`，59 项）；Playwright E2E 已固化为 `npm run test:e2e`（5 组统一入口），完整门禁为 `npm run test:all`。
+- 测试建设：拆题后处理回归测试已固化（`npm run test:refine`，59 项）；Playwright E2E 已固化为 `npm run test:e2e`（3 组统一入口：试卷后台 / 官方题库导入 / 题库套卷分栏），完整门禁为 `npm run test:all`。
 - 同步冲突可视化：mergeStores 冲突时给用户更明确的提示界面。
 
 ### P2 — 持续约定
