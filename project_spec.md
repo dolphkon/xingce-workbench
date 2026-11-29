@@ -138,6 +138,7 @@ export default defineConfig({
 - 三行禁用缓存 meta（no-cache / no-store / must-revalidate、Pragma、Expires）。
 - 从 `cdn.jsdelivr.net/npm/prismjs@1.29.0` 加载 `prism-tomorrow` 主题 CSS、`prism-core.min.js`、`prism-autoloader.min.js`，并设置 `languages_path` 自动加载语言包（代码块语法高亮依赖此 CDN，离线时会降级为纯文本）。
 - `<div id="root">` + `<script type="module" src="/src/main.tsx">`。
+- **GitHub Pages 自动跳转脚本**（`<head>` 最前面的内联 IIFE）：仅当 `hostname === 'dolphkon.github.io'` 且无 `?nojump=1` 时，`location.replace` 到 `https://xingce-workbench-ai.app.workbuddy.host/?sharecode=QEQEGZR6PN` 并拼接原 hash；本地/WorkBuddy 域名/其它镜像不跳，异常时静默留静态版。原因与取舍见 16.2 / 坑说明第 3 条。
 
 ---
 
@@ -188,7 +189,7 @@ xingce-workbench/
 ├── .github/workflows/deploy.yml     # GitHub Pages 自动部署工作流
 ├── .gitignore                        # node_modules / dist / .workbuddy / *.genie 等
 ├── .wbapp_jw6026ZNcqYFzU3nV4V2iA.genie  # WorkBuddy 应用标记（appId/name/localDir/appType）
-├── index.html                        # HTML 入口 + Prism CDN
+├── index.html                        # HTML 入口 + Prism CDN + GitHub Pages→WorkBuddy 域名自动跳转脚本（?nojump=1 可跳过）
 ├── package.json / package-lock.json
 ├── tsconfig.json
 ├── vite.config.ts
@@ -858,7 +859,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。
 
 ### 16.1 功能状态
 
@@ -891,6 +892,7 @@ PORT=5173 npm run dev
 - **Origin 匹配**：新应用 publishableKey 只接受新域名 Origin。故必须从新域名 `xingce-workbench-ai.app.workbuddy.host` 发布（旧域名 Origin 调用返回 403）。发布工具按目录绑定，需从独立目录 `/Users/kondolph/WorkBuddy/xingce-workbench-ai` 发布（见 15.2 的坑说明）。
 - **线上端到端验证**：浏览器内调用应用 `probeLlm(true)` 返回 `{available:true, reason:'ok', message:'大模型智能拆题已就绪'}`；调用 `structureQuestions()` 对 2 题样卷正确拆题并回填答案（1.D、2.A）。
 - 降级仍保留：非白名单域名（如 GitHub Pages）或能力不可用时，`llm.ts` 会自动降级为「规则拆题 + 人工校对确认组卷」，功能不受影响。
+- **GitHub Pages 自动跳转（2026-11-30，用户选定方案）**：Origin 白名单是 WorkBuddy 服务端强制精确匹配，`workbuddy_cloud_service` 工具只有 `inspect`/`activate` 两个动作、**无域名白名单配置入口**，平台侧无法把 `dolphkon.github.io` 加进白名单（同旧应用 AI 开关，事后不可补配）。故在 `index.html` `<head>` 最前面加内联跳转脚本：仅当 `window.location.hostname === 'dolphkon.github.io'` 且 URL 无 `?nojump=1` 时，用 `location.replace('https://xingce-workbench-ai.app.workbuddy.host/?sharecode=QEQEGZR6PN' + location.hash)` 跳到带 AI 能力的新域名——`replace` 避免后退循环，保留 hash 路由（HashRouter 如 `#/question-bank`），`?nojump=1` 保留静态版逃生口，本地开发/WorkBuddy 域名/其它镜像均不触发，脚本异常时静默留静态版。构建产物 `dist/index.html` 中脚本完整保留、资源路径被 Vite 改为相对路径。验证：Node `vm` 抽取真实脚本覆盖 5 种场景（GitHub Pages 根路径/带 hash 跳转、nojump/localhost/WorkBuddy 域名不跳）全 PASS；`test:all` 全绿。GitHub Pages 现为「入口跳转页」，实际功能在 WorkBuddy 域名运行。
 
 #### 拆题性能与进度优化（2026-11-27 后续修复）
 
@@ -1068,7 +1070,7 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 
 1. **LLM 能力必须靠「创建时声明」开通**：见 16.2。旧应用事后补声明无效；已改用带 AI 能力的新应用。`llm.ts` 的运行时探测 + 降级仍是正确的健壮性设计。
 2. **严格 TS 检查**：`noUnusedLocals`/`noUnusedParameters` 开启，任何未使用变量/参数都会让 `npm run build` 失败。
-3. **云同步域名校验**：WorkBuddy 云服务严格执行 Origin 白名单，GitHub Pages 域名下云同步不可用（但本地功能和 GitHub 同步正常）。
+3. **云同步域名校验**：WorkBuddy 云服务严格执行 Origin 白名单，GitHub Pages 域名下云同步/AI 不可用（本地功能和 GitHub 同步正常）。平台无白名单配置入口，故 `index.html` 加了 GitHub Pages→WorkBuddy 域名的自动跳转（见 16.2）；要用静态版排查加 `?nojump=1`。
 4. **SDK 依赖安装**：`@tencent-ai/workbuddy-cloud-sdk` 走内部渠道，`npm install` 普通 `pdfjs-dist` 等操作可能清掉 `--no-save` 的 playwright-core；云 SDK 安装失败时按 skill 指引切换 CDN。
 5. **图片存储**：OCR 识别用原图（不压缩），存储用压缩图；两种 DataURL 都要保留在 `image.ts` 的逻辑里。
 6. **首帧性能**：`readCachedAll` 必须同步读 localStorage 内存镜像，否则含大图 Base64 的 JSON.parse 会阻塞首屏。

@@ -8,6 +8,28 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <!--
+      GitHub Pages 静态镜像自动跳转到带 AI 能力的 WorkBuddy 应用域名。
+      触发条件（三条同时满足才跳）：
+        1) hostname 精确为 dolphkon.github.io —— 本地开发 / WorkBuddy 域名 / 其它镜像一律不跳；
+        2) URL 不含 ?nojump=1 —— 留逃生开关，便于直接访问静态版排查问题；
+        3) 脚本执行无异常。
+      用 location.replace 替换历史记录，避免「后退又跳回 GitHub Pages」的循环；
+      保留原 hash 路由（HashRouter，如 #/question-bank），跳转后落在同一页面。
+    -->
+    <script>
+      (function () {
+        try {
+          var isGhPages = window.location.hostname.toLowerCase() === 'dolphkon.github.io'
+          var noJump = new URLSearchParams(window.location.search).get('nojump') === '1'
+          if (!isGhPages || noJump) return
+          var target = 'https://xingce-workbench-ai.app.workbuddy.host/?sharecode=QEQEGZR6PN'
+          window.location.replace(target + (window.location.hash || ''))
+        } catch (e) {
+          // 跳转失败时静默留在静态版，保证页面始终可用
+        }
+      })()
+    </script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism-tomorrow.min.css" />
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-core.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
