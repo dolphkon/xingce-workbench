@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 3 个浏览器用例（试卷后台工作台 / 官方题库导入 / 题库套卷分栏与推送到前台）。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 2 个浏览器用例（官方题库导入 / 题库套卷分栏、推送下架与刷题退出闭环）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -281,7 +281,7 @@ src/
     │   ├── FileViewer.tsx            # 应用内多格式文件阅读器（648 行）
     │   └── DocSketch.tsx             # 文档手写批注层
     ├── paper/
-    │   ├── OnlinePracticePage.tsx    # 在线刷题：套卷列表/工作台/开始刷题/历史/错题入库；文档转试卷流程已迁至题库管理页
+    │   ├── OnlinePracticePage.tsx    # 在线刷题：只显示题库管理推送的套卷卡片列表，点选直达答题（专项刷题同款全屏 UI）；答题退出回到列表，错题自动入库
     │   ├── PaperQuestionCard.tsx     # 【新增】试卷题目卡片，与题库入库卡片同一版式（材料/图片/题干/选项/答案 + 校对/JSON/编辑题库/收藏/删除）
     │   ├── PaperWorkbench.tsx        # 我的试卷后台工作台：左侧套题列表 + 右侧该卷题目后台编辑管理（校对/收藏/增删/改名/导出/开始刷题）
     │   ├── QuestionReviewModal.tsx   # 单题校对弹窗（题干/选项/答案/题型/解析编辑与校验），试卷工作台使用
@@ -596,8 +596,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 | `/archive` | ArchivePage（归档库，原掌握库功能一致） |
 | `/mastered` | 重定向到 `/archive`（兼容旧链接） |
 | `/mistakes/practice` | PracticePage（专项刷题） |
-| `/online-practice` | OnlinePracticePage（在线刷题：套卷工作台与刷题，不再提供文档上传入口） |
-| `/question-bank` | QuestionBankPage（题库后台管理 + 文档转在线刷题整页流程） |
+| `/online-practice` | OnlinePracticePage（纯刷题前台：仅显示题库管理推送的套卷列表，点选直达答题；不再提供题目维护入口） |
+| `/question-bank` | QuestionBankPage（题库后台管理：套卷推送/下架、题目维护、JSON 导入、答案管理、智能组卷） |
 | `/mistakes/:id` | MistakeDetail |
 | `/knowledge` | KnowledgePage（知识库单页工作台） |
 | `/knowledge/:id` | DocEditor（仅重定向到 `/knowledge?doc=:id`） |
@@ -628,8 +628,8 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 > 2026-11-28：文档转套卷链路已**整体移除**（上传 PDF/Word → 拆题 → 结构化模版编辑器 → 生成套卷）。套卷现在只由题库管理页的「智能组卷」产生；已有套卷数据保留不受影响。
 
-- **OnlinePracticePage.tsx**：套卷工作台、刷题、历史与错题入库；顶部「智能组卷」「去题库管理智能组卷」按钮。组卷完成后读取路由 state `activePaperId` 直接选中新卷。题库「开始刷题」带 `autoStart:true` 时自动进入答题界面：用 `autoStartConsumedRef` 按 `location.state` 对象引用去重，**每次跳转只消费一次**——否则 `exitExam()` 里的 `refreshPapers()` 会让 effect 因 `papers` 引用变化重跑，把用户重新拉回答题界面（表现为「点确认后无法退出」）。
-- **试卷后台工作台（PaperWorkbench.tsx）**：左右分栏（`.pw-workbench`，桌面 260px 侧栏 + 详情，≤860px 堆叠）——左侧套题列表（选中蓝底高亮、显示题数与文件名、底部「智能组卷」跳转题库管理页），右侧为选中试卷的后台编辑管理：标题（双击或铅笔重命名）、开始刷题 / 历史 / 导出 JSON / 删除试卷；逐题统一使用 `PaperQuestionCard`（题库入库卡片版式），每题可校对编辑（`QuestionReviewModal`，内置轻量题干规整与字段可疑度提示）、查看 JSON、`编辑题库`（`BankForm` + `put('bank')` + 回写试卷题）、收藏星标、删除，并支持添加题目。所有改动经 `put('papers')` + `refreshPapers()` 即时持久化。E2E 验证：套卷切换、收藏、编辑保存、添加题目全部生效且无报错。
+- **OnlinePracticePage.tsx（2026-11-30 精简为纯刷题前台）**：只渲染推送套卷的卡片列表（`.op-set-list`，题数/最佳正确率/最近成绩），点卡片「开始刷题」直接 `setActivePaper` 进入答题；每个套卷可看历史面板。管理职能（智能组卷/答案管理/重命名/导出/删除/添加编辑题目）已从界面移除，代码与组件保留但不再渲染。题库「开始刷题」带 `autoStart:true` 时自动进入答题：用 `autoStartConsumedRef` 按 `location.state` 对象引用去重，**每次跳转只消费一次**——否则 `exitExam()` 里的 `refreshPapers()` 会让 effect 因 `papers` 引用变化重跑，把用户重新拉回答题界面（表现为「点确认后无法退出」）。
+- **试卷后台工作台（PaperWorkbench.tsx，已退役）**：曾为左右分栏的题目校对管理界面，2026-11-30 按「刷题前台/题库后台职责分离」从在线刷题页移除，组件代码保留但不再渲染；对应 E2E `e2e-workbench.mjs` 同步退役。题目维护统一在题库管理页完成。
 - **finishExam**：答错按题目 id 去重写入 mistakes（已存在累加 reviewCount，source 标注「XX（在线试卷）」），写一条 PracticeRecord；一份试卷可无限次刷。
 - **PaperExamRunner.tsx**：复用 `.practice-exam/.pe-*/.pr-*` 全屏考试 UI——题目乱序、选项、标记/收藏、手写草稿、计时/暂停、答题卡跳题、字号、夜间模式、下载 Markdown 报告、交卷确认、成绩报告（含每题正确答案醒目标注）。本轮作答（题序/选择/文本答案/标记/收藏/当前题/用时）写入 `sessionStorage[xingce-paper-session-v1]`，同标签页刷新后从原题继续；题目集合变化（编辑/重生成）时不恢复旧草稿以防错位；交卷后清除草稿。成绩报告含答对/答错/未答数、正确率圆环（conic-gradient）、总用时，并按 `question.type` 输出分模块维度统计（共/对/错/正确率）。
 - **答案批量管理（AnswerManager.tsx + lib/answerBatch.ts）**：题库管理页与试卷工作台均可打开「答案管理」。支持把答案表（`1A 2B 3C`、`1.A`、`1、A`、`1A2B3C` 粘连串、纯字母串 `ABCD`、多行）一次性粘贴导入；匹配预览显示每条答案对应的题号/题干，可切换「按原文题号 / 按列表序号」两种对齐方式；题号按部分重置（各部分从 1 起）时同号题按出现顺序依次分配，题号唯一时重复答案取最后一次（末尾修正）；未匹配项单独列出、不覆盖已有答案；支持逐题录入与「导出答案文本」（缺失题号时用列表序号）。回归用例见 14。
@@ -795,16 +795,16 @@ font-family: -apple-system, "PingFang SC", ...
 
 ```bash
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出，含题号重置匹配）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 3 组 E2E，任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 2 组 E2E，任何一组失败即整轮失败
 npm run test:all      # test:refine + build + test:e2e 一条命令跑完整质量门禁
 ```
 
 单组 E2E 脚本（也可单独执行，`test:e2e` 已全部覆盖）：
 
 ```bash
-node scripts/e2e-workbench.mjs     # 试卷后台：套卷切换/收藏/编辑/新增题目（题库卡片版式）
 node scripts/e2e-bank-import.mjs   # 题库页：一键载入官方 130 题→确认入库→分页/模块统计/零报错
-node scripts/e2e-bank-sets.mjs     # 题库页：套卷分栏/推送到前台/已前台标记/papers落库/点击进入刷题/零报错
+node scripts/e2e-bank-sets.mjs     # 题库页：套卷分栏/推送/下架/进入刷题/退出回到列表，且刷题页无管理工具/零报错
+# 注：e2e-workbench.mjs 已退役（其测试的试卷题目管理工作台已从在线刷题页移除）
 ```
 
 覆盖 4 个场景：① 文段/设问/选项全塞进 stem 的言语理解题还原为人工矫正结构；② 选项带字母前缀且答案藏在解析里；③ 多选答案 AD 自动改类别；④ 资料分析数据材料 + 设问拆分。
@@ -820,7 +820,7 @@ PORT=5173 npm run dev
 - 通过 `page.goto('http://localhost:5173/#/...')` 访问 HashRouter 路由，`page.evaluate` 检查 DOM/localStorage/IndexedDB，`page.screenshot` 人工核对。
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
-- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动复用/启动 5173 dev server，执行 `e2e-workbench.mjs` 试卷后台用例）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动复用/启动 5173 dev server，执行 `e2e-bank-import.mjs` + `e2e-bank-sets.mjs`）；也可单组执行 `node scripts/e2e-<name>.mjs`。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
 ---
@@ -868,7 +868,8 @@ PORT=5173 npm run dev
 | **智能组卷四模式** | ✅ **完整可用（2026-11-28）** | 全真模拟/章节练习/随机练习/错题重练，生成套卷直接刷题 |
 | **答题引擎 + 成绩报告** | ✅ **完整可用（2026-11-28）** | sessionStorage 刷新恢复作答进度、交卷清草稿；正确率环 + 分模块维度统计 + Markdown 报告导出 |
 | **套卷↔题库双向同步** | ✅ **完整可用（2026-11-28）** | 推送时勾选同步写入题库，按题 ID 去重回写 |
-| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 图片识别→JSON 结构化入库（唯一 ID/类别/模块/材料/题干/选项）；**JSON 批量导入 + 官方题库一键载入 130 题**；**套卷左右分栏**：左侧套卷列表(推送到前台/下架该题库/进入刷题)、右侧该卷题目详情，已移除逐题「推送到错题」；分页/模块分布/题号来源展示；智能组卷入口；见 9.2.1 / 9.2 |
+| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 顶部只保留 **导入题库 JSON / 答案管理 / 智能组卷** 三个入口（载入官方题库仅在空库时空状态显示）；**套卷左右分栏**：左侧套卷列表(推送到前台/下架该题库/进入刷题)、右侧该卷题目详情，已移除逐题「推送到错题」及 JSON 查看/复制 ID；分页/模块分布/题号来源展示；见 9.2.1 / 9.2 |
+| **在线刷题（前台）** | ✅ **完整可用（2026-11-30 优化）** | 纯刷题视角：仅显示题库管理推送的套卷卡片（题数/最佳正确率/最近成绩），点选直达答题界面（与专项刷题同款全屏 UI）；已移除智能组卷/答案管理/重命名/导出/删除/添加编辑题目等管理工具，题目维护统一回题库管理页；答题退出后回到列表，错题自动入库 |
 | 文档转在线刷题 | ❌ **已移除（2026-11-28）** | 链路（上传文档→拆题→结构化模版→生成套卷）已整体删除；套卷改由智能组卷产生，已有套卷数据保留 |
 | 学习计划 + 统计 | ✅ 完整可用 | 周历/计时/子任务/图表 |
 | 本地存储 + 双同步 | ✅ 完整可用 | IndexedDB 镜像、GitHub 同步、WorkBuddy 云同步 |
@@ -1015,6 +1016,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+(待填) refactor: 刷题前台/题库后台界面职责分离——在线刷题只留推送套卷列表直达答题，题库管理顶部收敛为 3 个入口
 e51778b fix: 刷题界面无法退出——autoStart 按路由 state 单次消费，避免退出后 papers 刷新把用户拉回答题界面
 2baed47 feat: 套卷下架——推送后按钮改为「下架该题库」，从在线刷题移除并还原前台状态，题库题目保留
 81eb77c feat: 题库套卷左右分栏——左侧套卷列表推送到前台/进入刷题，右侧套卷详情，移除逐题推送到错题
@@ -1083,7 +1085,7 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 
 ### P1 — 可选增强（用户此前未明确要求，供参考）
 - 离线兜底：Prism 高亮本地化，去除 CDN 依赖。
-- 测试建设：拆题后处理回归测试已固化（`npm run test:refine`，59 项）；Playwright E2E 已固化为 `npm run test:e2e`（3 组统一入口：试卷后台 / 官方题库导入 / 题库套卷分栏），完整门禁为 `npm run test:all`。
+- 测试建设：拆题后处理回归测试已固化（`npm run test:refine`，15 项）；Playwright E2E 已固化为 `npm run test:e2e`（2 组统一入口：官方题库导入 / 题库套卷分栏与刷题闭环），完整门禁为 `npm run test:all`。
 - 同步冲突可视化：mergeStores 冲突时给用户更明确的提示界面。
 
 ### P2 — 持续约定

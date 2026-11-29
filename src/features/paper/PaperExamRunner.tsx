@@ -381,7 +381,7 @@ export default function PaperExamRunner({
               })}
             </div>
             <div className="pr-bottom-actions">
-              <button className="btn" onClick={onExit}><Icon name="back" size={15} /> 返回试卷</button>
+              <button className="btn" onClick={onExit}><Icon name="back" size={15} /> 返回套卷列表</button>
             </div>
           </div>
         </div>

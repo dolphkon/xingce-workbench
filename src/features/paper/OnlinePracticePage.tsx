@@ -1,45 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ConfirmDialog, Icon } from '../../components/ui'
+import { EmptyState, Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
-import { put, readCachedAll, remove } from '../../lib/db'
+import { put, readCachedAll } from '../../lib/db'
 import { dateKey, formatClock, uid } from '../../lib/utils'
 import type { Mistake, Paper, PracticeRecord } from '../../types'
 import PaperExamRunner, { type ExamResult } from './PaperExamRunner'
-import PaperWorkbench from './PaperWorkbench'
-import SmartComposePanel from '../bank/SmartComposePanel'
 
-/** 在线刷题：浏览题库管理页推送来的套卷、逐题管理、刷题、错题入库与历史记录。
- *  文档转试卷流程已迁移到题库管理页（/question-bank）。 */
+/** 在线刷题：只展示题库管理推送到前台的套卷，点选即进入答题（与专项刷题同款全屏界面）。
+ *  套卷的题目管理统一在题库管理页完成，本页不承担维护职能。 */
 export default function OnlinePracticePage() {
-  const location = useLocation()
   const navigate = useNavigate()
+  const location = useLocation()
   const { items: papers, refresh: refreshPapers } = useCollection('papers')
   const { items: records, refresh: refreshRecords } = useCollection('practiceRecords')
-  const { items: bank } = useCollection('bank')
-  const { items: mistakes } = useCollection('mistakes')
 
   const [activePaper, setActivePaper] = useState<Paper | null>(null)
   const [historyPaperId, setHistoryPaperId] = useState<string | null>(null)
-  const [confirmDeletePaper, setConfirmDeletePaper] = useState<Paper | null>(null)
-  const [composeOpen, setComposeOpen] = useState(false)
-  // 从题库管理页推送过来时，直接选中刚生成的套卷
-  // fromBank=true 表示从题库套卷跳转而来，需直接进入刷题界面
+
+  // 题库「开始刷题」跳来时自动进入对应套卷；按 state 引用只消费一次，
+  // 避免退出时 refreshPapers 让 effect 重跑把用户拉回答题界面。
   const autoStart = (location.state as { activePaperId?: string; autoStart?: boolean } | null)?.autoStart === true
-  const [activePaperId, setActivePaperId] = useState<string | null>(
-    () => (location.state as { activePaperId?: string } | null)?.activePaperId ?? null,
-  )
+  const activePaperId = (location.state as { activePaperId?: string } | null)?.activePaperId ?? null
+  const autoStartConsumedRef = useRef<unknown>(null)
 
   useEffect(() => { refreshPapers(); refreshRecords() }, [])
-  useEffect(() => {
-    if (!activePaperId && papers.length > 0) setActivePaperId(papers[0].id)
-  }, [papers, activePaperId])
-  // 题库「开始刷题」跳来时，自动进入对应套卷的答题界面。
-  // 关键：autoStart 只消费一次。退出时 exitExam 会 refreshPapers，若不加去重，
-  // papers 引用变化会让此 effect 再次执行并把用户重新拉回答题界面（表现为「无法退出」）。
-  // 用 location.state 的对象引用做标记：每次 navigate 带新 state 都会重新触发一次，
-  // 但在同一次跳转内（含 papers 刷新）不会重复进入。
-  const autoStartConsumedRef = useRef<unknown>(null)
   useEffect(() => {
     if (!autoStart || !activePaperId || papers.length === 0) return
     if (autoStartConsumedRef.current === location.state) return
@@ -48,70 +33,21 @@ export default function OnlinePracticePage() {
       autoStartConsumedRef.current = location.state
       setActivePaper(paper)
     }
-  }, [autoStart, activePaperId, papers, location.state])
+  }, [autoStart, activePaperId, papers, location.state, refreshPapers])
 
-  const renamePaper = async (paper: Paper, title: string) => {
-    await put('papers', { ...paper, title, updatedAt: Date.now() })
-    refreshPapers()
-  }
-
-  /** 保存/新增试卷中的一道题 */
-  const saveQuestion = async (paper: Paper, index: number | null, question: Paper['questions'][number]) => {
-    const questions = index === null
-      ? [...paper.questions, question]
-      : paper.questions.map((q, i) => i === index ? question : q)
-    await put('papers', { ...paper, questions, questionCount: questions.length, updatedAt: Date.now() })
-    refreshPapers()
-  }
-
-  /** 删除试卷中的一道题 */
-  const deleteQuestion = async (paper: Paper, index: number) => {
-    const questions = paper.questions.filter((_, i) => i !== index)
-    await put('papers', { ...paper, questions, questionCount: questions.length, updatedAt: Date.now() })
-    refreshPapers()
-  }
-
-  /** 收藏/取消收藏试卷中的一道题 */
-  const toggleFavorite = async (paper: Paper, index: number) => {
-    const questions = paper.questions.map((q, i) => i === index ? { ...q, favorite: !q.favorite } : q)
-    await put('papers', { ...paper, questions, updatedAt: Date.now() })
-    refreshPapers()
-  }
-
-  /** 批量回写本卷答案，一次写库完成 */
-  const saveAnswers = async (paper: Paper, answers: Record<string, string>) => {
-    const questions = paper.questions.map((question) => answers[question.id] === undefined
-      ? question
-      : { ...question, answer: answers[question.id] })
-    await put('papers', { ...paper, questions, updatedAt: Date.now() })
-    refreshPapers()
-  }
-
-  /** 导出试卷 JSON */
-  const exportPaper = (paper: Paper) => {
-    const blob = new Blob([JSON.stringify(paper, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${paper.title || '试卷'}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const startExam = (paper: Paper) => {
-    setActivePaper(paper)
-  }
+  /** 点套卷直接进答题界面 */
+  const startExam = (paper: Paper) => setActivePaper(paper)
 
   const finishExam = async (results: ExamResult[], elapsed: number) => {
     if (!activePaper) return
     const now = Date.now()
-    // 错题自动加入错题库：按题目 ID 去重，已存在则累加计数
+    // 答错的题自动进错题库：按题目 ID 去重，已有则累加复习次数
     const wrongResults = results.filter((result) => result.chosen && !result.correct)
-    const existing = new Map(readCachedAll('mistakes').map((item) => [item.id, item]))
+    const cachedMistakes = new Map(readCachedAll('mistakes').map((item) => [item.id, item]))
     await Promise.all(wrongResults.map(async (result) => {
       const index = results.indexOf(result)
       const question = activePaper.questions[index]
-      const found = existing.get(question.id)
+      const found = cachedMistakes.get(question.id)
       const record: Mistake = found
         ? {
           ...found,
@@ -144,7 +80,6 @@ export default function OnlinePracticePage() {
       await put('mistakes', record)
     }))
 
-    // 写入练习记录
     const correctCount = results.filter((result) => result.correct).length
     const wrongCount = wrongResults.length
     const skippedCount = results.length - correctCount - wrongCount
@@ -189,39 +124,56 @@ export default function OnlinePracticePage() {
     )
   }
 
-  const historyFor = (paperId: string) => records.filter((record) => record.paperId === paperId).sort((a, b) => b.finishedAt - a.finishedAt)
-  const historyPaper = historyPaperId ? papers.find((paper) => paper.id === historyPaperId) : null
+  const historyFor = (paperId: string) =>
+    records.filter((r) => r.paperId === paperId).sort((a, b) => b.finishedAt - a.finishedAt)
+  const historyPaper = papers.find((p) => p.id === historyPaperId)
 
   return (
     <div className="page online-practice-page">
       <div className="page-head">
         <div>
           <h1>在线刷题</h1>
-          <p className="muted">在题库管理页用智能组卷生成套卷后，在这里选择套卷开始刷题。答错的题自动进入错题库。</p>
-        </div>
-        <div className="op-head-actions">
-          <button className="btn" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
-          <button className="btn btn-primary" onClick={() => navigate('/question-bank')}>
-            <Icon name="layers" size={16} /> 去题库管理智能组卷
-          </button>
+          <p className="muted">选择题库管理推送的套卷，开始练习。答错的题自动进入错题库。</p>
         </div>
       </div>
 
-      <PaperWorkbench
-        papers={papers}
-        activeId={activePaperId}
-        onSelect={setActivePaperId}
-        onStartExam={startExam}
-        onShowHistory={setHistoryPaperId}
-        onDeletePaper={setConfirmDeletePaper}
-        onRenamePaper={(paper, title) => void renamePaper(paper, title)}
-        onSaveQuestion={(paper, index, question) => void saveQuestion(paper, index, question)}
-        onSaveAnswers={(paper, answers) => void saveAnswers(paper, answers)}
-        onDeleteQuestion={(paper, index) => void deleteQuestion(paper, index)}
-        onToggleFavorite={(paper, index) => void toggleFavorite(paper, index)}
-        onExportPaper={exportPaper}
-        onUpload={() => navigate('/question-bank')}
-      />
+      {papers.length === 0 ? (
+        <div className="card"><div className="card-body">
+          <EmptyState
+            icon="layers"
+            title="还没有推送的套卷"
+            description="到题库管理页把套卷推送到前台，就能在这里刷题"
+            action={<button className="btn btn-primary" onClick={() => navigate('/question-bank')}><Icon name="layers" size={15} /> 去题库管理</button>}
+          />
+        </div></div>
+      ) : (
+        <div className="op-set-list">
+          {papers.map((paper) => {
+            const history = historyFor(paper.id)
+            const best = history.length
+              ? Math.max(...history.map((r) => (r.total ? Math.round((r.correct / r.total) * 100) : 0)))
+              : null
+            const last = history[0]
+            return (
+              <div className="op-set-card" key={paper.id}>
+                <button className="op-set-main" onClick={() => startExam(paper)}>
+                  <span className="op-set-title">{paper.title}</span>
+                  <span className="op-set-meta">{paper.questionCount} 题 · {paper.fileType || '题库套卷'}</span>
+                  <span className="op-set-progress">
+                    {best === null
+                      ? '尚未练习'
+                      : `最佳 ${best}% · 最近 ${last?.correct ?? 0}/${last?.total ?? 0} 题 · ${formatClock(last?.elapsed ?? 0)}`}
+                  </span>
+                </button>
+                <div className="op-set-actions">
+                  <button className="btn btn-primary btn-sm" onClick={() => startExam(paper)}><Icon name="play" size={14} /> 开始刷题</button>
+                  <button className="btn btn-sm" onClick={() => setHistoryPaperId(paper.id)}><Icon name="clock" size={14} /> 历史</button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {historyPaper && (
         <div className="op-history-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setHistoryPaperId(null) }}>
@@ -255,30 +207,6 @@ export default function OnlinePracticePage() {
             )}
           </div>
         </div>
-      )}
-
-      {composeOpen && (
-        <SmartComposePanel
-          bank={bank}
-          mistakes={mistakes}
-          onClose={() => setComposeOpen(false)}
-          onComposed={(paper) => { refreshPapers(); setActivePaperId(paper.id) }}
-        />
-      )}
-
-      {confirmDeletePaper && (
-        <ConfirmDialog
-          message={`确定删除试卷「${confirmDeletePaper.title}」吗？该试卷的历史记录也会一并删除。`}
-          onCancel={() => setConfirmDeletePaper(null)}
-          onConfirm={() => void (async () => {
-            const paperId = confirmDeletePaper.id
-            await Promise.all(historyFor(paperId).map((record) => remove('practiceRecords', record.id)))
-            await remove('papers', paperId)
-            refreshPapers(); refreshRecords()
-            if (activePaperId === paperId) setActivePaperId(null)
-            setConfirmDeletePaper(null)
-          })()}
-        />
       )}
     </div>
   )

@@ -40,6 +40,8 @@ r.bankItems = await page.locator('.bank-item').count()
 r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).count()
 // 5. 左侧有「推送到前台」
 r.pushToFront = await page.getByRole('button', { name: /推送到前台/ }).count()
+// 5.5 题库管理页顶部只保留 3 个按钮
+r.bankHeaderButtons = (await page.locator('.header-actions .btn').allTextContents()).map((s) => s.trim())
 
 // 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
@@ -85,7 +87,10 @@ await page.getByRole('button', { name: '确认', exact: true }).click()
 await page.waitForTimeout(1200)
 r.runnerAfterExit = await page.locator('.pe-topbar').count()
 r.dialogAfterExit = await page.getByText('确认退出练习吗').count()
-r.listAfterExit = await page.locator('.pw-workbench').count()
+r.listAfterExit = await page.locator('.op-set-list').count()
+r.setCards = await page.locator('.op-set-card').count()
+// 刷题列表页不应出现任何管理工具
+r.managementButtonsOnList = await page.getByRole('button', { name: /智能组卷|答案管理|重命名|导出 JSON|删除试卷|添加题目/ }).count()
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
@@ -111,6 +116,12 @@ const ok = r.workbench === 1
   && r.runnerAfterExit === 0
   && r.dialogAfterExit === 0
   && r.listAfterExit === 1
+  && r.setCards === 1
+  && r.managementButtonsOnList === 0
+  && r.bankHeaderButtons.length === 3
+  && r.bankHeaderButtons.some((s) => /导入题库 JSON/.test(s))
+  && r.bankHeaderButtons.some((s) => /答案管理/.test(s))
+  && r.bankHeaderButtons.some((s) => /智能组卷/.test(s))
   && r.errors.length === 0
 await browser.close()
 if (!ok) {

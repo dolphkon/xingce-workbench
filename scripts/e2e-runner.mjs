@@ -9,7 +9,8 @@ const PORT = Number(process.env.E2E_PORT) || 5173
 const BASE = `http://localhost:${PORT}/`
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SCRIPTS = [
-  'e2e-workbench.mjs',
+  // e2e-workbench.mjs 已退役：其测试的「试卷题目校对/添加工作台」已从在线刷题页移除
+  // （题目维护统一在题库管理页），新界面主路径由 e2e-bank-sets.mjs 覆盖。
   'e2e-bank-import.mjs',
   'e2e-bank-sets.mjs',
 ]

@@ -185,15 +185,6 @@ export default function QuestionBankPage() {
     }
   }
 
-  const openImport = () => {
-    setImportOpen(true)
-    applyDraft([])
-    setParsedQuestions([])
-    setParseMeta(null)
-    setParseError('')
-    setParseProgress({ percent: 0, stage: '' })
-  }
-
   /** 推送套卷到前台（在线刷题）：同 id 更新，重复推送不产生多份 */
   const pushToFront = async (set: BankSet) => {
     const existing = papers.find((p) => p.title === set.name) as Paper | undefined
@@ -213,17 +204,6 @@ export default function QuestionBankPage() {
     if (!set.published) await pushToFront(set)
     const paper = readCachedAll('papers').find((p) => p.title === set.name)
     navigate('/online-practice', { state: { activePaperId: paper?.id, autoStart: true } })
-  }
-
-  const exportJson = () => {
-    const data = JSON.stringify(parsedQuestions.length ? parsedQuestions : filtered, null, 2)
-    const blob = new Blob([data], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `题库导出-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   /** 解析 JSON 文本，给出预览（不写库） */
@@ -312,16 +292,12 @@ export default function QuestionBankPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">题库管理</h1>
-          <p className="page-subtitle">图片识别拆题、JSON 批量导入、官方题库一键入库；也可用智能组卷推送到在线刷题</p>
+          <p className="page-subtitle">管理题库与套卷，推送到在线刷题。答错的题可在错题库中专项突破。</p>
         </div>
         <div className="header-actions">
-          <button className="btn" onClick={() => void loadOfficialBank()} title="一键载入四海公考 130 题（官方答案版）"><Icon name="download" size={16} /> 载入官方题库</button>
-          <button className="btn" onClick={() => openJsonImport()}><Icon name="filetext" size={16} /> 导入 JSON</button>
-          <button className="btn" onClick={exportJson}><Icon name="download" size={16} /> 导出 JSON</button>
+          <button className="btn" onClick={() => openJsonImport()}><Icon name="filetext" size={16} /> 导入题库 JSON</button>
           <button className="btn" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={16} /> 答案管理</button>
-          <button className="btn" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
-          <button className="btn btn-primary" onClick={openImport}><Icon name="sparkle" size={16} /> 图片识别入库</button>
-          <button className="btn" onClick={() => setEditing('new')}><Icon name="plus" size={16} /> 手动新增</button>
+          <button className="btn btn-primary" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
         </div>
       </div>
 
@@ -397,7 +373,6 @@ export default function QuestionBankPage() {
               </div>
               <div className="pw-detail-actions">
                 <button className="btn btn-primary btn-sm" disabled={!activeSet} onClick={() => { if (activeSet) void practiceSet(activeSet) }}><Icon name="play" size={14} /> 开始刷题</button>
-                <button className="btn btn-sm" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={14} /> 答案管理</button>
               </div>
             </div>
 
@@ -439,7 +414,6 @@ export default function QuestionBankPage() {
                     {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
                     {item.source && <div className="bank-item-source">{item.source}</div>}
                     <div className="bank-item-actions">
-                      <button className="btn btn-sm" onClick={() => setJsonView(item)}><Icon name="filetext" size={13} /> 查看 JSON</button>
                       <button className="icon-btn" title="编辑" onClick={() => setEditing(item)}><Icon name="edit" size={16} /></button>
                       <button className="icon-btn danger" title="删除" onClick={() => setDeleting(item)}><Icon name="trash" size={16} /></button>
                     </div>
