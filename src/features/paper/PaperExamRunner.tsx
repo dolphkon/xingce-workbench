@@ -32,18 +32,10 @@ interface PaperSession {
 
 const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, '')
 
-function shuffle<T>(input: T[]): T[] {
-  const copy = [...input]
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[copy[i], copy[j]] = [copy[j], copy[i]]
-  }
-  return copy
-}
-
 /**
  * 在线试卷考试运行器：复用「专项智能练习」的全屏 UI 与答题卡/计时/草稿。
  * 题目来自文档解析出的 QuizQuestion[]，交卷结果回传给上层写入错题库与练习记录。
+ * 题目顺序严格沿用传入数组（题库按原题号排序），不再随机打乱。
  */
 export default function PaperExamRunner({
   title,
@@ -70,19 +62,18 @@ export default function PaperExamRunner({
       return null
     }
   })
-  const [pool] = useState<QuizQuestion[]>(() => {
-    if (!initialSession?.ids?.length) return shuffle(questions)
-    const byId = new Map(questions.map((item) => [item.id, item]))
-    const restored = initialSession.ids.map((id) => byId.get(id)).filter((item): item is QuizQuestion => Boolean(item))
-    // 题目集合变化（编辑/重生成）时不恢复旧草稿，避免答案错位
-    return restored.length === questions.length ? restored : shuffle(questions)
-  })
-  const [answers, setAnswers] = useState<Record<string, string>>(() => initialSession?.answers ?? {})
-  const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => initialSession?.textAnswers ?? {})
-  const [marks, setMarks] = useState<Record<string, boolean>>(() => initialSession?.marks ?? {})
-  const [bookmarks, setBookmarks] = useState<Record<string, boolean>>(() => initialSession?.bookmarks ?? {})
-  const [activeIndex, setActiveIndex] = useState(() => Math.min(initialSession?.activeIndex ?? 0, Math.max(0, questions.length - 1)))
-  const [elapsed, setElapsed] = useState(() => initialSession?.elapsed ?? 0)
+  // 顺序固定为题库/试卷传入顺序；草稿仅恢复作答数据（answers/marks 以题目 ID 为键），
+  // 只有当缓存的题号序列与当前题目完全一致时才恢复进度，避免编辑后答案错位。
+  const sessionIdsValid = Boolean(initialSession?.ids?.length)
+    && initialSession!.ids.length === questions.length
+    && initialSession!.ids.every((id, index) => id === questions[index].id)
+  const [pool] = useState<QuizQuestion[]>(() => questions)
+  const [answers, setAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.answers : {})
+  const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.textAnswers : {})
+  const [marks, setMarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.marks : {})
+  const [bookmarks, setBookmarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.bookmarks : {})
+  const [activeIndex, setActiveIndex] = useState(() => sessionIdsValid ? Math.min(initialSession!.activeIndex, Math.max(0, questions.length - 1)) : 0)
+  const [elapsed, setElapsed] = useState(() => sessionIdsValid ? initialSession!.elapsed : 0)
   const [paused, setPaused] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)

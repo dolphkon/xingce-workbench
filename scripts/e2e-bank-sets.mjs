@@ -73,11 +73,40 @@ r.afterUnpublish = {
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
 await page.waitForTimeout(600)
 
+// 6.7 题库列表首题 = 原题库第 1 题；底部应有「校对」「查看 JSON」
+r.firstBankNo = (await page.locator('.bank-item .chip-no').first().textContent() || '').trim()
+r.firstBankStem = (await page.locator('.bank-item-stem').first().textContent() || '').replace(/\s+/g, '').slice(0, 30)
+r.proofreadBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '校对' }).count()
+r.viewJsonBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).count()
+// 6.8 查看 JSON 弹窗可打开
+await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).click()
+await page.waitForTimeout(300)
+r.jsonModal = await page.getByText('题目 JSON', { exact: true }).count()
+r.jsonHasId = await page.locator('.bank-json-view').textContent().then((t) => /ob-q-20261129/.test(t || ''))
+await page.locator('.modal-footer .btn').last().click()
+await page.waitForTimeout(200)
+
+// 6.9 打开校对页：不应有上传图片区 / 有序列表工具 / 「官方答案」来源
+await page.locator('.bank-item-actions').first().getByRole('button', { name: '校对' }).click()
+await page.waitForTimeout(300)
+r.proofreadModal = await page.getByText('校对题库题目', { exact: true }).count()
+r.uploadZoneInEdit = await page.locator('.modal .upload-zone').count()
+r.orderedListTool = await page.locator('.modal .rte-tool[title="有序列表"]').count()
+r.sourceHasOfficial = await page.locator('.modal input[data-field], .modal input').evaluateAll((els) => {
+  const el = els.find((e) => e instanceof HTMLInputElement && (e.placeholder || '').includes('2024 国考真题'))
+  return el ? /官方答案/.test(el.value) : false
+})
+await page.getByRole('button', { name: '取消' }).last().click()
+await page.waitForTimeout(200)
+
 // 7. 点击「开始刷题」→ 跳转到在线刷题并进入 runner
 await page.getByRole('button', { name: /开始刷题/ }).click()
 await page.waitForTimeout(1200)
 r.urlAfterStart = page.url()
 r.runnerVisible = await page.locator('.pe-topbar').count().catch(() => 0)
+// 7.1 刷题首题顺序 = 题库首题（不再随机打乱）
+r.firstRunnerNo = (await page.locator('.pe-q-no').first().textContent() || '').trim()
+r.firstRunnerText = (await page.locator('.pe-q-text .stem-category-text').first().textContent() || '').replace(/\s+/g, '').slice(0, 30)
 
 // 8. 退出刷题：点退出 → 确认 → 应回到在线刷题列表，不被 autoStart effect 拉回
 await page.getByRole('button', { name: '退出练习' }).click()
@@ -122,6 +151,17 @@ const ok = r.workbench === 1
   && r.bankHeaderButtons.some((s) => /导入题库 JSON/.test(s))
   && r.bankHeaderButtons.some((s) => /答案管理/.test(s))
   && r.bankHeaderButtons.some((s) => /智能组卷/.test(s))
+  && /第 1 题/.test(r.firstBankNo)
+  && r.proofreadBtn === 1
+  && r.viewJsonBtn === 1
+  && r.jsonModal === 1
+  && r.jsonHasId
+  && r.proofreadModal === 1
+  && r.uploadZoneInEdit === 0
+  && r.orderedListTool === 0
+  && r.sourceHasOfficial === false
+  && r.firstRunnerNo === '1.'
+  && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0
 await browser.close()
 if (!ok) {

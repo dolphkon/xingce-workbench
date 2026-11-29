@@ -1,9 +1,8 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
 import { Icon } from '../../components/ui'
-import QuestionImages from '../../components/QuestionImages'
 import RichTextEditor from '../../components/RichTextEditor'
-import { compressImage } from '../../lib/image'
+import { cleanBankSource } from '../../lib/bankImport'
 import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
 import { formatQuestionText, uid } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankCategory, type BankQuestion } from '../../types'
@@ -31,8 +30,9 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
   })
   const [answer, setAnswer] = useState(initial?.answer ?? '')
   const [analysis, setAnalysis] = useState(formatQuestionText(initial?.analysis ?? ''))
-  const [source, setSource] = useState(initial?.source ?? '')
-  const [images, setImages] = useState<string[]>(initial?.images ?? [])
+  const [source, setSource] = useState(() => cleanBankSource(initial?.source))
+  // 图片字段保留（编辑已有题时不丢数据），但题库编辑页不再提供上传入口
+  const images = initial?.images ?? []
   const [error, setError] = useState('')
   // 记录每个选项 input 的 DOM，符号选择器按当前聚焦项在光标处插入
   const optionRefs = useRef<(HTMLInputElement | null)[]>([])
@@ -55,18 +55,6 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
     })
   }
 
-  const handleImages = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    if (!files.length) return
-    try {
-      const stored = await Promise.all(files.map((f) => compressImage(f)))
-      setImages((prev) => [...prev, ...stored].slice(0, 8))
-    } catch {
-      setError('图片处理失败')
-    }
-    event.target.value = ''
-  }
-
   const submit = () => {
     if (!stem.trim() && !options.some(Boolean)) {
       setError('请填写题干或选项')
@@ -86,7 +74,7 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       options: options.map((o) => formatQuestionText(o)),
       answer: cleanAnswer,
       analysis: formatQuestionText(analysis),
-      source: source.trim() || undefined,
+      source: cleanBankSource(source.trim()) || undefined,
       images,
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
@@ -114,7 +102,7 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
 
       <div className="form-field">
         <label className="form-label">材料（资料分析图表/言语文段等，可选）</label>
-        <RichTextEditor value={materialHtml} onChange={setMaterialHtml} placeholder="可粘贴文字、插入图表并拖拽调整大小" />
+        <RichTextEditor value={materialHtml} onChange={setMaterialHtml} placeholder="可粘贴文字、插入图表并拖拽调整大小" showOrderedList={false} />
       </div>
 
       <div className="form-field">
@@ -158,25 +146,6 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       <div className="form-field">
         <label className="form-label">解析（可选）</label>
         <textarea className="textarea" value={analysis} onChange={(e) => setAnalysis(e.target.value)} placeholder="解析文本" />
-      </div>
-
-      <div className="form-field">
-        <label className="form-label">题目图片（最多 8 张）</label>
-        <label className="upload-zone">
-          <Icon name="image" size={22} />
-          <div style={{ marginTop: 6 }}>点击上传题目截图</div>
-          <input type="file" accept="image/*" multiple onChange={(e) => void handleImages(e)} />
-        </label>
-        <QuestionImages
-          images={images}
-          altPrefix="题目图片"
-          variant="thumb"
-          renderActions={(index) => (
-            <button type="button" className="icon-btn danger" style={{ background: 'rgba(255,255,255,.92)' }} onClick={() => setImages((prev) => prev.filter((_, i) => i !== index))} aria-label="删除图片">
-              <Icon name="trash" size={13} />
-            </button>
-          )}
-        />
       </div>
 
       <div className="form-actions">

@@ -14,11 +14,13 @@ interface Props {
   value: string
   onChange: (html: string) => void
   placeholder?: string
+  /** 是否显示有序列表工具（错题库编辑保留，题库编辑隐藏） */
+  showOrderedList?: boolean
 }
 
 interface DragState { img: HTMLImageElement; startX: number; startWidth: number }
 
-export default function RichTextEditor({ value, onChange, placeholder = '可输入文字、插入图片并拖拽调整大小…' }: Props) {
+export default function RichTextEditor({ value, onChange, placeholder = '可输入文字、插入图片并拖拽调整大小…', showOrderedList = true }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -187,7 +189,7 @@ export default function RichTextEditor({ value, onChange, placeholder = '可输�
         {tool(<u>U</u>, '下划线', 'underline', undefined, 'underline')}
         <span className="rte-sep" />
         {tool(<Icon name="list" size={14} />, '无序列表', 'insertUnorderedList', undefined, 'insertUnorderedList')}
-        {tool(<span style={{ fontWeight: 700 }}>1.</span>, '有序列表', 'insertOrderedList', undefined, 'insertOrderedList')}
+        {showOrderedList && tool(<span style={{ fontWeight: 700 }}>1.</span>, '有序列表', 'insertOrderedList', undefined, 'insertOrderedList')}
         <span className="rte-sep" />
         <button
           type="button"

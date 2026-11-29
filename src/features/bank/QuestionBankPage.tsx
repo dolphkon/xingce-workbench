@@ -9,8 +9,9 @@ import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText, pluralDays } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion, type Paper } from '../../types'
-import { normalizeBankImport } from '../../lib/bankImport'
+import { cleanBankSource, normalizeBankImport } from '../../lib/bankImport'
 import { bankSetToPaper, groupBankIntoSets, type BankSet } from '../../lib/bankSets'
+import { canPickVault, clearVaultHandle, downloadVaultMarkdown, loadVaultHandle, pickVault, syncQuestionToVault, type SyncResult } from '../../lib/obsidianSync'
 import BankForm from './BankForm'
 import AnswerManager from './AnswerManager'
 import SmartComposePanel from './SmartComposePanel'
@@ -30,6 +31,9 @@ export default function QuestionBankPage() {
   const [editing, setEditing] = useState<BankQuestion | 'new' | null>(null)
   const [deleting, setDeleting] = useState<BankQuestion | null>(null)
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
+  const [vaultConnected, setVaultConnected] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
   const [composeOpen, setComposeOpen] = useState(false)
   const [page, setPage] = useState(1)
@@ -72,10 +76,31 @@ export default function QuestionBankPage() {
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
-  }).sort((a, b) => b.createdAt - a.createdAt), [scopedItems, keyword, moduleFilter, categoryFilter])
+  }).sort((a, b) => (a.no ?? Infinity) - (b.no ?? Infinity) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [scopedItems, keyword, moduleFilter, categoryFilter])
 
   // 筛选变化后回到第一页，避免停在第 N 页却没结果
   useEffect(() => { setPage(1) }, [keyword, moduleFilter, categoryFilter])
+
+  // 检测是否已授权 Obsidian 目录（刷新页面后浏览器仍保留句柄）
+  useEffect(() => {
+    void loadVaultHandle().then((handle) => setVaultConnected(Boolean(handle)))
+  }, [])
+
+  const connectVault = async () => {
+    try {
+      await pickVault()
+      setVaultConnected(true)
+      setSyncResult({ ok: true, message: 'Obsidian 题库目录已连接，此后「校对」保存会直接写回对应的 .md 文件', fileName: '' })
+    } catch (err) {
+      setSyncResult({ ok: false, message: err instanceof Error ? err.message : '连接 Obsidian 失败', fileName: '' })
+    }
+  }
+
+  const disconnectVault = async () => {
+    await clearVaultHandle()
+    setVaultConnected(false)
+    setSyncResult({ ok: true, message: '已断开 Obsidian 目录，校对后将改为下载 .md 文件', fileName: '' })
+  }
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, pageCount)
@@ -372,9 +397,21 @@ export default function QuestionBankPage() {
                 <div className="pw-detail-sub muted small">{activeSet?.count ?? 0} 道套卷题 · {filtered.length} 道匹配筛选</div>
               </div>
               <div className="pw-detail-actions">
+                {canPickVault() && (
+                  vaultConnected
+                    ? <button className="btn btn-sm" title="断开 Obsidian 目录连接" onClick={() => void disconnectVault()}><Icon name="link" size={14} /> Obsidian 已连接</button>
+                    : <button className="btn btn-sm" title="授权 Obsidian 题库目录，校对后直接写回 md 文件" onClick={() => void connectVault()}><Icon name="folder" size={14} /> 连接 Obsidian</button>
+                )}
                 <button className="btn btn-primary btn-sm" disabled={!activeSet} onClick={() => { if (activeSet) void practiceSet(activeSet) }}><Icon name="play" size={14} /> 开始刷题</button>
               </div>
             </div>
+
+            {syncResult && (
+              <div className={`qb-sync-notice${syncResult.ok ? '' : ' warn'}`}>
+                <Icon name={syncResult.ok ? 'check' : 'alert'} size={14} /> {syncResult.message}
+                <button className="icon-btn tiny" title="关闭提示" onClick={() => setSyncResult(null)}><Icon name="x" size={12} /></button>
+              </div>
+            )}
 
             <div className="card">
               <div className="card-body tight">
@@ -412,9 +449,10 @@ export default function QuestionBankPage() {
                       {item.options.map((opt, i) => opt ? <span key={i}>{String.fromCharCode(65 + i)}. {opt}</span> : null)}
                     </div>
                     {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
-                    {item.source && <div className="bank-item-source">{item.source}</div>}
+                    {item.source && <div className="bank-item-source">{cleanBankSource(item.source)}</div>}
                     <div className="bank-item-actions">
-                      <button className="icon-btn" title="编辑" onClick={() => setEditing(item)}><Icon name="edit" size={16} /></button>
+                      <button className="btn btn-sm" title="校对这道题，保存后可同步到 Obsidian 题库文件" onClick={() => setEditing(item)}><Icon name="edit" size={14} /> 校对</button>
+                      <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
                       <button className="icon-btn danger" title="删除" onClick={() => setDeleting(item)}><Icon name="trash" size={16} /></button>
                     </div>
                   </div>
@@ -516,10 +554,23 @@ export default function QuestionBankPage() {
 
       {/* 手动新增/编辑 */}
       {editing && (
-        <Modal title={editing === 'new' ? '新增题库题目' : '编辑题库题目'} onClose={() => setEditing(null)} wide>
+        <Modal title={editing === 'new' ? '新增题库题目' : '校对题库题目'} onClose={() => setEditing(null)} wide>
+          {syncing && <div className="notice"><Icon name="save" size={14} /> 正在保存并同步到 Obsidian…</div>}
           <BankForm
             initial={editing === 'new' ? undefined : editing}
-            onSaved={async (q) => { await put('bank', q); setEditing(null); refresh() }}
+            onSaved={async (q) => {
+              await put('bank', q)
+              setSyncing(true)
+              setSyncResult(null)
+              try {
+                const result = await syncQuestionToVault(q)
+                setSyncResult(result)
+              } finally {
+                setSyncing(false)
+                setEditing(null)
+                refresh()
+              }
+            }}
             onCancel={() => setEditing(null)}
           />
         </Modal>
@@ -527,7 +578,17 @@ export default function QuestionBankPage() {
 
       {/* JSON 查看 */}
       {jsonView && (
-        <Modal title="题目 JSON" onClose={() => setJsonView(null)} footer={<button className="btn" onClick={() => setJsonView(null)}>关闭</button>}>
+        <Modal
+          title="题目 JSON"
+          onClose={() => setJsonView(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => downloadVaultMarkdown(jsonView)}><Icon name="download" size={14} /> 下载 Obsidian md</button>
+              <button className="btn" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(jsonView, null, 2)); setSyncResult({ ok: true, message: '题目 JSON 已复制到剪贴板', fileName: '' }) }}><Icon name="copy" size={14} /> 复制 JSON</button>
+              <button className="btn" onClick={() => setJsonView(null)}>关闭</button>
+            </>
+          }
+        >
           <pre className="bank-json-view">{JSON.stringify(jsonView, null, 2)}</pre>
         </Modal>
       )}

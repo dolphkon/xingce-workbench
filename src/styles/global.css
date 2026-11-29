@@ -1860,7 +1860,10 @@ html[data-theme='dark'] .pw-q-fav-flag { color: #fcd34d; }
 .bank-item-stem { font-size: calc(14px * var(--font-scale)); line-height: 1.7; color: var(--text); }
 .bank-item-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: calc(13px * var(--font-scale)); color: var(--text-muted); }
 .bank-item-options span { max-width: 100%; }
-.bank-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.bank-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+.qb-sync-notice { display: flex; align-items: center; gap: 7px; padding: 8px 12px; margin: 0; border-bottom: 1px solid var(--border); background: var(--primary-light); color: var(--primary); font-size: calc(12px * var(--font-scale)); line-height: 1.5; }
+.qb-sync-notice.warn { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+.qb-sync-notice .icon-btn { margin-left: auto; flex-shrink: 0; }
 .bank-preview-list { margin-top: 14px; max-height: 360px; overflow-y: auto; }
 .bank-preview-title { font-weight: 600; font-size: calc(13px * var(--font-scale)); margin-bottom: 8px; }
 .bank-preview-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; line-height: 1.6; font-size: calc(13px * var(--font-scale)); }

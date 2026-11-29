@@ -251,6 +251,9 @@ src/
 │   ├── examClean.ts                  # 试卷版式噪音清洗：连续重复行去重 + 行内页码/推广水印剥离 + cleanExamText / sanitizeSharedMaterial / stripResidualBoilerplate
 │   ├── questionClean.ts              # 【新增】通用拆题规范化：refineAtomicQuestion 去题号/选项字母前缀、行内选项抽取、答案回填
 │   ├── bankSync.ts                   # 【新增】错题↔题库后台同步：mistakeToBankQuestion / syncMistakeToBank（按 bankId 更新原记录）；quizToBankQuestion / bankQuestionToQuiz / syncPaperToBank（套卷↔题库按题 ID 去重回写）
+│   ├── bankImport.ts                 # 外部题库 JSON 归一（模块/选项/答案/来源清洗 cleanBankSource）+ 官方题库导入
+│   ├── bankSets.ts                   # 按 source 聚合套卷：groupBankIntoSets / bankSetToPaper / extractSetName
+│   ├── obsidianSync.ts               # 【新增】题库校对→Obsidian md 回写：目录授权（FileSystem Access API）+ 句柄存独立 IndexedDB + 模板化 md 生成 + 下载兜底
 │   ├── answerBatch.ts                # 【新增】答案批量导入/导出：parseAnswerText（1A/1.A/1、A/粘连串/纯字母串）+ applyAnswerImport（按题号或序号匹配，题号按部分重置时顺序分配、唯一题号取最后一次）+ exportAnswerText
 │   ├── paperComposer.ts              # 【新增】智能组卷：全真模拟/章节练习/随机练习/错题重练四模式，从题库按模块/数量/错题筛选生成 QuizQuestion[]
 │   ├── llm.ts                        # 免密钥大模型探测 + 分批拆题（含 structureQuestionsForBank）
@@ -631,7 +634,7 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **OnlinePracticePage.tsx（2026-11-30 精简为纯刷题前台）**：只渲染推送套卷的卡片列表（`.op-set-list`，题数/最佳正确率/最近成绩），点卡片「开始刷题」直接 `setActivePaper` 进入答题；每个套卷可看历史面板。管理职能（智能组卷/答案管理/重命名/导出/删除/添加编辑题目）已从界面移除，代码与组件保留但不再渲染。题库「开始刷题」带 `autoStart:true` 时自动进入答题：用 `autoStartConsumedRef` 按 `location.state` 对象引用去重，**每次跳转只消费一次**——否则 `exitExam()` 里的 `refreshPapers()` 会让 effect 因 `papers` 引用变化重跑，把用户重新拉回答题界面（表现为「点确认后无法退出」）。
 - **试卷后台工作台（PaperWorkbench.tsx，已退役）**：曾为左右分栏的题目校对管理界面，2026-11-30 按「刷题前台/题库后台职责分离」从在线刷题页移除，组件代码保留但不再渲染；对应 E2E `e2e-workbench.mjs` 同步退役。题目维护统一在题库管理页完成。
 - **finishExam**：答错按题目 id 去重写入 mistakes（已存在累加 reviewCount，source 标注「XX（在线试卷）」），写一条 PracticeRecord；一份试卷可无限次刷。
-- **PaperExamRunner.tsx**：复用 `.practice-exam/.pe-*/.pr-*` 全屏考试 UI——题目乱序、选项、标记/收藏、手写草稿、计时/暂停、答题卡跳题、字号、夜间模式、下载 Markdown 报告、交卷确认、成绩报告（含每题正确答案醒目标注）。本轮作答（题序/选择/文本答案/标记/收藏/当前题/用时）写入 `sessionStorage[xingce-paper-session-v1]`，同标签页刷新后从原题继续；题目集合变化（编辑/重生成）时不恢复旧草稿以防错位；交卷后清除草稿。成绩报告含答对/答错/未答数、正确率圆环（conic-gradient）、总用时，并按 `question.type` 输出分模块维度统计（共/对/错/正确率）。
+- **PaperExamRunner.tsx**：复用 `.practice-exam/.pe-*/.pr-*` 全屏考试 UI——选项、标记/收藏、手写草稿、计时/暂停、答题卡跳题、字号、夜间模式、下载 Markdown 报告、交卷确认、成绩报告（含每题正确答案醒目标注）。**题目顺序严格沿用传入数组（2026-11-30 修复：移除 `shuffle`，题库按原题号进入刷题，不再随机打乱）**；本轮作答（选择/文本答案/标记/收藏/当前题/用时）写入 `sessionStorage[xingce-paper-session-v1]`，同标签页刷新后从原题继续；仅当缓存题号序列与当前题目完全一致时恢复草稿，题目集合变化（编辑/重生成）时从头开始以防错位；交卷后清除草稿。成绩报告含答对/答错/未答数、正确率圆环（conic-gradient）、总用时，并按 `question.type` 输出分模块维度统计（共/对/错/正确率）。
 - **答案批量管理（AnswerManager.tsx + lib/answerBatch.ts）**：题库管理页与试卷工作台均可打开「答案管理」。支持把答案表（`1A 2B 3C`、`1.A`、`1、A`、`1A2B3C` 粘连串、纯字母串 `ABCD`、多行）一次性粘贴导入；匹配预览显示每条答案对应的题号/题干，可切换「按原文题号 / 按列表序号」两种对齐方式；题号按部分重置（各部分从 1 起）时同号题按出现顺序依次分配，题号唯一时重复答案取最后一次（末尾修正）；未匹配项单独列出、不覆盖已有答案；支持逐题录入与「导出答案文本」（缺失题号时用列表序号）。回归用例见 14。
 - **智能组卷（SmartComposePanel.tsx + lib/paperComposer.ts）**：题库管理页与在线刷题页均可打开「智能组卷」。四模式——全真模拟（按行测六大模块配额组满卷）、章节练习（指定单一模块）、随机练习（全库随机抽题）、错题重练（从错题库抽取）；可配置题量/模块，生成 `QuizQuestion[]` 套卷并直接进入在线刷题。
 - **套卷↔题库同步（lib/bankSync.ts）**：`quizToBankQuestion` / `bankQuestionToQuiz` 双向字段转换（含 no/subModule/sourcePage/hasImage/imageNote），`syncPaperToBank(paper)` 按题 ID 去重写回 `bank`；「推送到在线刷题」弹窗勾选「同步写入在线题库」后，套卷题目一并进入题库后台。
@@ -640,9 +643,9 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 - **顶部导航入口**：Layout `navItems` 中 `/question-bank`（icon `database`），路由见 8.2。
 - **QuestionBankPage.tsx**：顶部「智能组卷」按钮生成套卷并推送到在线刷题；题库列表 + 模块/类别/关键词筛选；「图片识别入库」弹窗——上传≤12 张图片（压缩图存储 + 原图 OCR），支持**点击选择**与 **Ctrl/⌘+V 粘贴截图**（弹窗打开时 document `paste` 监听，剪贴板图片经 `addImageFiles` 压缩入列，500ms 防抖后自动调用 `parseImagesToBank` 开始识别；连续粘贴多张只识别一次）；`runParse(batch?)` 读 `draftImagesRef` 镜像 + `parsingRef` 防重，避免异步闭包拿到旧 state；实时进度（OCR 0~35%、LLM 35~92%、规则兜底 92~100%）→ 识别结果预览（每题展示类别/模块/答案/题干/选项）→ 「确认入库」批量 `put('bank')`；「导出 JSON」；每题「查看 JSON」「编辑」「删除」「推送到错题」。
-- **BankForm.tsx**：手动新增/编辑——类别（单选/多选）、模块（六大固定）、材料（富文本编辑器）、题干、4 选项（支持 `SymbolPicker` 插入 1、2、3 或 ①②③ 等序号）、答案（>1 字母自动判多选）、解析、来源、图片（≤8）；失焦 `formatQuestionText`。
+- **BankForm.tsx**：手动新增/编辑——类别（单选/多选）、模块（六大固定）、材料（富文本编辑器）、题干、4 选项（支持 `SymbolPicker` 插入 1、2、3 或 ①②③ 等序号）、答案（>1 字母自动判多选）、解析、来源；失焦 `formatQuestionText`。**2026-11-30 与错题库编辑页解耦**：移除「题目图片上传区」（图片字段保留只读，不丢老题数据），材料工具栏通过 `showOrderedList={false}` 隐藏「有序列表 1.」工具（MistakeForm 不受影响仍保留），来源字段用 `cleanBankSource` 剥掉「官方答案/AI答案待核对」等状态后缀。
 - **材料富文本（适配图形推理/资料分析图表题）**：
-  - `RichTextEditor.tsx`：`contentEditable` 编辑器 + 工具栏（加粗/斜体/下划线/无序列表/有序列表/清除格式/插入图片）；图片经 `compressImage` 压缩后以 DataURL 内嵌，插入时光标折叠到末尾避免误替换选中文字；图片右下角拖拽手柄用 Pointer Events 缩放（48~1200px），右上角 × 删除；所有输出经 DOMPurify 白名单过滤。`onPaste` 拦截剪贴板图片（`handlePaste`）走同一压缩+带控件插入逻辑（`insertImages`），使 Ctrl+V 粘贴的图片同样可拖拽缩放（纯文字粘贴保留浏览器默认行为）。
+  - `RichTextEditor.tsx`：`contentEditable` 编辑器 + 工具栏（加粗/斜体/下划线/无序列表/有序列表/清除格式/插入图片）；新增 `showOrderedList?: boolean` 属性（默认 true），题库编辑页传 false 隐藏有序列表工具、错题库编辑页保持默认。图片经 `compressImage` 压缩后以 DataURL 内嵌，插入时光标折叠到末尾避免误替换选中文字；图片右下角拖拽手柄用 Pointer Events 缩放（48~1200px），右上角 × 删除；所有输出经 DOMPurify 白名单过滤。`onPaste` 拦截剪贴板图片（`handlePaste`）走同一压缩+带控件插入逻辑（`insertImages`），使 Ctrl+V 粘贴的图片同样可拖拽缩放（纯文字粘贴保留浏览器默认行为）。
   - `richText.ts`：`sanitizeRichHtml`（放行 base64 图片）、`richHtmlForPreview`（预览专用二次清洗：删除 `.rt-handle`/`.rt-remove` 与 `contenteditable`，展开 `.rt-image` 包装，去掉 img 的 `width`/`height`/`style`/`data-w`，交由 CSS 等比缩放）、`richTextToPlain`（图片转 `[图]`、剔除编辑器控件字符）、`plainToRichText`（老题纯文本降级显示）、`extractImagesFromHtml`（原始尺寸提取）、`extractImagesAtDisplaySize`（推送错题时按 `data-w`/`width`/`style.width` 用 canvas 把内嵌图重绘到用户缩放宽度，避免大图 dataURL 在详情里撑满失衡；不超过原图宽度以防糊，PNG 保无损）。
   - `SymbolPicker.tsx`：可复用符号选择器（序号数字 1~10 / 1. / 1、/ 1）/ （1）、带圈数字 ①~⑳、括号数字 ⑴~⒑、罗马数字 Ⅰ~ⅹ、常用符号 30 个，共 130 个）；点击时 `onMouseDown` 阻止默认以保留输入框焦点，父组件（BankForm / MistakeForm）在 `onPick` 里按 `selectionStart/End` 在光标处插入并回填光标。题库与错题表单的选项区均已接入。
   - 数据兼容：`material` 继续存纯文本供搜索/拆题/推送，`materialHtml` 存排版与图片；老题无 `materialHtml` 时由 `material` 自动生成，不改变既有数据。列表卡片用 `.bank-item-material-rich` + `richHtmlForPreview` 渲染缩略内容与图片；预览容器 `max-height:150px`、图片 `max-height:88px` 且 `width:auto;height:auto`，不再压扁。编辑页仍从原始 `materialHtml` 读取，保留拖拽/删除控件。
@@ -654,10 +657,11 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **llm.ts**：泛型 `runStructure<T>(text, systemPrompt, normalize, dedupKey, ...)` 为题库拆题唯一入口（`structureQuestionsForBank`），`BANK_SYSTEM_PROMPT` 约束六模块与字段名，`normalizeBankQuestion` 兼容多种返回格式。题库拆题去重键为 `material(80)+stem+options(100)`，因矫正后 `stem` 只剩设问句，单独用 stem 去重会误删多道同设问题。文档拆题相关的 `SYSTEM_PROMPT`/`structureQuestions`/`generateMarkdown`/`structureMarkdown`/`structureTemplateFill` 及 Markdown 中间层已于 2026-11-28 随文档链路一并移除。
 - **questionRefine.ts**：拆题结果确定性后处理（LLM 与规则兜底均调用）——① 从单行 `A.… B.… C.… D.…` 抽出 4 个独立选项并保留行内「答案：X」；② 将「文段 + 设问」拆成 `material`/`stem`（识别「对上述文段…」「根据上述材料…」「填入画横线…」等设问句型）；③ 答案字母去重/过滤非法字母、回填并清除残留标注；④ 答案 >1 字母自动改「多选题」；⑤ 模块填「常识」但内容有明确关键词时按内容纠正（片段阅读→言语理解、数据段落→资料分析等）。纯函数无副作用。
 - **BANK_SYSTEM_PROMPT 人工矫正锚点**：把用户人工校正后的「免密支付」言语理解题完整写入提示词作为 few-shot 示例，明确 material/stem 边界、4 条独立选项、答案只按原文回填不臆测。
-- **套卷左右分栏 + 推送到前台（2026-11-29）**：`lib/bankSets.ts` 按 `source` 前缀（剥掉「· 第N题 · 官方答案」后缀）把散题聚合成套卷，`groupBankIntoSets` 生成稳定 ID（`set-<hash>`，保证刷新/推送幂等）与 published 标记，`bankSetToPaper` 套用 `bankQuestionToQuiz` 把一套题转成 Paper。题库页重构为左侧套卷列表 + 右侧该套卷题目详情（卡片复用 `.bank-item`，**移除逐题「推送到错题」按钮**）：套卷项「推送到前台」写入 `papers`（同 name 更新、不重复）→ 在线刷题可见并标记「已前台」；套卷项播放键 / 右侧「开始刷题」= 推送后带 `{activePaperId, autoStart:true}` 跳 `/online-practice`，`OnlinePracticePage` 读 `autoStart` 自动进入答题界面。筛选/统计改为基于当前套卷。**下架闭环（2026-11-29）**：已推送套卷的按钮切换为红色的「下架该题库」，`unpublishSet` 按 title 找到 paper 后 `remove('papers', id)`——只从在线刷题移除，**题库后台题目及答题记录保留**；`published` 由 `papers` 派生，下架后自动清除「已前台」标记并还原为「推送到前台」；`practiceSet` 对已发布套卷跳过重复 put。E2E `scripts/e2e-bank-sets.mjs` 覆盖：分栏渲染/130题聚合为1套/推送到前台/已前台标记/papers 落库/下架后状态还原且题目保留且 papers 清空/重新推送/进入 runner/**退出确认后回到列表且不被拉回**/零报错，全绿。
+- **套卷左右分栏 + 推送到前台（2026-11-29）**：`lib/bankSets.ts` 按 `source` 前缀（剥掉「· 第N题 · 官方答案」后缀）把散题聚合成套卷，`groupBankIntoSets` 生成稳定 ID（`set-<hash>`，保证刷新/推送幂等）与 published 标记，`bankSetToPaper` 套用 `bankQuestionToQuiz` 把一套题转成 Paper。题库页重构为左侧套卷列表 + 右侧该套卷题目详情（卡片复用 `.bank-item`，**移除逐题「推送到错题」按钮**）：套卷项「推送到前台」写入 `papers`（同 name 更新、不重复）→ 在线刷题可见并标记「已前台」；套卷项播放键 / 右侧「开始刷题」= 推送后带 `{activePaperId, autoStart:true}` 跳 `/online-practice`，`OnlinePracticePage` 读 `autoStart` 自动进入答题界面。筛选/统计改为基于当前套卷。**下架闭环（2026-11-29）**：已推送套卷的按钮切换为红色的「下架该题库」，`unpublishSet` 按 title 找到 paper 后 `remove('papers', id)`——只从在线刷题移除，**题库后台题目及答题记录保留**；`published` 由 `papers` 派生，下架后自动清除「已前台」标记并还原为「推送到前台」；`practiceSet` 对已发布套卷跳过重复 put。E2E `scripts/e2e-bank-sets.mjs` 覆盖：分栏渲染/130题聚合为1套/推送到前台/已前台标记/papers 落库/下架后状态还原且题目保留且 papers 清空/重新推送/**列表首题=原第1题且刷题首题顺序一致**/**卡底「校对」「查看 JSON」按钮与 JSON 弹窗**/**校对页无图片上传区、无有序列表工具、来源无「官方答案」**/进入 runner/**退出确认后回到列表且不被拉回**/零报错，全绿。
+- **题目底部「校对 / 查看 JSON」+ Obsidian 回写（2026-11-30）**：题库详情每张卡片底部改为带文字的「校对」「查看 JSON」（原仅铅笔/垃圾桶图标）：「校对」打开 `BankForm` 弹窗（标题「校对题库题目」，保存后自动回流）；「查看 JSON」打开 JSON 弹窗（含「复制 JSON」「下载 Obsidian md」）。新增 `lib/obsidianSync.ts`——`canPickVault` 检测 File System Access API，`pickVault` 授权 vault 根目录（校验含 `01-题库`）并把句柄存进独立 IndexedDB `xingce-obsidian-sync`（不升主库版本）；`toVaultModule`（常识→常识判断）、`toVaultFileName`（`ob-q-20261129-021`→`q-20261129-021.md`）、`buildVaultMarkdown` 按 Obsidian 模板生成 YAML frontmatter + 材料/题干/选项/解析，`readVaultMeta` 保留已有 md 的 `status/created/tags`；`syncQuestionToVault` 写回 `01-题库/<模块>/<id>.md`（权限失效自动降级），不支持目录授权或写入失败则 `downloadVaultMarkdown` 下载同名 md 兜底。题库详情页头右侧提供「连接 Obsidian / Obsidian 已连接（可断开）」，保存结果显示 `.qb-sync-notice` 提示。
 - **推送到错题（历史入口，已从题库卡片移除，保留错题库侧）**：`pushToMistake` 跳 `/mistakes?fromBank=<id>`；MistakesPage 的 `useEffect` 读参数 → `readCachedById('bank', id)` → 构造 Mistake（materialHtml 先转纯文本再与 stem 合并为题干、module→type、options/answer/analysis/images/source 带入；内嵌图片经 `extractImagesFromHtml` 并入 images，新 `uid()`）→ 打开预填 MistakeForm → 用 `replace` 移除 URL 参数防重复。
 - **JSON 批量导入 + 官方题库一键入库（2026-11-29）**：
-  - `lib/bankImport.ts`：`normalizeBankImport(input, now?)` 纯函数——兼容三种输入（本站导出 `BankQuestion[]`、备份 `{bank:[]}`、Obsidian 拆题格式 `options` 为 A/B/C/D 对象 + `created` 日期字段）；模块归一（外部「常识判断」→「常识」，未知兜底「常识」）；选项归一为定长 4 项；答案去重/排序、仅留 A-D；非法条目跳过并给出 errors 清单。
+  - `lib/bankImport.ts`：`normalizeBankImport(input, now?)` 纯函数——兼容三种输入（本站导出 `BankQuestion[]`、备份 `{bank:[]}`、Obsidian 拆题格式 `options` 为 A/B/C/D 对象 + `created` 日期字段）；模块归一（外部「常识判断」→「常识」，未知兜底「常识」）；选项归一为定长 4 项；答案去重/排序、仅留 A-D；非法条目跳过并给出 errors 清单。新增 `cleanBankSource(raw?)`：按 `·` 切分来源并剔除「官方答案/AI答案待核对/查看答案/待核对」等状态后缀，导入与题库编辑保存时统一调用，列表展示也实时清洗旧数据。
   - `data/officialBank.json`：**四海公考 2026 下半年一期行测套题 1** 的 130 题（`ob-q-*` id 前缀避免碰撞），来源为 44 页扫描 PDF 经 macOS Vision OCR → 拆题 → 官方答案 PDF 逐题回填，全部单选、答案与官方表 100% 一致。通过**动态 import** 按需加载（独立 72KB chunk，不进首屏主包）。
   - `QuestionBankPage.tsx`：顶部新增「载入官方题库」「导入 JSON」按钮；JSON 导入弹窗支持选文件/粘贴文本、失焦预览（条数/模块/跳过原因）、确认后每批 20 条 `put('bank')`；同 id 更新、不删已有题。
   - **界面优化**：每页 20 条分页；列表项新增原文题号 chip、subModule、解析摘要、来源、复制完整 ID；顶部显示全库模块分布 chip；搜索范围扩展到解析/subModule/题号；空状态区分「题库为空」与「筛选无结果」（后者给清空筛选按钮）。
@@ -854,7 +858,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-29，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；新增「JSON 批量导入 + 官方题库一键载入（四海公考 130 题，官方答案逐题校验）」与题库列表分页/信息密度优化。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。
 
 ### 16.1 功能状态
 
@@ -868,7 +872,7 @@ PORT=5173 npm run dev
 | **智能组卷四模式** | ✅ **完整可用（2026-11-28）** | 全真模拟/章节练习/随机练习/错题重练，生成套卷直接刷题 |
 | **答题引擎 + 成绩报告** | ✅ **完整可用（2026-11-28）** | sessionStorage 刷新恢复作答进度、交卷清草稿；正确率环 + 分模块维度统计 + Markdown 报告导出 |
 | **套卷↔题库双向同步** | ✅ **完整可用（2026-11-28）** | 推送时勾选同步写入题库，按题 ID 去重回写 |
-| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 顶部只保留 **导入题库 JSON / 答案管理 / 智能组卷** 三个入口（载入官方题库仅在空库时空状态显示）；**套卷左右分栏**：左侧套卷列表(推送到前台/下架该题库/进入刷题)、右侧该卷题目详情，已移除逐题「推送到错题」及 JSON 查看/复制 ID；分页/模块分布/题号来源展示；见 9.2.1 / 9.2 |
+| **题库后台管理（顶部）** | ✅ **完整可用（2026-11-30 优化）** | 顶部只保留 **导入题库 JSON / 答案管理 / 智能组卷** 三个入口（载入官方题库仅在空库时空状态显示）；**套卷左右分栏**：左侧套卷列表(推送到前台/下架该题库/进入刷题)、右侧该卷题目详情，已移除逐题「推送到错题」；卡片底部「校对 / 查看 JSON」，校对后同步 Obsidian md；题目按原题号排序、来源去掉「官方答案」；分页/模块分布展示；见 9.2.1 / 9.2 |
 | **在线刷题（前台）** | ✅ **完整可用（2026-11-30 优化）** | 纯刷题视角：仅显示题库管理推送的套卷卡片（题数/最佳正确率/最近成绩），点选直达答题界面（与专项刷题同款全屏 UI）；已移除智能组卷/答案管理/重命名/导出/删除/添加编辑题目等管理工具，题目维护统一回题库管理页；答题退出后回到列表，错题自动入库 |
 | 文档转在线刷题 | ❌ **已移除（2026-11-28）** | 链路（上传文档→拆题→结构化模版→生成套卷）已整体删除；套卷改由智能组卷产生，已有套卷数据保留 |
 | 学习计划 + 统计 | ✅ 完整可用 | 周历/计时/子任务/图表 |
@@ -1016,6 +1020,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+（待提交）feat: 刷题顺序按原题号 + 题库编辑页解耦 + 校对/查看JSON + Obsidian md 回写
 0623cd8 refactor: 刷题前台/题库后台界面职责分离——在线刷题只留推送套卷列表直达答题，题库管理顶部收敛为 3 个入口
 e51778b fix: 刷题界面无法退出——autoStart 按路由 state 单次消费，避免退出后 papers 刷新把用户拉回答题界面
 2baed47 feat: 套卷下架——推送后按钮改为「下架该题库」，从在线刷题移除并还原前台状态，题库题目保留

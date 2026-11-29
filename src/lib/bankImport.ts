@@ -46,6 +46,19 @@ export function normalizeBankAnswer(raw: unknown): string {
   return letters.join('')
 }
 
+/**
+ * 题目来源清洗：剥掉「· 官方答案 / AI答案待核对」等状态后缀，只保留套卷名与题号。
+ * 来源字段用于展示与套卷分组，不应携带答案校对状态。
+ */
+export function cleanBankSource(raw?: string): string {
+  if (!raw) return ''
+  return String(raw)
+    .split(/\s*[·•]\s*/)
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(官方答案|AI答案待核对|查看答案|待核对)$/i.test(part))
+    .join(' · ')
+}
+
 /** 时间戳归一：支持数字毫秒/秒、ISO 日期字符串，非法值用 now */
 function normalizeTimestamp(raw: unknown, now: number): number {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw < 1e12 ? raw * 1000 : raw
@@ -111,7 +124,7 @@ export function normalizeBankImport(input: unknown, now = Date.now()): BankImpor
     if (Array.isArray(entry.tags) && entry.tags.length) {
       sourceParts.push(`标签：${entry.tags.map(String).filter((t) => t && t !== '[]').join('、')}`)
     }
-    const source = sourceParts.filter(Boolean).join(' · ')
+    const source = cleanBankSource(sourceParts.filter(Boolean).join(' · '))
     const no = typeof entry.no === 'number' && Number.isFinite(entry.no) ? entry.no : undefined
 
     questions.push({
