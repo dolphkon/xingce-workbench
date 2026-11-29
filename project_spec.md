@@ -200,8 +200,8 @@ xingce-workbench/
 │   ├── test-markdown-flow.mjs        # Markdown 中间层回归测试（20 项）
 │   ├── test-exam-template.mjs        # 套卷模板回归测试（21 项）
 │   ├── test-template-draft.mjs       # 结构化套卷模版草稿回归测试（8 项）
-│   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑 5 组用例
-│   └── e2e-*.mjs                     # 5 组 Playwright 端到端用例（workbench/progress/split-quality/markdown-flow/exam-template）
+│   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
+│   └── e2e-*.mjs                     # Playwright 端到端用例（workbench/bank-import 等）
 ├── dist/                             # 构建产物（部署用，生成即可）
 ├── flowus-editor/                    # 【可忽略】早期独立原型子项目，主站不引用
 └── src/                              # 主源码（58 个文件）
@@ -655,7 +655,13 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **questionRefine.ts**：拆题结果确定性后处理（LLM 与规则兜底均调用）——① 从单行 `A.… B.… C.… D.…` 抽出 4 个独立选项并保留行内「答案：X」；② 将「文段 + 设问」拆成 `material`/`stem`（识别「对上述文段…」「根据上述材料…」「填入画横线…」等设问句型）；③ 答案字母去重/过滤非法字母、回填并清除残留标注；④ 答案 >1 字母自动改「多选题」；⑤ 模块填「常识」但内容有明确关键词时按内容纠正（片段阅读→言语理解、数据段落→资料分析等）。纯函数无副作用。
 - **BANK_SYSTEM_PROMPT 人工矫正锚点**：把用户人工校正后的「免密支付」言语理解题完整写入提示词作为 few-shot 示例，明确 material/stem 边界、4 条独立选项、答案只按原文回填不臆测。
 - **推送到错题**：`pushToMistake` 跳 `/mistakes?fromBank=<id>`；MistakesPage 的 `useEffect` 读参数 → `readCachedById('bank', id)` → 构造 Mistake（materialHtml 先转纯文本再与 stem 合并为题干、module→type、options/answer/analysis/images/source 带入；内嵌图片经 `extractImagesFromHtml` 并入 images，新 `uid()`）→ 打开预填 MistakeForm → 用 `replace` 移除 URL 参数防重复。
-- E2E 验证：导航/入库/JSON 字段（id/category/module/material/stem/options/answer/images 全在）/推送预填（答案 AB、选项、来源正确带入）/LLM 拆题（单选 C、多选 AD 正确判定）/手机端无溢出，均无报错。矫正后处理有 4 项回归测试（`npm run test:refine`，见 14）。
+- **JSON 批量导入 + 官方题库一键入库（2026-11-29）**：
+  - `lib/bankImport.ts`：`normalizeBankImport(input, now?)` 纯函数——兼容三种输入（本站导出 `BankQuestion[]`、备份 `{bank:[]}`、Obsidian 拆题格式 `options` 为 A/B/C/D 对象 + `created` 日期字段）；模块归一（外部「常识判断」→「常识」，未知兜底「常识」）；选项归一为定长 4 项；答案去重/排序、仅留 A-D；非法条目跳过并给出 errors 清单。
+  - `data/officialBank.json`：**四海公考 2026 下半年一期行测套题 1** 的 130 题（`ob-q-*` id 前缀避免碰撞），来源为 44 页扫描 PDF 经 macOS Vision OCR → 拆题 → 官方答案 PDF 逐题回填，全部单选、答案与官方表 100% 一致。通过**动态 import** 按需加载（独立 72KB chunk，不进首屏主包）。
+  - `QuestionBankPage.tsx`：顶部新增「载入官方题库」「导入 JSON」按钮；JSON 导入弹窗支持选文件/粘贴文本、失焦预览（条数/模块/跳过原因）、确认后每批 20 条 `put('bank')`；同 id 更新、不删已有题。
+  - **界面优化**：每页 20 条分页；列表项新增原文题号 chip、subModule、解析摘要、来源、复制完整 ID；顶部显示全库模块分布 chip；搜索范围扩展到解析/subModule/题号；空状态区分「题库为空」与「筛选无结果」（后者给清空筛选按钮）。
+  - E2E `scripts/e2e-bank-import.mjs`：空库→一键载入→确认→130 题入库/7 页/模块分布 6 类/零 JS 错误，全绿。
+- E2E 验证：导航/入库/JSON 字段（id/category/module/material/stem/options/answer/images 全在）/推送预填（答案 AB、选项、来源正确带入）/LLM 拆题（单选 C、多选 AD 正确判定）/官方题库 130 题导入/手机端无溢出，均无报错。矫正后处理有 4 项回归测试（`npm run test:refine`，见 14）。
 
 ### 9.3 错题库与专项刷题（mistakes/）
 
@@ -788,7 +794,7 @@ font-family: -apple-system, "PingFang SC", ...
 
 ```bash
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出，含题号重置匹配）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 1 组 E2E，任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地预览并执行全部 2 组 E2E，任何一组失败即整轮失败
 npm run test:all      # test:refine + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -796,6 +802,7 @@ npm run test:all      # test:refine + build + test:e2e 一条命令跑完整质�
 
 ```bash
 node scripts/e2e-workbench.mjs     # 试卷后台：套卷切换/收藏/编辑/新增题目（题库卡片版式）
+node scripts/e2e-bank-import.mjs   # 题库页：一键载入官方 130 题→确认入库→分页/模块统计/零报错
 ```
 
 覆盖 4 个场景：① 文段/设问/选项全塞进 stem 的言语理解题还原为人工矫正结构；② 选项带字母前缀且答案藏在解析里；③ 多选答案 AD 自动改类别；④ 资料分析数据材料 + 设问拆分。
@@ -845,7 +852,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-28，git 分支 `main`，工作区干净，HEAD = `53daa46`：文档转套卷链路已整体移除（页面/lib/测试/E2E/样式共 18 个文件删除、5141 行代码删减），套卷改由题库管理页「智能组卷」产生；已有套卷数据保留。验证：35 项单元回归 + 构建 + E2E 1/1 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。
+> 截至 2026-11-29，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；新增「JSON 批量导入 + 官方题库一键载入（四海公考 130 题，官方答案逐题校验）」与题库列表分页/信息密度优化。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。
 
 ### 16.1 功能状态
 
@@ -859,7 +866,7 @@ PORT=5173 npm run dev
 | **智能组卷四模式** | ✅ **完整可用（2026-11-28）** | 全真模拟/章节练习/随机练习/错题重练，生成套卷直接刷题 |
 | **答题引擎 + 成绩报告** | ✅ **完整可用（2026-11-28）** | sessionStorage 刷新恢复作答进度、交卷清草稿；正确率环 + 分模块维度统计 + Markdown 报告导出 |
 | **套卷↔题库双向同步** | ✅ **完整可用（2026-11-28）** | 推送时勾选同步写入题库，按题 ID 去重回写 |
-| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 图片识别→JSON 结构化入库（唯一 ID/类别/模块/材料/题干/选项）→推送错题编辑页；智能组卷入口；见 9.2.1 / 9.2 |
+| **题库后台管理（顶部）** | ✅ **完整可用（已线上验证）** | 图片识别→JSON 结构化入库（唯一 ID/类别/模块/材料/题干/选项）→推送错题编辑页；**JSON 批量导入 + 官方题库一键载入 130 题**；分页/模块分布/题号来源展示；智能组卷入口；见 9.2.1 / 9.2 |
 | 文档转在线刷题 | ❌ **已移除（2026-11-28）** | 链路（上传文档→拆题→结构化模版→生成套卷）已整体删除；套卷改由智能组卷产生，已有套卷数据保留 |
 | 学习计划 + 统计 | ✅ 完整可用 | 周历/计时/子任务/图表 |
 | 本地存储 + 双同步 | ✅ 完整可用 | IndexedDB 镜像、GitHub 同步、WorkBuddy 云同步 |

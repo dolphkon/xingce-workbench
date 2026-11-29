@@ -9,6 +9,7 @@ import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText, pluralDays } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion } from '../../types'
+import { normalizeBankImport } from '../../lib/bankImport'
 import BankForm from './BankForm'
 import AnswerManager from './AnswerManager'
 import SmartComposePanel from './SmartComposePanel'
@@ -27,6 +28,16 @@ export default function QuestionBankPage() {
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
   const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
   const [composeOpen, setComposeOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const pageSize = 20
+
+  // JSON 导入弹窗
+  const [jsonImportOpen, setJsonImportOpen] = useState(false)
+  const [jsonText, setJsonText] = useState('')
+  const [importPreview, setImportPreview] = useState<{ count: number; errors: string[]; modules: string[] } | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importNotice, setImportNotice] = useState('')
+  const jsonFileRef = useRef<HTMLInputElement>(null)
 
   // 图片识别弹窗
   const [importOpen, setImportOpen] = useState(false)
@@ -46,11 +57,28 @@ export default function QuestionBankPage() {
     if (moduleFilter !== '全部' && item.module !== moduleFilter) return false
     if (categoryFilter !== '全部' && item.category !== categoryFilter) return false
     if (keyword.trim()) {
-      const text = `${richTextToPlain(item.materialHtml || item.material)} ${item.stem} ${item.options.join(' ')} ${item.answer} ${item.source ?? ''}`.toLowerCase()
+      const text = `${richTextToPlain(item.materialHtml || item.material)} ${item.stem} ${item.options.join(' ')} ${item.answer} ${item.analysis ?? ''} ${item.subModule ?? ''} ${item.no ?? ''} ${item.source ?? ''}`.toLowerCase()
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
   }).sort((a, b) => b.createdAt - a.createdAt), [items, keyword, moduleFilter, categoryFilter])
+
+  // 筛选变化后回到第一页，避免停在第 N 页却没结果
+  useEffect(() => { setPage(1) }, [keyword, moduleFilter, categoryFilter])
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(page, pageCount)
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  )
+
+  // 模块分布统计（基于全量题库，不受筛选影响）
+  const moduleStats = useMemo(() => {
+    const map = new Map<string, number>()
+    items.forEach((q) => map.set(q.module, (map.get(q.module) ?? 0) + 1))
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
+  }, [items])
 
   /** 统一更新待识别图片：同时同步 state 与 ref */
   const applyDraft = (next: DraftImage[]) => {
@@ -171,14 +199,97 @@ export default function QuestionBankPage() {
     URL.revokeObjectURL(url)
   }
 
+  /** 解析 JSON 文本，给出预览（不写库） */
+  const previewJsonImport = (text: string) => {
+    try {
+      const result = normalizeBankImport(JSON.parse(text))
+      if (!result.questions.length) {
+        setImportPreview(null)
+        setImportNotice('没有可导入的题目，请检查 JSON 格式')
+        return
+      }
+      const modules = Array.from(new Set(result.questions.map((q) => q.module)))
+      setImportPreview({ count: result.questions.length, errors: result.errors, modules })
+      setImportNotice('')
+    } catch (err) {
+      setImportPreview(null)
+      setImportNotice(`JSON 解析失败：${err instanceof Error ? err.message : '格式不正确'}`)
+    }
+  }
+
+  const openJsonImport = (presetText?: string) => {
+    setJsonImportOpen(true)
+    setImporting(false)
+    setImportNotice('')
+    const text = presetText ?? ''
+    setJsonText(text)
+    setImportPreview(null)
+    if (text) previewJsonImport(text)
+  }
+
+  const loadOfficialBank = async () => {
+    try {
+      const { default: officialBank } = await import('../../data/officialBank.json')
+      openJsonImport(JSON.stringify(officialBank))
+    } catch {
+      setImportNotice('官方题库数据加载失败')
+    }
+  }
+
+  const handleJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      setJsonText(text)
+      previewJsonImport(text)
+    } catch {
+      setImportNotice('文件读取失败')
+    }
+    event.target.value = ''
+  }
+
+  /** 确认导入：分批写入，避免一次序列化整库造成界面冻结 */
+  const confirmJsonImport = async () => {
+    if (!importPreview || importing) return
+    const result = normalizeBankImport(JSON.parse(jsonText))
+    if (!result.questions.length) return
+    setImporting(true)
+    try {
+      const ids = new Set(items.map((q) => q.id))
+      const fresh = result.questions.filter((q) => !ids.has(q.id))
+      for (let i = 0; i < result.questions.length; i += 20) {
+        await Promise.all(result.questions.slice(i, i + 20).map((q) => put('bank', q)))
+      }
+      refresh()
+      setJsonImportOpen(false)
+      setJsonText('')
+      setImportPreview(null)
+      setImportNotice('')
+      window.alert(`导入完成：新增 ${fresh.length} 题，更新 ${result.questions.length - fresh.length} 题。`)
+    } catch {
+      setImportNotice('入库失败，请重试')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const clearFilters = () => {
+    setKeyword('')
+    setModuleFilter('全部')
+    setCategoryFilter('全部')
+  }
+
   return (
     <>
       <div className="page-header">
         <div>
           <h1 className="page-title">题库管理</h1>
-          <p className="page-subtitle">图片识别拆题按 JSON 结构化入库；也可用智能组卷生成套卷推送到在线刷题</p>
+          <p className="page-subtitle">图片识别拆题、JSON 批量导入、官方题库一键入库；也可用智能组卷推送到在线刷题</p>
         </div>
         <div className="header-actions">
+          <button className="btn" onClick={() => void loadOfficialBank()} title="一键载入四海公考 130 题（官方答案版）"><Icon name="download" size={16} /> 载入官方题库</button>
+          <button className="btn" onClick={() => openJsonImport()}><Icon name="filetext" size={16} /> 导入 JSON</button>
           <button className="btn" onClick={exportJson}><Icon name="download" size={16} /> 导出 JSON</button>
           <button className="btn" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={16} /> 答案管理</button>
           <button className="btn" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
@@ -203,48 +314,75 @@ export default function QuestionBankPage() {
           {BANK_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <span className="spacer" />
+        {moduleStats.length > 0 && (
+          <span className="bank-module-stats" title="全库模块分布">
+            {moduleStats.map(([m, n]) => <span key={m} className="bank-stat-chip">{m} {n}</span>)}
+          </span>
+        )}
         <span className="small muted">共 {filtered.length} 道</span>
       </div>
 
       <div className="card">
         <div className="card-body tight">
-          {filtered.length === 0 ? (
+          {items.length === 0 ? (
             <EmptyState
               icon="layers"
               title="题库还是空的"
-              description="上传题目图片批量识别入库，或手动新增一道题"
-              action={<button className="btn btn-primary" onClick={openImport}><Icon name="sparkle" size={15} /> 图片识别入库</button>}
+              description="一键载入官方 130 题、上传图片识别入库，或手动新增一道题"
+              action={<button className="btn btn-primary" onClick={() => void loadOfficialBank()}><Icon name="download" size={15} /> 载入官方题库</button>}
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon="search"
+              title="没有匹配的题目"
+              description="试试换个关键词，或清空筛选条件"
+              action={<button className="btn" onClick={clearFilters}><Icon name="x" size={15} /> 清空筛选</button>}
             />
           ) : (
-            <div className="bank-list">
-              {filtered.map((item) => (
-                <div className="bank-item" key={item.id}>
-                  <div className="bank-item-head">
-                    <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
-                    <span className="chip">{item.module}</span>
-                    {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
-                    {item.images.length > 0 && <span className="chip"><Icon name="image" size={11} /> {item.images.length}</span>}
-                    <span className="bank-item-id" title={item.id}>ID {item.id.slice(0, 8)}…</span>
-                    <span className="small light">{pluralDays(item.createdAt)}</span>
+            <>
+              <div className="bank-list">
+                {paged.map((item) => (
+                  <div className="bank-item" key={item.id}>
+                    <div className="bank-item-head">
+                      {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
+                      <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
+                      <span className="chip">{item.module}</span>
+                      {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
+                      {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
+                      {item.images.length > 0 && <span className="chip"><Icon name="image" size={11} /> {item.images.length}</span>}
+                      <span className="bank-item-id" title={item.id}>{item.id.slice(0, 16)}…</span>
+                      <button className="icon-btn tiny" title="复制完整 ID" onClick={() => { void navigator.clipboard.writeText(item.id) }}><Icon name="copy" size={12} /></button>
+                      <span className="spacer" />
+                      <span className="small light">{pluralDays(item.createdAt)}</span>
+                    </div>
+                    {item.materialHtml ? (
+                      <div className="bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }} />
+                    ) : item.material ? (
+                      <div className="bank-item-material">{formatQuestionText(item.material).replace(/\n/g, ' ').slice(0, 160)}</div>
+                    ) : null}
+                    <div className="bank-item-stem">{formatQuestionText(item.stem).replace(/\n/g, ' ')}</div>
+                    <div className="bank-item-options">
+                      {item.options.map((opt, i) => opt ? <span key={i}>{String.fromCharCode(65 + i)}. {opt}</span> : null)}
+                    </div>
+                    {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
+                    {item.source && <div className="bank-item-source">{item.source}</div>}
+                    <div className="bank-item-actions">
+                      <button className="btn btn-sm btn-primary" onClick={() => pushToMistake(item)}><Icon name="target" size={13} /> 推送到错题</button>
+                      <button className="btn btn-sm" onClick={() => setJsonView(item)}><Icon name="filetext" size={13} /> 查看 JSON</button>
+                      <button className="icon-btn" title="编辑" onClick={() => setEditing(item)}><Icon name="edit" size={16} /></button>
+                      <button className="icon-btn danger" title="删除" onClick={() => setDeleting(item)}><Icon name="trash" size={16} /></button>
+                    </div>
                   </div>
-                  {item.materialHtml ? (
-                    <div className="bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }} />
-                  ) : item.material ? (
-                    <div className="bank-item-material">{formatQuestionText(item.material).replace(/\n/g, ' ').slice(0, 160)}</div>
-                  ) : null}
-                  <div className="bank-item-stem">{formatQuestionText(item.stem).replace(/\n/g, ' ')}</div>
-                  <div className="bank-item-options">
-                    {item.options.map((opt, i) => opt ? <span key={i}>{String.fromCharCode(65 + i)}. {opt}</span> : null)}
-                  </div>
-                  <div className="bank-item-actions">
-                    <button className="btn btn-sm btn-primary" onClick={() => pushToMistake(item)}><Icon name="target" size={13} /> 推送到错题</button>
-                    <button className="btn btn-sm" onClick={() => setJsonView(item)}><Icon name="filetext" size={13} /> 查看 JSON</button>
-                    <button className="icon-btn" title="编辑" onClick={() => setEditing(item)}><Icon name="edit" size={16} /></button>
-                    <button className="icon-btn danger" title="删除" onClick={() => setDeleting(item)}><Icon name="trash" size={16} /></button>
-                  </div>
+                ))}
+              </div>
+              {pageCount > 1 && (
+                <div className="bank-pagination">
+                  <button className="btn btn-sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
+                  <span className="small muted">第 {currentPage} / {pageCount} 页 · 共 {filtered.length} 题</span>
+                  <button className="btn btn-sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -343,6 +481,56 @@ export default function QuestionBankPage() {
       {jsonView && (
         <Modal title="题目 JSON" onClose={() => setJsonView(null)} footer={<button className="btn" onClick={() => setJsonView(null)}>关闭</button>}>
           <pre className="bank-json-view">{JSON.stringify(jsonView, null, 2)}</pre>
+        </Modal>
+      )}
+
+      {/* JSON 批量导入 */}
+      {jsonImportOpen && (
+        <Modal
+          title="批量导入题目 JSON"
+          onClose={() => { if (!importing) setJsonImportOpen(false) }}
+          wide
+          footer={
+            <>
+              {importNotice && <span className="am-notice">{importNotice}</span>}
+              <span className="am-spacer" />
+              <button className="btn" onClick={() => setJsonImportOpen(false)} disabled={importing}>取消</button>
+              <button className="btn btn-primary" onClick={() => void confirmJsonImport()} disabled={!importPreview || importing}>
+                <Icon name="save" size={15} /> {importing ? '正在入库…' : `确认入库（${importPreview?.count ?? 0}）`}
+              </button>
+            </>
+          }
+        >
+          <p className="small muted" style={{ marginTop: 0 }}>
+            支持本站导出的题目数组、备份里的 <code>bank</code> 数组，或 Obsidian 拆题生成的 JSON。
+            同 id 的题目会被更新，不会删掉已有题目。
+          </p>
+          <div className="form-field">
+            <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+              <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <Icon name="filetext" size={14} /> 选择 JSON 文件
+                <input ref={jsonFileRef} type="file" accept="application/json,.json" onChange={(e) => void handleJsonFile(e)} style={{ display: 'none' }} />
+              </label>
+              <span className="small light">或直接粘贴 JSON 文本 ↓</span>
+            </div>
+            <textarea
+              className="am-textarea"
+              style={{ marginTop: 8, minHeight: 160 }}
+              value={jsonText}
+              onChange={(e) => { setJsonText(e.target.value); setImportPreview(null); setImportNotice('') }}
+              onBlur={() => { if (jsonText.trim() && !importPreview) previewJsonImport(jsonText) }}
+              placeholder={'粘贴题目 JSON 数组，例如：\n[{"id":"q1","module":"言语理解","stem":"...","options":["A项","B项","C项","D项"],"answer":"A"}]'}
+            />
+          </div>
+          {importPreview && (
+            <div className="notice" style={{ fontSize: 'calc(12px * var(--font-scale))' }}>
+              <Icon name="check" size={13} /> 可导入 <b>{importPreview.count}</b> 题；模块：{importPreview.modules.join('、') || '未标注'}。
+              {importPreview.errors.length > 0 && <span className="warn"> 跳过 {importPreview.errors.length} 条异常。</span>}
+            </div>
+          )}
+          {importPreview && importPreview.errors.length > 0 && (
+            <div className="am-invalid">{importPreview.errors.slice(0, 5).join('；')}{importPreview.errors.length > 5 ? ' …' : ''}</div>
+          )}
         </Modal>
       )}
 

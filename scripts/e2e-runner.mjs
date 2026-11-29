@@ -10,6 +10,7 @@ const BASE = `http://localhost:${PORT}/`
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SCRIPTS = [
   'e2e-workbench.mjs',
+  'e2e-bank-import.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {

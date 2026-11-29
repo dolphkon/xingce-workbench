@@ -1865,6 +1865,21 @@ html[data-theme='dark'] .pw-q-fav-flag { color: #fcd34d; }
 .bank-preview-title { font-weight: 600; font-size: calc(13px * var(--font-scale)); margin-bottom: 8px; }
 .bank-preview-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; line-height: 1.6; font-size: calc(13px * var(--font-scale)); }
 .bank-json-view { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 8px; padding: 12px; max-height: 480px; overflow: auto; font-size: calc(12px * var(--font-scale)); line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+.bank-item-id { margin-left: 0; }
+.bank-item-head .spacer { margin-left: auto; }
+.icon-btn.tiny { width: 22px; height: 22px; padding: 0; }
+.chip-no { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+.chip-sub { background: var(--surface-muted); color: var(--text-muted); font-size: calc(10px * var(--font-scale)); }
+html[data-theme='dark'] .chip-no { background: #312e81; border-color: #4338ca; color: #c7d2fe; }
+.bank-item-analysis { margin-top: 7px; padding: 6px 9px; border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(12px * var(--font-scale)); line-height: 1.55; }
+.bank-item-source { margin-top: 4px; color: var(--text-light); font-size: calc(11px * var(--font-scale)); }
+.bank-module-stats { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.bank-stat-chip { padding: 3px 8px; border-radius: 999px; background: var(--surface-muted); border: 1px solid var(--border); color: var(--text-light); font-size: calc(11px * var(--font-scale)); white-space: nowrap; }
+.bank-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 6px; border-top: 1px solid var(--border); }
+@media (max-width: 700px) {
+  .bank-module-stats { display: none; }
+  .bank-pagination { flex-wrap: wrap; }
+}
 
 /* ---------- 文档转在线刷题 / 生成套卷（题库管理页内整页流程） ---------- */
 .document-to-paper-page .page-head { align-items: flex-start; }

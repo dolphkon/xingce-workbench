@@ -1,0 +1,58 @@
+import { chromium } from 'playwright-core'
+
+const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+await page.goto(BASE)
+// 清空题库缓存，模拟空库
+await page.evaluate(() => {
+  localStorage.removeItem('xingce-cache-v1-bank')
+  localStorage.removeItem('xingce-deleted-v1-bank')
+})
+await page.goto(BASE + '#/question-bank')
+await page.waitForSelector('.page-title', { timeout: 8000 })
+
+const results = {}
+results.title = await page.locator('.page-title').textContent()
+results.emptyState = await page.locator('.empty-state').count()
+
+// 点「载入官方题库」
+await page.getByRole('button', { name: /载入官方题库/ }).first().click()
+await page.waitForTimeout(1200)
+
+// 弹窗应显示可导入 130 题
+const notice = await page.locator('.notice').allTextContents()
+results.importNotice = notice.join(' | ').slice(0, 200)
+
+// 确认入库
+const confirmBtn = page.getByRole('button', { name: /确认入库/ })
+results.confirmVisible = await confirmBtn.count()
+page.once('dialog', async (d) => { results.dialog = d.message(); await d.accept() })
+await confirmBtn.click()
+await page.waitForTimeout(2500)
+
+// 验证列表
+results.bankItems = await page.locator('.bank-item').count()          // 分页每页 20
+results.pageLabel = await page.locator('.bank-pagination').textContent().catch(() => '')
+results.totalLabel = await page.locator('.filter-bar .muted').textContent()
+results.moduleChips = await page.locator('.bank-stat-chip').allTextContents()
+results.firstQuestion = (await page.locator('.bank-item-stem').first().textContent() || '').slice(0, 40)
+results.errors = errors
+
+console.log(JSON.stringify(results, null, 2))
+
+const ok = results.bankItems === 20
+  && /共 130 道/.test(results.totalLabel || '')
+  && results.moduleChips.length === 6
+  && results.errors.length === 0
+await browser.close()
+if (!ok) {
+  console.error('E2E FAIL: 官方题库导入验证未通过')
+  process.exit(1)
+}
+console.log('E2E PASS: 官方题库 130 题导入 + 分页 + 统计验证通过')
