@@ -201,9 +201,16 @@ export default function QuestionBankPage() {
     refreshPapers()
   }
 
+  /** 下架套卷：只从在线刷题移除，题库题目保留，状态还原为未推送 */
+  const unpublishSet = async (set: BankSet) => {
+    const paper = papers.find((p) => p.title === set.name) as Paper | undefined
+    if (paper) await remove('papers', paper.id)
+    refreshPapers()
+  }
+
   /** 点击套卷进入刷题：确保已推送，带上 activePaperId 直达在线刷题 */
   const practiceSet = async (set: BankSet) => {
-    await pushToFront(set)
+    if (!set.published) await pushToFront(set)
     const paper = readCachedAll('papers').find((p) => p.title === set.name)
     navigate('/online-practice', { state: { activePaperId: paper?.id, autoStart: true } })
   }
@@ -365,9 +372,15 @@ export default function QuestionBankPage() {
                   </button>
                   <div className="qb-set-actions">
                     {set.published && <span className="chip chip-success qb-published">已前台</span>}
-                    <button className="qb-push-btn" onClick={() => void pushToFront(set)} title="推送到在线刷题">
-                      <Icon name="target" size={12} /> 推送到前台
-                    </button>
+                    {set.published ? (
+                      <button className="qb-unpublish-btn" onClick={() => void unpublishSet(set)} title="从在线刷题下架该套卷，题目仍保留在题库后台">
+                        <Icon name="x" size={12} /> 下架该题库
+                      </button>
+                    ) : (
+                      <button className="qb-push-btn" onClick={() => void pushToFront(set)} title="推送到在线刷题">
+                        <Icon name="target" size={12} /> 推送到前台
+                      </button>
+                    )}
                     <button className="icon-btn" onClick={() => void practiceSet(set)} title="进入刷题界面"><Icon name="play" size={14} /></button>
                   </div>
                 </div>

@@ -50,6 +50,26 @@ r.papersCached = await page.evaluate(() => {
   if (!raw) return 0
   try { return JSON.parse(raw).length } catch { return -1 }
 })
+r.unpublishBtn = await page.getByRole('button', { name: /下架该题库/ }).count()
+
+// 6.5 下架 → 状态还原（无「已前台」/ 按钮变回推送）、papers 清空、题库题目仍在
+await page.getByRole('button', { name: /下架该题库/ }).first().click()
+await page.waitForTimeout(800)
+r.afterUnpublish = {
+  publishedChip: await page.locator('.qb-published').count(),
+  pushBtn: await page.getByRole('button', { name: /推送到前台/ }).count(),
+  unpublishBtn: await page.getByRole('button', { name: /下架该题库/ }).count(),
+  bankItems: await page.locator('.bank-item').count(),
+  papersCached: await page.evaluate(() => {
+    const raw = localStorage.getItem('xingce-cache-v1-papers')
+    if (!raw) return 0
+    try { return JSON.parse(raw).length } catch { return -1 }
+  }),
+}
+
+// 6.6 重新推送，供后续「开始刷题」验证
+await page.getByRole('button', { name: /推送到前台/ }).first().click()
+await page.waitForTimeout(600)
 
 // 7. 点击「开始刷题」→ 跳转到在线刷题并进入 runner
 await page.getByRole('button', { name: /开始刷题/ }).click()
@@ -69,6 +89,12 @@ const ok = r.workbench === 1
   && r.pushToFront === 1
   && r.publishedChip === 1
   && r.papersCached >= 1
+  && r.unpublishBtn === 1
+  && r.afterUnpublish.publishedChip === 0
+  && r.afterUnpublish.pushBtn === 1
+  && r.afterUnpublish.unpublishBtn === 0
+  && r.afterUnpublish.bankItems === 20
+  && r.afterUnpublish.papersCached === 0
   && /online-practice/.test(r.urlAfterStart)
   && r.runnerVisible >= 1
   && r.errors.length === 0
