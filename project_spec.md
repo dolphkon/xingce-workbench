@@ -1022,6 +1022,8 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+415e1bf feat: GitHub Pages 自动跳转到带 AI 能力的 WorkBuddy 域名（保留 hash / ?nojump=1 逃生）
+fa2fc34 docs: 规格文档同步提交号 e434abc
 e434abc feat: 刷题顺序按原题号 + 题库编辑页解耦 + 校对/查看JSON + Obsidian md 回写
 0623cd8 refactor: 刷题前台/题库后台界面职责分离——在线刷题只留推送套卷列表直达答题，题库管理顶部收敛为 3 个入口
 e51778b fix: 刷题界面无法退出——autoStart 按路由 state 单次消费，避免退出后 papers 刷新把用户拉回答题界面
