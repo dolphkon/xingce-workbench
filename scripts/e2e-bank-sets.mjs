@@ -76,6 +76,16 @@ await page.getByRole('button', { name: /开始刷题/ }).click()
 await page.waitForTimeout(1200)
 r.urlAfterStart = page.url()
 r.runnerVisible = await page.locator('.pe-topbar').count().catch(() => 0)
+
+// 8. 退出刷题：点退出 → 确认 → 应回到在线刷题列表，不被 autoStart effect 拉回
+await page.getByRole('button', { name: '退出练习' }).click()
+await page.waitForTimeout(300)
+r.exitDialog = await page.getByText('确认退出练习吗').count()
+await page.getByRole('button', { name: '确认', exact: true }).click()
+await page.waitForTimeout(1200)
+r.runnerAfterExit = await page.locator('.pe-topbar').count()
+r.dialogAfterExit = await page.getByText('确认退出练习吗').count()
+r.listAfterExit = await page.locator('.pw-workbench').count()
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
@@ -97,6 +107,10 @@ const ok = r.workbench === 1
   && r.afterUnpublish.papersCached === 0
   && /online-practice/.test(r.urlAfterStart)
   && r.runnerVisible >= 1
+  && r.exitDialog === 1
+  && r.runnerAfterExit === 0
+  && r.dialogAfterExit === 0
+  && r.listAfterExit === 1
   && r.errors.length === 0
 await browser.close()
 if (!ok) {

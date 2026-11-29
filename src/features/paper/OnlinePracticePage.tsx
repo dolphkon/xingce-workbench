@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
@@ -34,12 +34,21 @@ export default function OnlinePracticePage() {
   useEffect(() => {
     if (!activePaperId && papers.length > 0) setActivePaperId(papers[0].id)
   }, [papers, activePaperId])
-  // 题库「开始刷题」跳来时，自动进入对应套卷的答题界面
+  // 题库「开始刷题」跳来时，自动进入对应套卷的答题界面。
+  // 关键：autoStart 只消费一次。退出时 exitExam 会 refreshPapers，若不加去重，
+  // papers 引用变化会让此 effect 再次执行并把用户重新拉回答题界面（表现为「无法退出」）。
+  // 用 location.state 的对象引用做标记：每次 navigate 带新 state 都会重新触发一次，
+  // 但在同一次跳转内（含 papers 刷新）不会重复进入。
+  const autoStartConsumedRef = useRef<unknown>(null)
   useEffect(() => {
     if (!autoStart || !activePaperId || papers.length === 0) return
+    if (autoStartConsumedRef.current === location.state) return
     const paper = papers.find((p) => p.id === activePaperId)
-    if (paper) setActivePaper(paper)
-  }, [autoStart, activePaperId, papers])
+    if (paper) {
+      autoStartConsumedRef.current = location.state
+      setActivePaper(paper)
+    }
+  }, [autoStart, activePaperId, papers, location.state])
 
   const renamePaper = async (paper: Paper, title: string) => {
     await put('papers', { ...paper, title, updatedAt: Date.now() })
