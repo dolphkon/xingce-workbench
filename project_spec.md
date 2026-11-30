@@ -1023,6 +1023,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+43a1175 feat: 知识库文件文档整页平铺——对齐 Obsidian 左侧文件树+右侧文档铺满的双栏布局
 415e1bf feat: GitHub Pages 自动跳转到带 AI 能力的 WorkBuddy 域名（保留 hash / ?nojump=1 逃生）
 fa2fc34 docs: 规格文档同步提交号 e434abc
 e434abc feat: 刷题顺序按原题号 + 题库编辑页解耦 + 校对/查看JSON + Obsidian md 回写
