@@ -625,21 +625,23 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）保持 720px 舒适写作宽度不变；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
 - **BlockEditor.tsx**（核心）：
   - **导出编号**（2026-11-30 晚）：`blocksToMarkdown` 按连续 number 序列输出真实递增编号（1./2./3.，被打断则重新从 1 起），不再全是 `1.`；`blocksToHtml` 把连续 number 块合并为单个 `<ol>`（否则每项独立 `<ol>` 导出后都从 1 开始）。
-  - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`- `→bullet、`[] `→todo、``` →code 等）。
-  - 特殊块：code 用 Prism 高亮、table 可编辑、image 可缩放 10~300% + 灯箱、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
-  - **斜杠菜单分场景**（2026-11-30）：**空白块** `/` 显示 11 个基础块（三级标题/待办/有序列表/无序列表/引用/代码块/超链接/插入图片/插入文档/插入表格/分割线）；**文字后**直接输入 `/`（无需空格）只显示 3 个（超链接/插入图片/插入文档），选中后先移除 `/query` 保留原文字，再把所选块插到当前块下方（不覆盖原文）。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 `+` 使用。
+  - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`## `→h2、`### `→h3、`#### `→h4、`- `→bullet、`[] `→todo、``` →code 等）。
+  - 特殊块：code 用 Prism 高亮、table 可编辑、image 保持正文干净观感（无缩放工具条/手柄/自动文件名，点击查看大图）、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
+  - **斜杠菜单分场景 + 标题层级补全**（2026-11-30 深夜）：**空白块** `/` 显示 15 个基础块——正文、一级标题、二级标题、三级标题、四级标题、待办、有序列表、无序列表、引用、代码块、超链接、插入图片、插入文档、插入表格、分割线；**文字后**输入 `/` 提供正文/四级标题等「就地转换」项与超链接/图片/文档「插到下方」项。`CONVERT_SLASH_TYPES`（text/h1/h2/h3/h4）选中后先移除 `/query` 再转换当前块类型并保留文字，其余类型仍在下方插新块。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。`BlockType` 新增 `h4`，`blocks.ts` 的 Markdown 导入/导出（`#### `）与 HTML 导出、CSS `.kb-be-content-h4`、大纲 level-4 同步补齐；视频/附件仍走 Markdown 快捷输入或块左侧 `+`。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
   - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类让空文本行 hover 时也隐藏块操作 gutter（拖拽手柄与 `+` 一律 `opacity:0; pointer-events:none`），基础块只能通过在该空块输入 `/` 唤出，其他时刻保持纯正文编辑模式。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover 时 gutter opacity=0、空块输入 `/` 仍能唤出基础块菜单。
-  - **图片能力全覆盖 + 说明区输入开通**（2026-11-30 夜）：
+  - **图片干净展示 + 说明区输入开通**（2026-11-30 深夜，取代此前「缩放工具条全覆盖」方案）：
     - 图片块的 `figcaption` 改为 `.kb-be-caption` 可编辑区，接入统一 `processInput`/`handleKeyDown`，输入 `/` 可唤起斜杠菜单、`@` 可引用文档、选中文字可用格式工具栏；`getBlockEl` 同时匹配 `.kb-be-content`/`.kb-be-caption`。
-    - **正文内嵌图片**（Markdown/粘贴插入的 `<img>`）渲染时由 `decorateInlineImages` 包一层 `.kb-inline-img`：缩略图（max-height 220px）、悬浮 ±/复位/大图工具条、右下角拖拽手柄，效果对齐独立图片块；点击图片打开 `ImageLightbox`。装饰只作用于渲染 DOM，保存前 `cleanDecoratedHtml` 剥掉包装并保留 `data-w`，避免污染数据。根容器事件委托处理按钮（`data-act`）与拖拽。
+    - **正文内嵌图片**（Markdown/粘贴插入的 `<img>`）渲染时由 `decorateInlineImages` 包一层 `.kb-inline-img`：只保留缩略图（max-height 220px）与点击打开 `ImageLightbox`；悬浮缩放/复位/大图工具条和右下角拖拽手柄已按用户反馈移除，图片区域不再出现遮挡弹窗。装饰只作用于渲染 DOM，保存前 `cleanDecoratedHtml` 剥掉包装并保留 `data-w`，避免污染数据。独立图片块同步移除 `.kb-be-image-tools`/`.kb-be-image-resize`。
+    - **文件名说明隐藏**：本地上传不再把 `file.name` 写入 `block.text`；`isGeneratedImageCaption()` 识别历史自动文件名说明并在渲染时置空（用户手写的说明保留），说明区无内容时无占位灰字。
     - `htmlToMarkdown` 补 `IMG` 分支：内嵌图片此前导出静默丢失，现输出 `![](src)`。
     - **顺带修复**：块内容 div 移除 `key={content-${block.type}}`，避免 markdown 快捷输入（如 `# `）触发 React 重建 DOM、丢失焦点导致后续标题文字打不进去。
-  - **右侧文档大纲**（2026-11-30 夜）：`DocWorkspace` 正文与 `.fw-doc-outline` 分栏；`DocOutline.tsx` 按 h1/h2/h3 块生成层级目录（层级缩进、超长省略），点击 `scrollIntoView` 跳转并高亮，监听 `.fw-doc-scroll` 滚动把视口上方最近标题记为当前；文件类文档不显示大纲，≤900px 隐藏。E2E `e2e-editor-images-outline.mjs` 验证：图片说明区斜杠菜单、内嵌图片缩略图/点击大图/缩放（100→110）、标题输入后大纲生成与跳转高亮。
+  - **右侧文档大纲**（2026-11-30 夜，深夜扩展 h4）：`DocWorkspace` 正文与 `.fw-doc-outline` 分栏；`DocOutline.tsx` 按 h1/h2/h3/h4 块生成层级目录（层级缩进、超长省略），点击 `scrollIntoView` 跳转并高亮，监听 `.fw-doc-scroll` 滚动把视口上方最近标题记为当前；文件类文档不显示大纲，≤900px 隐藏。E2E `e2e-editor-images-outline.mjs` 验证：斜杠菜单含正文与 H1~H4、四级标题进大纲、图片说明区斜杠菜单、图片无工具条/文件名、内嵌图片缩略图/点击大图、超链接两条路径。
   - **有序列表上下文感知编辑**（2026-11-30 晚）：编号不再是硬编码 `1.`，而是渲染时按「连续 number 块」派生序号（遇到非 number 块打断则重新从 1 起），序号不持久化避免移动块后错乱。回车统一走 `handleEnter` 做场景判断：① 空块回车（2026-11-30 深夜再调整）→ 带格式的空块（列表/标题/引用/特殊块等）还原为普通文本块，空文本块则在下方插入一个空文本块形成留白行并聚焦（恢复留空行能力，但空块不显示任何提示与块操作 gutter）；② 光标在块中间回车 → 用 DOM Range 把光标后的内容拆到新块，当前块保留前半段，拆分与插入合并为一次 `commit`（撤销栈只记一步）；③ 光标在末尾回车 → 下方新建同类块。`handleKeyDown` 开头检查 `event.nativeEvent.isComposing`，中文等输入法组合输入期间的回车/空格不触发块操作（避免打字选字误建块）。
   - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
-  - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字；2026-11-30 深夜修复：选中文字后点按钮/按 Cmd+K/输入框回车原会失效或生成 `<div><br>`，改为统一走 `insertHTML` 替换选区，确保生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，显示文字优先级「输入值 > 选中文字 > URL」，弹层输入框 Enter/Escape 均 `preventDefault+stopPropagation` 避免冒泡进编辑器）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
-  - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3（文本/H1/H2/H3）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
+  - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字；2026-11-30 深夜修复：选中文字后点按钮/按 Cmd+K/输入框回车原会失效或生成 `<div><br>`，改为统一走 `insertHTML` 替换选区，确保生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，显示文字优先级「输入值 > 选中文字 > URL」，弹层输入框 Enter/Escape 均 `preventDefault+stopPropagation` 避免冒泡进编辑器）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `restoreSelection(true)` 恢复选区——**2026-11-30 深夜再次修复**：旧逻辑先恢复 Range 再 `el.focus()`，focus 会把光标折叠到末尾导致 `insertHTML` 未作用于选区；现在先从 Range 定位块、让编辑器 `focus({preventScroll:true})`，再放回 Range，并按 `blockId` 精准 `syncSelectionBlock`（有序列表内选中文字也生效）。弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
+  - **斜杠超链接块落地**（2026-11-30 深夜）：原 `/超链接` 表单只能靠 URL 输入框回车提交、没有可见按钮，用户输入完看似「失效」。现补「插入链接」按钮，标签/地址输入框失焦也能提交，标签输入框回车跳到地址框；提交后渲染带 `target/rel` 的 `<a>`。E2E 覆盖该路径。
+  - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3/4（文本/H1/H2/H3/H4）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
   - **全屏阅读与主编辑器对齐**（2026-11-30 深夜）：此前 `editor` JSX 变量在主界面 `.fw-doc-body` 与全屏 `.kb-immersive-paper` 各渲染一次，全屏时两个 BlockEditor 实例同时监听全局键盘 / selectionchange，相互竞争导致超链接等选区操作不稳定，且右侧大纲只挂在主界面。改为：① 全屏时主界面 `.fw-doc-body` 整体不渲染（`{!immersive && ...}`），同一时刻只有一个编辑器实例；② 全屏结构改为 `.kb-immersive-doc` flex 分栏——`.kb-immersive-scroll`（独立滚动容器 ref）+ `DocOutline`，全屏内也能点击标题跳转并随滚动高亮；③ 因共用同一 BlockEditor，空块正文模式 / 图片缩放全屏缩略图 / 超链接修复自动在全屏生效。E2E `e2e-editor-immersive.mjs`：全屏编辑器实例数=1、大纲可见且跳转高亮、选中文字超链接生成带 target/rel 的 `<a>`、退出后单实例恢复且链接持久化。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
 - **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。
@@ -876,7 +878,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。**再本轮（2026-11-30 深夜）**：斜杠菜单补齐正文与 H1~H4（BlockType/Markdown 导出/大纲/快捷键全链路支持 h4）；按用户反馈移除插入图片后的缩放弹窗与自动写入的文件名说明，仅保留缩略图+点击查看大图；彻底修复选中文字（含有序列表）与斜杠超链接块两条插入路径。回归测试 + 构建 + E2E 5/5 全绿。
 
 ### 16.1 功能状态
 
@@ -1039,6 +1041,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+（待提交）fix: 斜杠补齐正文与一至四级标题 + 图片工具条/文件名隐藏 + 超链接双路径修复
 450048f fix: 全屏阅读与主编辑器对齐（单实例+大纲+超链接持久化）
 8cda27a fix: 知识库空块回归正文编辑模式（留空行/无提示/隐藏 gutter）+ 选中文字超链接插入修复
 97325d7 feat: 知识库图片能力全覆盖（说明区斜杠/内嵌图缩放大图缩略图）+ 右侧文档大纲

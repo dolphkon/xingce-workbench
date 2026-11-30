@@ -79,6 +79,7 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'h1': lines.push(`# ${block.text || md}`); break
       case 'h2': lines.push(`## ${block.text || md}`); break
       case 'h3': lines.push(`### ${block.text || md}`); break
+      case 'h4': lines.push(`#### ${block.text || md}`); break
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
       case 'bullet': lines.push(`- ${md}`); break
       case 'number': lines.push(`${numberSeq}. ${md}`); break
@@ -152,9 +153,9 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
 
     if (!trimmed) { index += 1; continue }
 
-    const heading = /^(#{1,3})\s+(.*)$/.exec(trimmed)
+    const heading = /^(#{1,4})\s+(.*)$/.exec(trimmed)
     if (heading) {
-      const type = (['h1', 'h2', 'h3'] as const)[heading[1].length - 1]
+      const type = (['h1', 'h2', 'h3', 'h4'] as const)[heading[1].length - 1]
       blocks.push(makeBlock(type, inlineToHtml(heading[2]), heading[2]))
       index += 1
       continue
@@ -237,6 +238,7 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
       case 'h1': return `<h1${align}>${inlineToHtml(block.text)}</h1>`
       case 'h2': return `<h2${align}>${inlineToHtml(block.text)}</h2>`
       case 'h3': return `<h3${align}>${inlineToHtml(block.text)}</h3>`
+      case 'h4': return `<h4${align}>${inlineToHtml(block.text)}</h4>`
       case 'todo': return `<p><input type="checkbox" ${block.checked ? 'checked' : ''} disabled> ${block.html}</p>`
       case 'bullet': return `<ul><li>${block.html}</li></ul>`
       case 'number': return `<ol><li>${block.html}</li></ol>`

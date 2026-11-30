@@ -1,4 +1,4 @@
-/** 文档右侧大纲：按 h1/h2/h3 块生成层级目录，点击跳转，滚动时高亮当前标题。 */
+/** 文档右侧大纲：按 h1/h2/h3/h4 块生成层级目录，点击跳转，滚动时高亮当前标题。 */
 import { useEffect, useMemo, useState, type RefObject } from 'react'
 import type { DocBlock } from '../../types'
 
@@ -21,10 +21,10 @@ function plainTitle(block: DocBlock): string {
 
 export default function DocOutline({ blocks, scrollRootRef }: Props) {
   const items = useMemo<OutlineItem[]>(() => blocks
-    .filter((block) => block.type === 'h1' || block.type === 'h2' || block.type === 'h3')
+    .filter((block) => block.type === 'h1' || block.type === 'h2' || block.type === 'h3' || block.type === 'h4')
     .map((block) => ({
       id: block.id,
-      level: block.type === 'h1' ? 1 : block.type === 'h2' ? 2 : 3,
+      level: block.type === 'h1' ? 1 : block.type === 'h2' ? 2 : block.type === 'h3' ? 3 : 4,
       text: plainTitle(block),
     })), [blocks])
 

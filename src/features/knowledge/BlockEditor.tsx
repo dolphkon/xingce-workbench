@@ -17,6 +17,14 @@ type SlashItem = { id: string; name: string; icon: string; hint: string; type: B
 
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
 const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'link', 'docref']
+/** 斜杠菜单里「就地转换当前块」的类型（正文与标题），文字后输入时也转换而不是往下插新块 */
+const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4']
+
+/** 图片说明区自动写入的文件名不应展示为正文文字；用户手写的说明不受影响 */
+function isGeneratedImageCaption(text: string): boolean {
+  return /^[0-9a-f]{12,}\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(text.trim())
+    || /^[\w\u4e00-\u9fa5\-. ]+\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(text.trim())
+}
 
 function dataUrlBytes(dataUrl: string): number {
   const comma = dataUrl.indexOf(',')
@@ -92,12 +100,16 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
 
 /**
  * 斜杠基础块清单（按场景区分）：
- * - 空白块：标题/列表/引用/代码/表格/分割线 + 三种可插入项
- * - 文字后：只提供可插入到文字之后的三个基础块（超链接/图片/文档）
- * h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 + 按钮使用。
+ * - 空白块：正文 + 一至四级标题 + 列表/引用/代码/表格/分割线 + 三种可插入项
+ * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的三个基础块（超链接/图片/文档）
+ * 视频/附件仍可通过 Markdown 快捷输入或块左侧 + 按钮使用。
  */
 const SLASH_ITEMS: SlashItem[] = [
-  { id: 'h3', name: '三级标题', icon: 'H³', hint: 'h3 三级标题', type: 'h3', contexts: ['empty'] },
+  { id: 'text', name: '正文', icon: '¶', hint: 'text 正文 普通文本', type: 'text', contexts: ['empty', 'text'] },
+  { id: 'h1', name: '一级标题', icon: 'H¹', hint: 'h1 一级标题', type: 'h1', contexts: ['empty', 'text'] },
+  { id: 'h2', name: '二级标题', icon: 'H²', hint: 'h2 二级标题', type: 'h2', contexts: ['empty', 'text'] },
+  { id: 'h3', name: '三级标题', icon: 'H³', hint: 'h3 三级标题', type: 'h3', contexts: ['empty', 'text'] },
+  { id: 'h4', name: '四级标题', icon: 'H⁴', hint: 'h4 四级标题', type: 'h4', contexts: ['empty', 'text'] },
   { id: 'todo', name: '待办', icon: '☑', hint: 'todo 待办 任务', type: 'todo', contexts: ['empty'] },
   { id: 'number', name: '有序列表', icon: '1.', hint: 'number 编号 有序', type: 'number', contexts: ['empty'] },
   { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty'] },
@@ -118,7 +130,7 @@ function getBlockEl(container: HTMLElement | null, id: string): HTMLElement | nu
   return host?.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? null
 }
 
-/** 给正文里内嵌的 <img> 套上统一控件：缩略图、±缩放、复位、查看大图、拖拽手柄。
+/** 给正文里内嵌的 <img> 套上缩略图容器：统一点击看大图，不渲染悬浮工具条/拖拽手柄。
  *  仅作用于渲染层 DOM，不写回 block.html；保存前由 cleanDecoratedHtml 剥掉。 */
 function decorateInlineImages(root: HTMLElement) {
   root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
@@ -131,29 +143,9 @@ function decorateInlineImages(root: HTMLElement) {
     img.style.width = `${width}%`
     img.removeAttribute('width')
     img.removeAttribute('height')
-    const bar = document.createElement('span')
-    bar.className = 'kb-inline-img-bar kb-inline-img-tool'
-    bar.innerHTML = '<button data-act="minus" title="缩小">−</button><span class="kb-inline-img-pct"></span>'
-      + '<button data-act="plus" title="放大">+</button><button data-act="reset" title="复位">复位</button>'
-      + '<button data-act="open" class="primary" title="查看大图">大图</button>'
-    const pct = bar.querySelector('.kb-inline-img-pct')
-    if (pct) pct.textContent = `${width}%`
-    const grip = document.createElement('span')
-    grip.className = 'kb-inline-img-grip kb-inline-img-tool'
-    grip.title = '拖拽调整图片大小'
     img.parentNode?.insertBefore(wrap, img)
-    wrap.append(img, bar, grip)
+    wrap.append(img)
   })
-}
-
-/** 更新内嵌图片装饰层的显示宽度（10%~300%），同时同步百分比标签 */
-function applyInlineImageWidth(wrap: HTMLElement, width: number) {
-  const w = Math.max(10, Math.min(300, Math.round(width)))
-  wrap.dataset.w = String(w)
-  const img = wrap.querySelector('img')
-  if (img) img.style.width = `${w}%`
-  const pct = wrap.querySelector('.kb-inline-img-pct')
-  if (pct) pct.textContent = `${w}%`
 }
 
 /** 保存前剥掉渲染层装饰，只保留带 data-w / 样式的 img，避免污染 Markdown 导出与再次载入 */
@@ -230,6 +222,7 @@ function placeholderOf(type: BlockType): string {
     case 'h1': return '一级标题'
     case 'h2': return '二级标题'
     case 'h3': return '三级标题'
+    case 'h4': return '四级标题'
     case 'todo': return '待办事项'
     case 'bullet': return '列表项'
     case 'number': return '列表项'
@@ -313,7 +306,6 @@ function BlockItem({
 }: BlockItemProps) {
   const ref = useRef<HTMLDivElement>(null)
   const videoFrameRef = useRef<HTMLDivElement>(null)
-  const imgStageRef = useRef<HTMLDivElement>(null)
   const lastHtml = useRef(block.html)
   const mounted = useRef(false)
   const isRich = !['code', 'table', 'divider', 'image', 'video', 'link', 'docref', 'attachment'].includes(block.type)
@@ -391,9 +383,10 @@ function BlockItem({
     const el = ref.current
     if (!el) return
     if (block.type === 'image') {
-      // 图片说明区由 block.text 驱动；正在输入时不覆盖 DOM，避免光标丢失
-      if (!mounted.current || (document.activeElement !== el && el.innerText !== (block.text ?? ''))) {
-        el.innerHTML = escapeHtml(block.text ?? '')
+      // 图片说明区由 block.text 驱动；历史自动文件名说明不渲染，正在输入时不覆盖 DOM，避免光标丢失
+      const captionText = isGeneratedImageCaption(block.text ?? '') ? '' : (block.text ?? '')
+      if (!mounted.current || (document.activeElement !== el && el.innerText !== captionText)) {
+        el.innerHTML = escapeHtml(captionText)
         mounted.current = true
       }
       lastHtml.current = block.html
@@ -416,6 +409,7 @@ function BlockItem({
       [/^#\s+(.*)$/, 'h1'],
       [/^##\s+(.*)$/, 'h2'],
       [/^###\s+(.*)$/, 'h3'],
+      [/^####\s+(.*)$/, 'h4'],
       [/^-\s+(.*)$/, 'bullet'],
       [/^\d+\.\s+(.*)$/, 'number'],
       [/^\[\]\s*(.*)$/, 'todo'],
@@ -551,44 +545,18 @@ function BlockItem({
     if (block.type === 'divider') return <hr className="kb-be-divider" />
     if (block.type === 'image') {
       const src = block.src ?? ''
-      const alt = block.text || '图片'
+      // 历史数据里自动写入的文件名说明不再展示；用户手写的说明保留
+      const caption = isGeneratedImageCaption(block.text ?? '') ? '' : (block.text ?? '')
+      const alt = caption || '图片'
       const width = Math.max(10, Math.min(300, block.imgWidth ?? 100))
-      const setWidth = (w: number) => onUpdate({ imgWidth: Math.max(10, Math.min(300, Math.round(w))) })
-      const stageRef = imgStageRef
-      const startResize = (e: React.MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        const startX = e.clientX
-        const startW = width
-        const onMove = (ev: MouseEvent) => {
-          // 按舞台当前像素宽度换算百分比，保证拖拽直观
-          const stagePx = stageRef.current?.clientWidth || 600
-          setWidth(startW + ((ev.clientX - startX) / stagePx) * 100)
-        }
-        const onUp = () => {
-          window.removeEventListener('mousemove', onMove)
-          window.removeEventListener('mouseup', onUp)
-        }
-        window.addEventListener('mousemove', onMove)
-        window.addEventListener('mouseup', onUp)
-      }
       return src ? (
         <figure className="kb-be-media kb-be-image">
-          <div className="kb-be-image-stage" ref={stageRef} style={{ width: `${width}%` }}>
-            <img src={src} alt={alt} title="拖拽右下角调整大小，点击查看大图"
-              onClick={() => onOpenImage(src, alt)} />
-            <div className="kb-be-image-tools" onClick={(e) => e.stopPropagation()}>
-              <button title="缩小" onClick={() => setWidth(width - 10)}>−</button>
-              <span>{width}%</span>
-              <button title="放大" onClick={() => setWidth(width + 10)}>+</button>
-              <button onClick={() => setWidth(100)}>复位</button>
-              <button className="primary" onClick={() => onOpenImage(src, alt)}>查看大图</button>
-            </div>
-            <span className="kb-be-image-resize" title="拖拽调整图片大小" onMouseDown={startResize} />
+          <div className="kb-be-image-stage" style={{ width: `${width}%` }}>
+            <img src={src} alt={alt} title="点击查看大图" onClick={() => onOpenImage(src, alt)} />
           </div>
-          {/* 图片说明区纳入统一输入链路：可直接输入 / 唤出斜杠菜单、@ 引用、选中格式工具栏 */}
+          {/* 图片说明区纳入统一输入链路：不自动填文件名，输入 / 仍可唤出斜杠菜单 */}
           <div ref={ref} className="kb-be-content kb-be-caption" contentEditable suppressContentEditableWarning
-            spellCheck={false} data-placeholder="图片说明，输入 / 唤出命令"
+            spellCheck={false} data-placeholder=""
             onInput={handleInput} onKeyDown={handleKeyDown} />
         </figure>
       ) : (
@@ -601,7 +569,7 @@ function BlockItem({
               const file = e.target.files?.[0]
               if (!file) return
               const reader = new FileReader()
-              reader.onload = () => onUpdate({ src: String(reader.result), text: file.name })
+              reader.onload = () => onUpdate({ src: String(reader.result), text: '' })
               reader.readAsDataURL(file)
             }} />
           </label>
@@ -737,19 +705,35 @@ function BlockItem({
       )
     }
     if (block.type === 'link') {
+      // 斜杠插入的超链接块：填完地址后回车 / 失焦 / 点按钮都能落地，避免看起来「输了没反应」
+      const commitLink = (box: HTMLElement | null) => {
+        const label = box?.querySelector<HTMLInputElement>('[data-field="label"]')?.value.trim() ?? ''
+        const href = box?.querySelector<HTMLInputElement>('[data-field="href"]')?.value.trim() ?? ''
+        if (href) onUpdate({ href, text: label || href })
+      }
       return block.href ? (
         <p className="kb-be-link"><a href={block.href} target="_blank" rel="noreferrer">{block.text || block.href}</a></p>
       ) : (
         <div className="kb-be-media-empty">
-          <input className="kb-be-input" placeholder="链接文字" data-field="label" />
+          <input className="kb-be-input" placeholder="链接文字" data-field="label"
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              e.preventDefault()
+              const box = e.currentTarget.parentElement
+              const hrefInput = box?.querySelector<HTMLInputElement>('[data-field="href"]')
+              if (hrefInput?.value.trim()) commitLink(box)
+              else hrefInput?.focus()
+            }}
+            onBlur={(e) => commitLink(e.currentTarget.parentElement)} />
           <input className="kb-be-input" placeholder="https://example.com" data-field="href"
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return
-              const container = e.currentTarget.parentElement
-              const label = container?.querySelector<HTMLInputElement>('[data-field="label"]')?.value.trim() ?? ''
-              const href = e.currentTarget.value.trim()
-              if (href) onUpdate({ href, text: label || href })
-            }} />
+              e.preventDefault()
+              commitLink(e.currentTarget.parentElement)
+            }}
+            onBlur={(e) => commitLink(e.currentTarget.parentElement)} />
+          <button className="kb-be-file-btn" onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => commitLink(e.currentTarget.parentElement)}>插入链接</button>
         </div>
       )
     }
@@ -885,7 +869,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   useEffect(() => { setSlashIndex(0) }, [slash?.query])
   useEffect(() => { setMentionIndex(0) }, [mention?.query])
 
-  // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~3、Shift+7/8
+  // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~4、Shift+7/8
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
@@ -897,10 +881,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (!target?.isContentEditable || !containerRef.current?.contains(target)) return
         const current = window.getSelection()
         if (current?.rangeCount) selectionRangeRef.current = current.getRangeAt(0).cloneRange()
-        const digit = /^Digit([0-3])$/.exec(event.code)?.[1]
+        const digit = /^Digit([0-4])$/.exec(event.code)?.[1]
         let handled = true
         if (event.altKey && digit !== undefined) {
-          convertBlockType((['text', 'h1', 'h2', 'h3'] as BlockType[])[Number(digit)])
+          convertBlockType((['text', 'h1', 'h2', 'h3', 'h4'] as BlockType[])[Number(digit)])
         } else if (event.shiftKey && /^Digit[78]$/.test(event.code)) {
           convertBlockType(event.code === 'Digit7' ? 'number' : 'bullet')
         } else if (key === 'b' && !event.shiftKey) execFormat('bold')
@@ -1138,6 +1122,15 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           selection?.addRange(caret)
         }
       }
+      // 正文/标题属于「就地转换」：保留原文字，只切换块类型，不在下方插新块
+      if (CONVERT_SLASH_TYPES.includes(item.type)) {
+        const html = el?.innerHTML ?? ''
+        const text = (el?.innerText ?? '').replace(/\n$/, '')
+        updateBlock(slash.blockId, { type: item.type, html, text })
+        setSlash(null)
+        focusBlock(slash.blockId)
+        return
+      }
       const newBlock = makeBlock(item.type)
       if (item.type === 'table') newBlock.rows = [['', ''], ['', '']]
       if (item.type === 'image') newBlock.src = ''
@@ -1238,12 +1231,25 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return node instanceof HTMLElement ? node.dataset.blockId : undefined
   }
 
-  /** 点击工具栏/弹层后恢复选区，避免格式命令作用在错误位置 */
-  const restoreSelection = (): boolean => {
+  /** 点击工具栏/弹层后恢复选区：必须先让编辑器获得焦点，再放回 Range，
+   *  否则 execCommand 会作用在弹层输入框上（这是「选中文字插链接失效」的真实原因）。 */
+  const restoreSelection = (focusEditor = false): string | null => {
     const range = selectionRangeRef.current
     const selection = window.getSelection()
-    if (!range || !selection) return false
-    try { selection.removeAllRanges(); selection.addRange(range); return true } catch { return false }
+    if (!range || !selection) return null
+    let node: Node | null = range.startContainer
+    let blockId: string | null = null
+    while (node) {
+      if (node instanceof HTMLElement && node.dataset.blockId) { blockId = node.dataset.blockId; break }
+      node = node.parentNode
+    }
+    if (focusEditor) {
+      const editable = blockId
+        ? containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${blockId}"] .kb-be-content, [data-block-id="${blockId}"] .kb-be-caption`)
+        : null
+      if (editable && document.activeElement !== editable) editable.focus({ preventScroll: true })
+    }
+    try { selection.removeAllRanges(); selection.addRange(range); return blockId } catch { return null }
   }
 
   const syncSelectionBlock = (blockId?: string) => {
@@ -1254,21 +1260,23 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   }
 
   const execFormat = (command: string, value?: string) => {
-    if (!restoreSelection()) return
+    const blockId = restoreSelection(true)
+    if (!blockId) return
     document.execCommand(command, false, value)
-    syncSelectionBlock()
+    syncSelectionBlock(blockId)
     const selection = window.getSelection()
     if (selection?.rangeCount) selectionRangeRef.current = selection.getRangeAt(0).cloneRange()
   }
 
   const insertAtSelection = (html: string) => {
-    if (!restoreSelection()) return
+    const blockId = restoreSelection(true)
+    if (!blockId) return
     document.execCommand('insertHTML', false, html)
-    syncSelectionBlock()
+    syncSelectionBlock(blockId)
   }
 
   const insertInlineCode = () => {
-    if (!restoreSelection()) return
+    if (!restoreSelection(true)) return
     const text = window.getSelection()?.toString() ?? ''
     if (!text) return
     document.execCommand('insertHTML', false, `<code>${escapeHtml(text)}</code>`)
@@ -1279,16 +1287,15 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const href = linkPopover?.href.trim()
     if (!href) { setLinkPopover(null); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
-    if (!restoreSelection()) return
+    const blockId = restoreSelection(true)
+    if (!blockId) return
     const selection = window.getSelection()
     // 选中文字时优先用选区文字作显示文本；「显示文字」输入可覆盖它。
     // 统一走 insertHTML，避免 createLink 丢失 target/rel、且忽略自定义显示文字。
     const selected = selection?.toString() ?? ''
     const label = linkPopover?.label.trim() || selected || safe
-    const el = selection?.rangeCount ? (selection.anchorNode?.parentElement?.closest('.kb-be-content') as HTMLElement | null) : null
-    el?.focus()
     document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
-    syncSelectionBlock()
+    syncSelectionBlock(blockId)
     setLinkPopover(null)
   }
 
@@ -1334,29 +1341,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (selection && !selection.isCollapsed && containerRef.current?.contains(selection.anchorNode)) event.preventDefault()
       }}
       onClick={(event) => {
-        // 正文内嵌图片的缩放/大图按钮走事件委托（装饰 DOM 不进 React 树）
-        const tool = (event.target as HTMLElement).closest?.('.kb-inline-img-bar [data-act]') as HTMLElement | null
-        if (tool) {
-          event.preventDefault()
-          event.stopPropagation()
-          const wrap = tool.closest('.kb-inline-img') as HTMLElement | null
-          const img = wrap?.querySelector('img')
-          if (wrap && img) {
-            const act = tool.dataset.act
-            if (act === 'open') {
-              setViewingImage({ src: img.src, alt: img.alt || '图片' })
-            } else if (act === 'minus' || act === 'plus' || act === 'reset') {
-              const base = Number(wrap.dataset.w || 100)
-              const next = act === 'reset' ? 100 : base + (act === 'plus' ? 10 : -10)
-              applyInlineImageWidth(wrap, next)
-              const host = wrap.closest('[data-block-id]') as HTMLElement | null
-              const content = host?.querySelector<HTMLElement>('.kb-be-content')
-              if (host?.dataset.blockId && content) updateBlock(host.dataset.blockId, { html: cleanDecoratedHtml(content) })
-            }
-          }
-          return
-        }
-        // 点击正文内嵌图片 → 打开大图灯箱（修复此前点击无反应）
+        // 点击正文内嵌图片 → 打开大图灯箱；不渲染缩放工具条/拖拽手柄，保持图片区域干净
         const inlineImg = (event.target as HTMLElement).closest?.('.kb-inline-img img') as HTMLImageElement | null
         if (inlineImg) {
           event.preventDefault()
@@ -1368,26 +1353,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         // @ 提及 chip 点击 → 打开目标文档（进入新页面）
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
         if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
-      }}
-      onMouseDown={(event) => {
-        // 拖拽内嵌图片右下角手柄缩放
-        const grip = (event.target as HTMLElement).closest?.('.kb-inline-img-grip') as HTMLElement | null
-        if (!grip) return
-        event.preventDefault()
-        const wrap = grip.closest('.kb-inline-img') as HTMLElement | null
-        if (!wrap) return
-        const startX = event.clientX
-        const startW = Number(wrap.dataset.w || 100)
-        const host = wrap.closest('[data-block-id]') as HTMLElement | null
-        const content = host?.querySelector<HTMLElement>('.kb-be-content')
-        const onMove = (ev: MouseEvent) => applyInlineImageWidth(wrap, startW + (ev.clientX - startX) / 5)
-        const onUp = () => {
-          window.removeEventListener('mousemove', onMove)
-          window.removeEventListener('mouseup', onUp)
-          if (host?.dataset.blockId && content) updateBlock(host.dataset.blockId, { html: cleanDecoratedHtml(content) })
-        }
-        window.addEventListener('mousemove', onMove)
-        window.addEventListener('mouseup', onUp)
       }}>
       {numberedBlocks.map(({ block, numberIndex }) => (
         <BlockItem key={block.id} block={block} numberIndex={numberIndex} total={blocks.length} docs={docs} fileDocs={fileDocs}

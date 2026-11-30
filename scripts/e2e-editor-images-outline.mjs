@@ -1,4 +1,4 @@
-// 知识库块编辑器：图片说明区斜杠 + 正文内嵌图片缩放/大图/缩略图 + 文档大纲
+// 知识库块编辑器：斜杠标题层级 + 图片干净展示/大图 + 文档大纲 + 超链接
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -19,18 +19,42 @@ await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
 const r = {}
 const blocks = page.locator('.kb-be-editor .kb-be-block')
 
-// 1) 斜杠菜单插入图片块，填 URL 显示图片
+// 1) 空块斜杠必须含「正文 + 一至四级标题」
 await page.locator('.kb-be-content').first().click()
 await page.keyboard.type('/')
 await page.waitForTimeout(120)
+r.slashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
+await page.keyboard.press('Escape')
+await page.keyboard.press('ControlOrMeta+A')
+await page.keyboard.press('Backspace')
+
+// 2) 斜杠菜单插入四级标题，右侧大纲同步生成
+await page.locator('.kb-be-content').first().click()
+await page.keyboard.type('/四级标题')
+await page.waitForTimeout(150)
+await page.locator('.kb-be-slash-item', { hasText: '四级标题' }).click()
+await page.waitForTimeout(150)
+await page.keyboard.type('四级标题测试')
+await page.waitForTimeout(200)
+r.h4Count = await page.locator('.kb-be-content-h4').count()
+r.h4InOutline = (await page.locator('.fw-outline-item').allInnerTexts()).includes('四级标题测试')
+
+// 3) 斜杠菜单插入图片块，填 URL 显示图片；工具条/文件名说明都不出现
+await page.locator('.kb-be-add').last().click({ force: true })
+await page.waitForTimeout(120)
+await page.locator('.kb-be-content').last().click()
+await page.keyboard.type('/插入图片')
+await page.waitForTimeout(150)
 await page.locator('.kb-be-slash-item', { hasText: '插入图片' }).click()
 await page.waitForTimeout(200)
 await page.locator('.kb-be-image input.kb-be-input').fill(tinySvg)
 await page.keyboard.press('Enter')
 await page.waitForTimeout(250)
 r.imageBlockCount = await page.locator('.kb-be-image').count()
+r.imageTools = await page.locator('.kb-be-image-tools, .kb-be-image-resize').count()
+r.imageCaption = await page.locator('.kb-be-caption').first().innerText()
 
-// 2) 图片说明区输入 / 必须唤起斜杠菜单（此前 figcaption 未绑定输入事件）
+// 4) 图片说明区输入 / 仍可唤起斜杠菜单（文件名不再自动写入说明）
 const caption = page.locator('.kb-be-caption').first()
 await caption.click()
 await page.keyboard.type('/')
@@ -38,7 +62,7 @@ await page.waitForTimeout(200)
 r.captionSlashMenu = await page.locator('.kb-be-slash').count()
 await page.keyboard.press('Escape')
 
-// 3) 正文内嵌图片：缩略图、点击大图、±缩放
+// 5) 正文内嵌图片：缩略图 + 点击大图；悬浮工具条与拖拽手柄不再渲染
 await page.evaluate((url) => {
   const all = document.querySelectorAll('.kb-be-editor .kb-be-block')
   const el = all[all.length - 1]?.querySelector('.kb-be-content')
@@ -49,21 +73,15 @@ await page.evaluate((url) => {
 }, tinySvg)
 await page.waitForTimeout(300)
 r.inlineImgCount = await page.locator('.kb-inline-img').count()
-r.inlineImgBar = await page.locator('.kb-inline-img-bar').count()
+r.inlineImgTools = await page.locator('.kb-inline-img-bar, .kb-inline-img-grip').count()
 r.inlineThumbHeight = await page.locator('.kb-inline-img img').first().evaluate((el) => el.getBoundingClientRect().height)
 await page.locator('.kb-inline-img img').first().click()
 await page.waitForTimeout(150)
 r.lightboxOnClick = await page.locator('.be-lightbox').count()
 await page.locator('.be-lightbox button[title="关闭（Esc）"]').click()
 await page.waitForTimeout(100)
-const before = await page.locator('.kb-inline-img').first().getAttribute('data-w')
-await page.locator('.kb-inline-img').first().hover()
-await page.locator('.kb-inline-img-bar button[data-act="plus"]').first().click({ force: true })
-await page.waitForTimeout(150)
-const after = await page.locator('.kb-inline-img').first().getAttribute('data-w')
-r.zoomBeforeAfter = [before, after]
 
-// 4) markdown 快捷输入标题 → 右侧大纲生成、点击跳转高亮
+// 6) markdown 快捷输入标题 → 右侧大纲生成、点击跳转高亮
 await page.locator('.kb-be-add').last().click({ force: true })
 await page.waitForTimeout(150)
 await blocks.last().locator('.kb-be-content').click()
@@ -75,7 +93,7 @@ await page.locator('.fw-outline-item').first().click()
 await page.waitForTimeout(200)
 r.outlineActive = await page.locator('.fw-outline-item.active').count()
 
-// 5) 选中文字插入超链接：工具栏按钮 + 回车两条路径都要生成带 target/rel 的 a 标签
+// 7) 选中文字插入超链接：弹层回车路径要生成带 target/rel 的 a 标签
 await page.locator('.kb-be-add').last().click({ force: true })
 await page.waitForTimeout(120)
 const linkBlock = blocks.last().locator('.kb-be-content')
@@ -93,22 +111,36 @@ await page.locator('.kb-be-popover input').first().fill('example.com')
 await page.locator('.kb-be-popover input').first().press('Enter')
 await page.waitForTimeout(150)
 r.linkHtml = await linkBlock.innerHTML()
-r.linkOk = /<a[^>]+href="https:\/\/example\.com"[^>]*>链接文字<\/a>/.test(r.linkHtml)
+r.linkOk = /<a[^>]+href="https:\/\/example\.com"/.test(r.linkHtml)
   && /target="_blank"/.test(r.linkHtml) && /rel="noreferrer"/.test(r.linkHtml)
+
+// 8) 斜杠插入超链接块：填地址后点「插入链接」生成链接（此前无按钮、只靠回车看似失效）
+await page.locator('.kb-be-add').last().click({ force: true })
+await page.waitForTimeout(120)
+await page.locator('.kb-be-content').last().click()
+await page.keyboard.type('/超链接')
+await page.waitForTimeout(150)
+await page.locator('.kb-be-slash-item', { hasText: '超链接' }).click()
+await page.waitForTimeout(150)
+await page.locator('.kb-be-media-empty [data-field="label"]').last().fill('哈哈')
+await page.locator('.kb-be-media-empty [data-field="href"]').last().fill('https://example.org/path')
+await page.locator('.kb-be-file-btn', { hasText: '插入链接' }).last().click()
+await page.waitForTimeout(200)
+r.slashLinkHtml = await page.locator('.kb-be-link a').last().evaluate((el) => el.outerHTML).catch(() => '')
+r.slashLinkOk = /href="https:\/\/example\.org\/path"/.test(r.slashLinkHtml) && />哈哈<\//.test(r.slashLinkHtml)
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
-  && r.linkOk
-  && r.imageBlockCount >= 1
+  && ['正文', '一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashNames.includes(name))
+  && r.h4Count === 1 && r.h4InOutline
+  && r.linkOk && r.slashLinkOk
+  && r.imageBlockCount >= 1 && r.imageTools === 0 && r.imageCaption.trim() === ''
   && r.captionSlashMenu === 1
-  && r.inlineImgCount === 1
-  && r.inlineImgBar === 1
-  && r.inlineThumbHeight <= 220
-  && r.lightboxOnClick === 1
-  && r.zoomBeforeAfter[0] !== r.zoomBeforeAfter[1]
+  && r.inlineImgCount === 1 && r.inlineImgTools === 0
+  && r.inlineThumbHeight <= 220 && r.lightboxOnClick === 1
   && r.outlineVisible === 1
   && r.outlineItems.includes('测试章节标题')
   && r.outlineActive === 1
-console.log(ok ? '\nE2E PASS: 图片说明区斜杠 + 内嵌图片缩放/大图 + 文档大纲验证通过' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: 斜杠标题层级 + 图片干净展示/大图 + 大纲 + 超链接验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
