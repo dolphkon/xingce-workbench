@@ -584,13 +584,16 @@ export function FileReader({
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
-          {/* 草稿笔记只在手写态出现；画布只挂在这块区域内，正文（PDF iframe）始终可交互。
-              与 PDF 加载解耦：无需等 iframe 就绪，点手写就能立即书写。 */}
+          {/* 草稿笔记只在手写态出现，作为纸张的一部分；画布覆盖整张纸（正文 + 草稿区），
+              这样手写态既能在 PDF 原文上圈画批注，也能在草稿区书写。
+              阅读态不渲染画布：PDF iframe 立即可交互，不阻塞加载。 */}
           {canSketch && sketchKey && sketching && (
             <div className="fr-draft-note" aria-label="草稿笔记">
               <span className="fr-draft-note-label">草稿笔记</span>
-              <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
             </div>
+          )}
+          {canSketch && sketchKey && sketching && (
+            <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
           )}
         </div>
       )}

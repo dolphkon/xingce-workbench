@@ -1620,7 +1620,9 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 }
 .ds-layer.active { pointer-events: auto; cursor: crosshair; }
 .ds-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-/* 画布只覆盖草稿区，PDF iframe 等正文始终保持可滚动、可点击，不再禁用指针 */
+/* 手写态：画布覆盖整张纸（含 PDF 正文），此时临时禁用 iframe 指针，否则正文会吞掉笔迹事件；
+   阅读态不挂载画布，iframe 正常可滚动可点击。工具栏固定在视口右侧中部。 */
+.fr-paper-sketching .fr-frame { pointer-events: none; }
 /* 工具栏固定在视口右侧中部，不随文档滚动也不遮挡顶栏；fr-scroll-sketching 预留右侧空间 */
 .ds-tools {
   position: fixed; right: 18px; top: 50%; transform: translateY(-50%); z-index: 60;
