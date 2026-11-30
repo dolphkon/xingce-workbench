@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 7 个浏览器用例（官方题库导入 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 文档手写草稿 / 图片大纲超链接 / 全屏单实例 / Obsidian 文件树）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 8 个浏览器用例（官方题库导入 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 文档手写草稿 / 图片大纲超链接 / 插入文件弹窗与在线文档 / 全屏单实例 / Obsidian 文件树）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -203,6 +203,7 @@ xingce-workbench/
 │   ├── test-template-draft.mjs       # 结构化套卷模版草稿回归测试（8 项）
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 文档手写草稿：画布尺寸/笔迹持久化/仅手写态笔记区/工具栏避让顶栏
+│   ├── e2e-editor-attach.mjs         # 插入文件弹窗：深色双 tab/无大小限制/本地上传/在线文档引用与持久化
 │   └── e2e-*.mjs                     # Playwright 端到端用例（bank-import/bank-sets/编辑器/侧栏等）
 ├── dist/                             # 构建产物（部署用，生成即可）
 ├── flowus-editor/                    # 【可忽略】早期独立原型子项目，主站不引用
@@ -406,10 +407,11 @@ interface BankQuestion {
 ### 5.3 知识库与块文档
 
 ```ts
-type BlockType = 'text'|'h1'|'h2'|'h3'|'todo'|'bullet'|'number'|'quote'
-  |'code'|'table'|'divider'|'image'|'video'|'link'|'docref'|'attachment'   // 16 种
+type BlockType = 'text'|'h1'|'h2'|'h3'|'h4'|'todo'|'bullet'|'number'|'quote'
+  |'code'|'table'|'divider'|'image'|'video'|'link'|'docref'|'attachment'   // 17 种
 
-interface DocAttachment { id: string; name: string; fileType: string; fileData: string; size: number }
+/** 本地文件存 DataURL；在线文档只存 url，fileData 为空 */
+interface DocAttachment { id: string; name: string; fileType: string; fileData: string; size: number; url?: string }
 interface DocBlock {
   id: string; type: BlockType; html: string; text: string;
   checked?: boolean; language?: string; rows?: string[][];
@@ -560,7 +562,7 @@ export function getCloudForLlm(): Promise<CloudClient> {    // LLM 用：不受�
 |---|---|
 | `categories.ts` | `ensureCategories()`（种子化+去重+补默认 typePoints）、`readCategories`、`saveCategory`、`deleteCategory`、`pointsForType`、`relatedMistakes`、`relatedMothers`（按考点自动关联，linkMother=false 不关联） |
 | `folders.ts` | `UNCATEGORIZED_ID='__uncategorized__'`、`ALL_DOCS_ID='__all__'`（虚拟 id）、`createFolder`（同父同名去重）、`buildFolderTree`（含环检测）、`folderPath`、`descendantFolderIds`、`migrateLegacyFolderData` |
-| `blocks.ts` | `makeBlock`、`inlineToHtml`（先转义防 XSS）、`htmlToMarkdown`、`blocksToMarkdown`（视频/附件 DataURL 不写 Markdown 仅留文件名）、`markdownToBlocks`、`blocksToHtml` |
+| `blocks.ts` | `makeBlock`、`inlineToHtml`（先转义防 XSS）、`htmlToMarkdown`、`blocksToMarkdown`（视频/本地附件 DataURL 不写 Markdown 仅留文件名，在线文档附件导出为 `[名称](url)`）、`markdownToBlocks`、`blocksToHtml`（在线文档附件渲染为带 `target/rel` 的 `<a>`） |
 | `markdown.ts` | `renderMarkdown(source)` = `DOMPurify.sanitize(marked.parse(source))`，`marked` 设 `gfm:true, breaks:true` |
 | `image.ts` | `fileToDataUrl`（OCR 用原图不压缩）、`compressImage(file, maxSize=3200, quality=0.95)`（PNG/GIF/BMP 无损，照片 JPEG 高质量压缩+白底填充） |
 | `docFile.ts` | `loadDocFile(file)`（文本 readAsText，其余 DataURL）、`docFileKind()`、`formatBytes` |
@@ -630,7 +632,8 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **导出编号**（2026-11-30 晚）：`blocksToMarkdown` 按连续 number 序列输出真实递增编号（1./2./3.，被打断则重新从 1 起），不再全是 `1.`；`blocksToHtml` 把连续 number 块合并为单个 `<ol>`（否则每项独立 `<ol>` 导出后都从 1 开始）。
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`## `→h2、`### `→h3、`#### `→h4、`- `→bullet、`[] `→todo、``` →code 等）。
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 保持正文干净观感（无缩放工具条/手柄/自动文件名，点击查看大图）、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
-  - **斜杠菜单分场景 + 标题层级补全**（2026-11-30 深夜）：**空白块** `/` 显示 15 个基础块——正文、一级标题、二级标题、三级标题、四级标题、待办、有序列表、无序列表、引用、代码块、超链接、插入图片、插入文档、插入表格、分割线；**文字后**输入 `/` 提供正文/四级标题等「就地转换」项与图片/文档「插到下方」项；超链接已改为行内格式（见「斜杠超链接行内插入」）。`CONVERT_SLASH_TYPES`（text/h1/h2/h3/h4）选中后先移除 `/query` 再转换当前块类型并保留文字，其余类型仍在下方插新块。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。`BlockType` 新增 `h4`，`blocks.ts` 的 Markdown 导入/导出（`#### `）与 HTML 导出、CSS `.kb-be-content-h4`、大纲 level-4 同步补齐；视频/附件仍走 Markdown 快捷输入或块左侧 `+`。
+  - **斜杠菜单分场景 + 标题层级补全**（2026-11-30 深夜）：**空白块** `/` 显示 15 个基础块——正文、一级标题、二级标题、三级标题、四级标题、待办、有序列表、无序列表、引用、代码块、超链接、插入图片、插入文档、插入表格、分割线；**文字后**输入 `/` 提供正文/四级标题等「就地转换」项与图片/文档「插到下方」项；超链接已改为行内格式（见「斜杠超链接行内插入」）。`CONVERT_SLASH_TYPES`（text/h1/h2/h3/h4）选中后先移除 `/query` 再转换当前块类型并保留文字，其余类型仍在下方插新块。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。`BlockType` 新增 `h4`，`blocks.ts` 的 Markdown 导入/导出（`#### `）与 HTML 导出、CSS `.kb-be-content-h4`、大纲 level-4 同步补齐；视频仍走 Markdown 快捷输入。
+  - **插入文件弹窗**（2026-11-30 22:20）：斜杠新增第 16 项「插入文件」（`attachment`，空白块就地转换 / 文字后在下方插入，均自动展开弹窗）；原内联面板改为居中深色 `.kb-be-attach-modal`，视觉参考上传弹窗——顶部「上传 / 引用文件」双 tab（选中灰底）、提示行、**蓝色整行「选择文件(支持多选)」按钮**，不显示任何「2MB / 升级上传」等大小限制文案，代码也不做大小拦截。上传 tab 走 `FileReader` 转 DataURL 存附件；引用文件 tab 新增「在线文档链接 + 显示名称（可选）」输入，回车或点「插入在线文档」写入 `DocAttachment.url`（自动补 `https://`，缺省名称取域名），并在下方保留知识库已有文件类文档的引用列表。在线文档附件显示「在线文档」标识、点击新标签打开；本地附件仍在应用内阅读。已有附件也可再次点「＋ 添加文件」继续追加；Esc / 点遮罩 / 关闭按钮取消，空块取消仍交回父级转文本块。E2E `e2e-editor-attach.mjs` 覆盖弹窗配色与双 tab、无大小限制、两种插入路径与保存后重载持久化。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
   - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类让空文本行 hover 时也隐藏块操作 gutter（拖拽手柄与 `+` 一律 `opacity:0; pointer-events:none`），基础块只能通过在该空块输入 `/` 唤出，其他时刻保持纯正文编辑模式。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover 时 gutter opacity=0、空块输入 `/` 仍能唤出基础块菜单。
   - **图片干净展示 + 说明区输入开通**（2026-11-30 深夜，取代此前「缩放工具条全覆盖」方案）：
@@ -882,7 +885,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。**再本轮（2026-11-30 深夜）**：斜杠菜单补齐正文与 H1~H4（BlockType/Markdown 导出/大纲/快捷键全链路支持 h4）；按用户反馈移除插入图片后的缩放弹窗与自动写入的文件名说明，仅保留缩略图+点击查看大图；彻底修复选中文字（含有序列表）与斜杠超链接块两条插入路径。回归测试 + 构建 + E2E 5/5 全绿。**再本轮（2026-11-30 深夜）**：知识库左侧栏按 Obsidian 文件资源管理器重做视觉与交互——层级线、展开箭头、打开态文件夹图标、名称排序、选中/悬停高亮、细滚动条，展开/选中状态本地持久化；E2E 6/6 全绿。**再本轮（2026-11-30 21:30）**：修复选中文字插超链接仍失效（选区改存块内文本偏移快照，弹层输入期间锁定）；斜杠超链接改为当前行内插入，不再新建块/换行；文字色与背景色改为 Obsidian 风格深色 5 列色板（默认斜杠圆圈 + 选中描边反馈）。`test:refine` + 构建 + E2E 6/6 全绿。**再本轮（2026-11-30 21:45）**：修复文档手写草稿保存后不显示（rAF 调度句柄未清零导致画布始终 300×150）；草稿笔记区改为 `.fr-paper` 内的白底横线纸并修正固定高度溢出；手写工具栏改为视口固定、滚动不动、预留右侧空间不遮挡正文。新增 `e2e-doc-sketch.mjs` 覆盖画布尺寸、笔迹落盘/刷新回填、笔记区归属与工具栏固定，E2E 7/7 全绿。**再本轮（2026-11-30 22:00）**：超链接插入从 `execCommand('insertHTML')` 改为直接 Range 插入 `<a>` 节点（内嵌 WebView 下 `execCommand` 静默失败是残留失效根因）；移除文档信息面板及其入口/绑定弹层/状态/样式；工具栏文字色与背景色合并为单一「颜色」入口并补两个自定义拾色器，打开面板时锁定选区；手写草稿区改为仅手写态出现且取消横线，工具栏下移至视口右侧中部避开顶栏。E2E 7/7 全绿（编辑器用例新增「显示文字覆盖选区 + 两个拾色器生效 + 无文档信息入口」断言，手写作例新增「阅读态无草稿区 + 无横线 + 工具栏低于顶栏」断言）。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。**再本轮（2026-11-30 深夜）**：斜杠菜单补齐正文与 H1~H4（BlockType/Markdown 导出/大纲/快捷键全链路支持 h4）；按用户反馈移除插入图片后的缩放弹窗与自动写入的文件名说明，仅保留缩略图+点击查看大图；彻底修复选中文字（含有序列表）与斜杠超链接块两条插入路径。回归测试 + 构建 + E2E 5/5 全绿。**再本轮（2026-11-30 深夜）**：知识库左侧栏按 Obsidian 文件资源管理器重做视觉与交互——层级线、展开箭头、打开态文件夹图标、名称排序、选中/悬停高亮、细滚动条，展开/选中状态本地持久化；E2E 6/6 全绿。**再本轮（2026-11-30 21:30）**：修复选中文字插超链接仍失效（选区改存块内文本偏移快照，弹层输入期间锁定）；斜杠超链接改为当前行内插入，不再新建块/换行；文字色与背景色改为 Obsidian 风格深色 5 列色板（默认斜杠圆圈 + 选中描边反馈）。`test:refine` + 构建 + E2E 6/6 全绿。**再本轮（2026-11-30 21:45）**：修复文档手写草稿保存后不显示（rAF 调度句柄未清零导致画布始终 300×150）；草稿笔记区改为 `.fr-paper` 内的白底横线纸并修正固定高度溢出；手写工具栏改为视口固定、滚动不动、预留右侧空间不遮挡正文。新增 `e2e-doc-sketch.mjs` 覆盖画布尺寸、笔迹落盘/刷新回填、笔记区归属与工具栏固定，E2E 7/7 全绿。**再本轮（2026-11-30 22:00）**：超链接插入从 `execCommand('insertHTML')` 改为直接 Range 插入 `<a>` 节点（内嵌 WebView 下 `execCommand` 静默失败是残留失效根因）；移除文档信息面板及其入口/绑定弹层/状态/样式；工具栏文字色与背景色合并为单一「颜色」入口并补两个自定义拾色器，打开面板时锁定选区；手写草稿区改为仅手写态出现且取消横线，工具栏下移至视口右侧中部避开顶栏。E2E 7/7 全绿（编辑器用例新增「显示文字覆盖选区 + 两个拾色器生效 + 无文档信息入口」断言，手写作例新增「阅读态无草稿区 + 无横线 + 工具栏低于顶栏」断言）。**再本轮（2026-11-30 22:20）**：插入文件改为居中深色弹窗（上传 / 引用文件双 tab，蓝色整行选择按钮，去除 2MB 等大小限制文案与代码拦截）；斜杠补「插入文件」入口；引用文件 tab 支持输入在线文档链接并写入 `DocAttachment.url`，点击新标签打开、导出为可点击链接，知识库已有文件引用保留；本地上传与在线文档均支持保存后重载复现。新增 `e2e-editor-attach.mjs`，E2E 8/8 全绿。
 
 ### 16.1 功能状态
 
@@ -1045,6 +1048,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+416a2bd feat: 插入文件改为深色弹窗，支持本地上传与在线文档引用
 ed1176a fix: Range直插超链接，移除文档信息，统一颜色入口与拾色器，优化手写布局
 93d8ecb fix: 文档草稿笔迹渲染与笔记区落地，工具栏固定不遮挡正文
 2847c83 fix: 超链接选区偏移快照修复，斜杠链接行内插入，Obsidian 风格颜色面板
