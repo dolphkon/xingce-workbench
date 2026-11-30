@@ -629,16 +629,16 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 可缩放 10~300% + 灯箱、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
   - **斜杠菜单分场景**（2026-11-30）：**空白块** `/` 显示 11 个基础块（三级标题/待办/有序列表/无序列表/引用/代码块/超链接/插入图片/插入文档/插入表格/分割线）；**文字后**直接输入 `/`（无需空格）只显示 3 个（超链接/插入图片/插入文档），选中后先移除 `/query` 保留原文字，再把所选块插到当前块下方（不覆盖原文）。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 `+` 使用。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
-  - **空块占位提示收敛**（2026-11-30 夜）：未聚焦的非末块空块 `::before` 置空，不再显示「输入内容，或输入 / 唤出命令」；仅当前聚焦块显示完整提示；文档末块失焦时只保留极淡短提示 `输入内容…`（聚焦仍显示 `attr(data-placeholder)`）。配合回车不再叠加空块，消除连续空行时满屏提示干扰。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数不变、未聚焦块提示为空、聚焦显示完整、末块失焦为短提示。
+  - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类让空文本行 hover 时也隐藏块操作 gutter（拖拽手柄与 `+` 一律 `opacity:0; pointer-events:none`），基础块只能通过在该空块输入 `/` 唤出，其他时刻保持纯正文编辑模式。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover 时 gutter opacity=0、空块输入 `/` 仍能唤出基础块菜单。
   - **图片能力全覆盖 + 说明区输入开通**（2026-11-30 夜）：
     - 图片块的 `figcaption` 改为 `.kb-be-caption` 可编辑区，接入统一 `processInput`/`handleKeyDown`，输入 `/` 可唤起斜杠菜单、`@` 可引用文档、选中文字可用格式工具栏；`getBlockEl` 同时匹配 `.kb-be-content`/`.kb-be-caption`。
     - **正文内嵌图片**（Markdown/粘贴插入的 `<img>`）渲染时由 `decorateInlineImages` 包一层 `.kb-inline-img`：缩略图（max-height 220px）、悬浮 ±/复位/大图工具条、右下角拖拽手柄，效果对齐独立图片块；点击图片打开 `ImageLightbox`。装饰只作用于渲染 DOM，保存前 `cleanDecoratedHtml` 剥掉包装并保留 `data-w`，避免污染数据。根容器事件委托处理按钮（`data-act`）与拖拽。
     - `htmlToMarkdown` 补 `IMG` 分支：内嵌图片此前导出静默丢失，现输出 `![](src)`。
     - **顺带修复**：块内容 div 移除 `key={content-${block.type}}`，避免 markdown 快捷输入（如 `# `）触发 React 重建 DOM、丢失焦点导致后续标题文字打不进去。
   - **右侧文档大纲**（2026-11-30 夜）：`DocWorkspace` 正文与 `.fw-doc-outline` 分栏；`DocOutline.tsx` 按 h1/h2/h3 块生成层级目录（层级缩进、超长省略），点击 `scrollIntoView` 跳转并高亮，监听 `.fw-doc-scroll` 滚动把视口上方最近标题记为当前；文件类文档不显示大纲，≤900px 隐藏。E2E `e2e-editor-images-outline.mjs` 验证：图片说明区斜杠菜单、内嵌图片缩略图/点击大图/缩放（100→110）、标题输入后大纲生成与跳转高亮。
-  - **有序列表上下文感知编辑**（2026-11-30 晚）：编号不再是硬编码 `1.`，而是渲染时按「连续 number 块」派生序号（遇到非 number 块打断则重新从 1 起），序号不持久化避免移动块后错乱。回车统一走 `handleEnter` 做场景判断：① 空块回车（2026-11-30 夜扩展至全部块类型）→ 带格式的空块（列表/标题/引用/特殊块等）还原为普通文本块，空文本块则跳到下一块或原地保持，一律不再叠加空块（原仅 number/bullet/todo 退出列表）；② 光标在块中间回车 → 用 DOM Range 把光标后的内容拆到新块，当前块保留前半段，拆分与插入合并为一次 `commit`（撤销栈只记一步）；③ 光标在末尾回车 → 下方新建同类块。`handleKeyDown` 开头检查 `event.nativeEvent.isComposing`，中文等输入法组合输入期间的回车/空格不触发块操作（避免打字选字误建块）。
+  - **有序列表上下文感知编辑**（2026-11-30 晚）：编号不再是硬编码 `1.`，而是渲染时按「连续 number 块」派生序号（遇到非 number 块打断则重新从 1 起），序号不持久化避免移动块后错乱。回车统一走 `handleEnter` 做场景判断：① 空块回车（2026-11-30 深夜再调整）→ 带格式的空块（列表/标题/引用/特殊块等）还原为普通文本块，空文本块则在下方插入一个空文本块形成留白行并聚焦（恢复留空行能力，但空块不显示任何提示与块操作 gutter）；② 光标在块中间回车 → 用 DOM Range 把光标后的内容拆到新块，当前块保留前半段，拆分与插入合并为一次 `commit`（撤销栈只记一步）；③ 光标在末尾回车 → 下方新建同类块。`handleKeyDown` 开头检查 `event.nativeEvent.isComposing`，中文等输入法组合输入期间的回车/空格不触发块操作（避免打字选字误建块）。
   - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
-  - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
+  - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字；2026-11-30 深夜修复：选中文字后点按钮/按 Cmd+K/输入框回车原会失效或生成 `<div><br>`，改为统一走 `insertHTML` 替换选区，确保生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，显示文字优先级「输入值 > 选中文字 > URL」，弹层输入框 Enter/Escape 均 `preventDefault+stopPropagation` 避免冒泡进编辑器）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
   - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3（文本/H1/H2/H3）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
 - **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。
@@ -1038,6 +1038,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+（待提交）fix: 知识库空块回归正文编辑模式（留空行/无提示/隐藏 gutter）+ 选中文字超链接插入修复
 97325d7 feat: 知识库图片能力全覆盖（说明区斜杠/内嵌图缩放大图缩略图）+ 右侧文档大纲
 8d7bd96 fix: 知识库块编辑器空块提示收敛，回车不再叠加空块
 cf38894 feat: 知识库有序列表上下文感知编辑——自动编号/空项回车退出/中间拆分/输入法保护/导出编号

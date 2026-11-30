@@ -75,9 +75,31 @@ await page.locator('.fw-outline-item').first().click()
 await page.waitForTimeout(200)
 r.outlineActive = await page.locator('.fw-outline-item.active').count()
 
+// 5) 选中文字插入超链接：工具栏按钮 + 回车两条路径都要生成带 target/rel 的 a 标签
+await page.locator('.kb-be-add').last().click({ force: true })
+await page.waitForTimeout(120)
+const linkBlock = blocks.last().locator('.kb-be-content')
+await linkBlock.click()
+await page.keyboard.type('链接文字测试')
+await page.waitForTimeout(100)
+const linkBox = await linkBlock.boundingBox()
+await page.mouse.move(linkBox.x + 2, linkBox.y + linkBox.height / 2)
+await page.mouse.down()
+await page.mouse.move(linkBox.x + 80, linkBox.y + linkBox.height / 2, { steps: 8 })
+await page.mouse.up()
+await page.waitForTimeout(150)
+await page.locator('.kb-be-toolbar button[title^="超链接"]').click()
+await page.locator('.kb-be-popover input').first().fill('example.com')
+await page.locator('.kb-be-popover input').first().press('Enter')
+await page.waitForTimeout(150)
+r.linkHtml = await linkBlock.innerHTML()
+r.linkOk = /<a[^>]+href="https:\/\/example\.com"[^>]*>链接文字<\/a>/.test(r.linkHtml)
+  && /target="_blank"/.test(r.linkHtml) && /rel="noreferrer"/.test(r.linkHtml)
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
+  && r.linkOk
   && r.imageBlockCount >= 1
   && r.captionSlashMenu === 1
   && r.inlineImgCount === 1

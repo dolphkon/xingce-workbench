@@ -1,4 +1,4 @@
-// 知识库块编辑器：空块占位提示收敛 + 空文本块回车不叠加空块
+// 知识库块编辑器：空块只显示光标一行 + 空块回车支持留空行
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -28,35 +28,42 @@ r.afterEnterBlocks = await blocks.count()
 const second = blocks.nth(1).locator('.kb-be-content')
 r.focusedPlaceholder = await placeholder(second)
 
-// 在空文本块上反复回车：不应再叠加空块，光标停留在原块
-for (let i = 0; i < 4; i += 1) await page.keyboard.press('Enter')
+// 在空文本块上连续回车：每按一次留一个空行，块数累加；所有空块无占位提示
+// 逐次等待焦点转移（focusBlock 走 rAF），模拟真实打字节奏
+for (let i = 0; i < 4; i += 1) {
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(80)
+}
 await page.waitForTimeout(150)
 r.afterEmptyEnters = await blocks.count()
-r.stillFocused = await second.evaluate((el) => document.activeElement === el)
+r.lastFocused = await blocks.last().locator('.kb-be-content').evaluate((el) => document.activeElement === el)
+r.emptyPlaceholders = await page.locator('.kb-be-content:empty').evaluateAll((els) =>
+  els.map((el) => getComputedStyle(el, '::before').content))
 
-// 用「+」插入另一个空块，验证上方未聚焦的空块不再显示占位提示
-await blocks.nth(1).locator('.kb-be-add').click({ force: true })
+// 空文本行只保留光标：hover 时块操作 gutter 仍隐藏（拖拽手柄 / + 不干扰）
+const lastBlock = blocks.last()
+await lastBlock.locator('.kb-be-content').hover()
 await page.waitForTimeout(150)
-r.afterAddBlocks = await blocks.count()
-r.unfocusedPlaceholder = await placeholder(second)
-r.lastPlaceholder = await placeholder(blocks.last().locator('.kb-be-content'))
+r.emptyGutterOpacity = await lastBlock.locator('.kb-be-gutter').evaluate((el) => getComputedStyle(el).opacity)
+r.emptyLineClass = await lastBlock.evaluate((el) => el.classList.contains('kb-be-empty-line'))
 
-// 点击标题失焦后，文档末尾仍保留淡淡的入口提示
-await page.locator('.fw-doc-title, .kb-doc-title').first().click({ force: true }).catch(() => {})
-await page.waitForTimeout(100)
-r.lastAfterBlur = await placeholder(blocks.last().locator('.kb-be-content'))
+// 空块输入 / 仍能唤出基础块菜单（唯一调起入口）
+await lastBlock.locator('.kb-be-content').click()
+await page.keyboard.type('/')
+await page.waitForTimeout(150)
+r.slashMenuOnEmpty = await page.locator('.kb-be-slash').count()
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
+const noHints = r.emptyPlaceholders.every((c) => c === '""' || c === 'none' || c === 'normal' || c === '')
 const ok = errors.length === 0
   && r.initialBlocks === 1
   && r.afterEnterBlocks === 2
-  && String(r.focusedPlaceholder).includes('输入内容')
-  && r.afterEmptyEnters === 2
-  && r.stillFocused === true
-  && r.afterAddBlocks === 3
-  && (r.unfocusedPlaceholder === '""' || r.unfocusedPlaceholder === 'none' || r.unfocusedPlaceholder === 'normal')
-  && String(r.lastPlaceholder).includes('输入内容')
-  && String(r.lastAfterBlur).includes('输入内容')
+  && noHints
+  && r.afterEmptyEnters === 6
+  && r.lastFocused === true
+  && r.emptyGutterOpacity === '0'
+  && r.emptyLineClass === true
+  && r.slashMenuOnEmpty === 1
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

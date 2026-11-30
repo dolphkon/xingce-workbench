@@ -810,6 +810,9 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-block.drag-over { box-shadow: 0 -2px 0 var(--primary); }
 .kb-be-gutter { position: absolute; left: -52px; top: 2px; display: flex; opacity: 0; transition: opacity .12s; }
 .kb-be-block:hover .kb-be-gutter { opacity: 1; }
+/* 空文本行只保留正文光标：不显示拖拽手柄与「+」块操作，基础块仅由斜杠 / 唤出。 */
+.kb-be-block.kb-be-empty-line:hover .kb-be-gutter,
+.kb-be-block.kb-be-empty-line .kb-be-gutter { opacity: 0; pointer-events: none; }
 .kb-be-handle, .kb-be-add { border: 0; background: transparent; color: #b5b5b3; font-size: calc(16px * var(--font-scale)); width: 20px; height: 26px; padding: 0; border-radius: 5px; cursor: pointer; }
 .kb-be-handle:hover, .kb-be-add:hover { background: var(--surface-muted); color: var(--text); }
 .kb-be-handle { cursor: grab; }
@@ -818,12 +821,9 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-block:hover .kb-be-delete { opacity: 1; }
 .kb-be-delete:hover { color: var(--danger); }
 .kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.85; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
-/* 空块提示只在「当前正在输入的块」显示，避免连续空行时满屏「输入内容…」干扰写作。
-   文档末尾未聚焦时只留极淡的短提示；聚焦后覆盖为完整提示。 */
+/* 空块只保留一行光标，不显示任何占位提示；回车留白时不会再出现满屏灰字干扰。 */
 .kb-be-content:empty::before { content: ''; pointer-events: none; }
-.kb-be-content:focus:empty::before { content: attr(data-placeholder); color: #c9c9c7; }
-.kb-be-editor > .kb-be-block:last-child .kb-be-content:empty::before { content: '输入内容…'; color: #e4e4e2; }
-.kb-be-editor > .kb-be-block:last-child .kb-be-content:focus:empty::before { content: attr(data-placeholder); color: #c9c9c7; }
+.kb-be-content:focus:empty::before { content: ''; pointer-events: none; }
 .kb-be-content-h1 { font-size: calc(30px * var(--font-scale)); font-weight: 700; line-height: 1.35; min-height: 1.4em; }
 .kb-be-content-h2 { font-size: calc(24px * var(--font-scale)); font-weight: 700; line-height: 1.4; min-height: 1.4em; }
 .kb-be-content-h3 { font-size: calc(20px * var(--font-scale)); font-weight: 700; line-height: 1.45; min-height: 1.5em; }

@@ -766,7 +766,7 @@ function BlockItem({
   }
 
   return (
-    <div className={`kb-be-block kb-be-${block.type}${dragOver ? ' drag-over' : ''}`}
+    <div className={`kb-be-block kb-be-${block.type}${dragOver ? ' drag-over' : ''}${block.type === 'text' && !(block.text ?? '').trim() ? ' kb-be-empty-line' : ''}`}
       data-block-id={block.id}
       tabIndex={!isRich && block.type !== 'attachment' ? 0 : undefined}
       onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}
@@ -1044,6 +1044,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   /**
    * 回车的上下文感知：
    * - 空列表项（number/bullet/todo）→ 退出列表，转为普通文本
+   * - 空文本块 → 在下方插入一个空文本块，保留当前空块形成留白行
    * - 光标在块中间 → 拆分内容，光标后的内容移到新块（当前块保留前半段）
    * - 其余 → 在下方新建同类块（列表）或文本块
    * 拆分与插入合并为一次 commit，保证撤销栈只记录一步。
@@ -1052,16 +1053,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const listTypes: BlockType[] = ['number', 'bullet', 'todo']
     const el = getBlockEl(containerRef.current, block.id)
 
-    // 空块回车：一律不叠加新的空块。连续回车堆出一串「输入提示」是主要干扰源。
+    // 空块回车：支持留空行，但空块本身不再显示任何占位提示，只留一行光标。
     // - 带格式的空块（列表/标题/引用等）→ 还原为普通文本，退出当前格式
-    // - 空文本块 → 下方有块就移过去，已是最后一块则原地保持（想留空行先写内容再回车）
+    // - 空文本块 → 下方插入一个空文本块并聚焦，形成真正的留白行
     if (isBlockEmpty(block, el)) {
       if (block.type !== 'text') {
         restoreToText(block.id)
         return
       }
       const index = blocksRef.current.findIndex((item) => item.id === block.id)
-      if (index >= 0) focusBlock(blocksRef.current[index + 1]?.id ?? block.id)
+      if (index < 0) return
+      const blank = makeBlock('text')
+      const next = [...blocksRef.current]
+      next.splice(index + 1, 0, blank)
+      commit(next)
+      focusBlock(blank.id)
       return
     }
 
@@ -1273,14 +1279,15 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const href = linkPopover?.href.trim()
     if (!href) { setLinkPopover(null); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
-    const label = linkPopover?.label.trim() || safe
     if (!restoreSelection()) return
-    const collapsed = window.getSelection()?.isCollapsed ?? true
-    if (collapsed) {
-      document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
-    } else {
-      document.execCommand('createLink', false, safe)
-    }
+    const selection = window.getSelection()
+    // 选中文字时优先用选区文字作显示文本；「显示文字」输入可覆盖它。
+    // 统一走 insertHTML，避免 createLink 丢失 target/rel、且忽略自定义显示文字。
+    const selected = selection?.toString() ?? ''
+    const label = linkPopover?.label.trim() || selected || safe
+    const el = selection?.rangeCount ? (selection.anchorNode?.parentElement?.closest('.kb-be-content') as HTMLElement | null) : null
+    el?.focus()
+    document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
     syncSelectionBlock()
     setLinkPopover(null)
   }
@@ -1488,10 +1495,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           <div className="kb-be-popover-title">插入超链接</div>
           <input autoFocus className="kb-be-input" placeholder="https://example.com" value={linkPopover.href}
             onChange={(e) => setLinkPopover({ ...linkPopover, href: e.target.value })}
-            onKeyDown={(e) => { if (e.key === 'Enter') applyLink(); if (e.key === 'Escape') setLinkPopover(null) }} />
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLinkPopover(null) }
+            }} />
           <input className="kb-be-input" placeholder="显示文字（可选）" value={linkPopover.label}
             onChange={(e) => setLinkPopover({ ...linkPopover, label: e.target.value })}
-            onKeyDown={(e) => { if (e.key === 'Enter') applyLink(); if (e.key === 'Escape') setLinkPopover(null) }} />
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLinkPopover(null) }
+            }} />
           <div className="kb-be-popover-actions">
             <button className="btn btn-sm" onClick={() => setLinkPopover(null)}>取消</button>
             <button className="btn btn-primary btn-sm" onClick={applyLink}>插入</button>
