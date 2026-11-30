@@ -43,6 +43,7 @@ export default function DocWorkspace({
   const [tencentError, setTencentError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const immersiveScrollRef = useRef<HTMLDivElement>(null)
 
   const isFileDoc = doc?.kind === 'file' && Boolean(doc.fileData)
   const fileKind = useMemo(() => docFileKind(doc?.fileName, doc?.fileType), [doc?.fileName, doc?.fileType])
@@ -266,25 +267,27 @@ export default function DocWorkspace({
         </div>
       )}
 
-      <div className="fw-doc-body">
-        <div className="fw-doc-scroll" ref={scrollRef}>
-          {isFileDoc ? (
-            <div className="fw-doc-canvas fw-doc-canvas-file">
-              <FileReader
-                variant="embedded"
-                fileData={doc.fileData ?? ''}
-                fileName={doc.fileName || doc.title || '文件'}
-                fileType={doc.fileType}
-                sketchKey={doc.id}
-                onFullscreen={() => setImmersive(true)}
-              />
-            </div>
-          ) : (
-            <div className="fw-doc-canvas">{editor}</div>
-          )}
+      {!immersive && (
+        <div className="fw-doc-body">
+          <div className="fw-doc-scroll" ref={scrollRef}>
+            {isFileDoc ? (
+              <div className="fw-doc-canvas fw-doc-canvas-file">
+                <FileReader
+                  variant="embedded"
+                  fileData={doc.fileData ?? ''}
+                  fileName={doc.fileName || doc.title || '文件'}
+                  fileType={doc.fileType}
+                  sketchKey={doc.id}
+                  onFullscreen={() => setImmersive(true)}
+                />
+              </div>
+            ) : (
+              <div className="fw-doc-canvas">{editor}</div>
+            )}
+          </div>
+          {!isFileDoc && <DocOutline blocks={blocks} scrollRootRef={scrollRef} />}
         </div>
-        {!isFileDoc && <DocOutline blocks={blocks} scrollRootRef={scrollRef} />}
-      </div>
+      )}
 
       {confirmDelete && (
         <ConfirmDialog
@@ -347,10 +350,15 @@ export default function DocWorkspace({
                 />
               </div>
             ) : (
-              <div className="kb-immersive-paper">
-                <input className="kb-immersive-title" value={doc.title}
-                  onChange={(e) => update({ title: e.target.value })} placeholder="无标题" spellCheck={false} />
-                {editor}
+              <div className="kb-immersive-doc">
+                <div className="kb-immersive-scroll" ref={immersiveScrollRef}>
+                  <div className="kb-immersive-paper">
+                    <input className="kb-immersive-title" value={doc.title}
+                      onChange={(e) => update({ title: e.target.value })} placeholder="无标题" spellCheck={false} />
+                    {editor}
+                  </div>
+                </div>
+                <DocOutline blocks={blocks} scrollRootRef={immersiveScrollRef} />
               </div>
             )}
           </div>

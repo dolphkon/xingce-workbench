@@ -280,9 +280,9 @@ src/
     ├── knowledge/
     │   ├── KnowledgePage.tsx         # 知识库单页工作台：文件夹树 + 文档列表（564 行）
     │   ├── DocEditor.tsx             # 旧路由重定向组件
-    │   ├── DocWorkspace.tsx          # 右侧编辑区 / 全屏阅读 / 正文与大纲分栏
+    │   ├── DocWorkspace.tsx          # 右侧编辑区 / 全屏阅读（单实例+大纲）/ 正文与大纲分栏
     │   ├── BlockEditor.tsx           # FlowUs 式块编辑器（约 1400 行），含正文内嵌图片装饰层
-    │   ├── DocOutline.tsx            # 【新增】文档右侧大纲：按 h1/h2/h3 生成层级目录，点击跳转 + 滚动高亮
+    │   ├── DocOutline.tsx            # 文档右侧大纲：按 h1/h2/h3 生成层级目录，点击跳转 + 滚动高亮（主界面与全屏阅读共用）
     │   ├── FileViewer.tsx            # 应用内多格式文件阅读器（648 行）
     │   └── DocSketch.tsx             # 文档手写批注层
     ├── paper/
@@ -640,6 +640,7 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
   - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字；2026-11-30 深夜修复：选中文字后点按钮/按 Cmd+K/输入框回车原会失效或生成 `<div><br>`，改为统一走 `insertHTML` 替换选区，确保生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，显示文字优先级「输入值 > 选中文字 > URL」，弹层输入框 Enter/Escape 均 `preventDefault+stopPropagation` 避免冒泡进编辑器）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
   - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3（文本/H1/H2/H3）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
+  - **全屏阅读与主编辑器对齐**（2026-11-30 深夜）：此前 `editor` JSX 变量在主界面 `.fw-doc-body` 与全屏 `.kb-immersive-paper` 各渲染一次，全屏时两个 BlockEditor 实例同时监听全局键盘 / selectionchange，相互竞争导致超链接等选区操作不稳定，且右侧大纲只挂在主界面。改为：① 全屏时主界面 `.fw-doc-body` 整体不渲染（`{!immersive && ...}`），同一时刻只有一个编辑器实例；② 全屏结构改为 `.kb-immersive-doc` flex 分栏——`.kb-immersive-scroll`（独立滚动容器 ref）+ `DocOutline`，全屏内也能点击标题跳转并随滚动高亮；③ 因共用同一 BlockEditor，空块正文模式 / 图片缩放全屏缩略图 / 超链接修复自动在全屏生效。E2E `e2e-editor-immersive.mjs`：全屏编辑器实例数=1、大纲可见且跳转高亮、选中文字超链接生成带 target/rel 的 `<a>`、退出后单实例恢复且链接持久化。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
 - **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。
 - **DocSketch.tsx**：手写层 v2，笔迹存为归一化坐标点数组 JSON（几 KB），rAF 合并 resize + pointermove 增量绘制；工具：撤销/手写/擦除(destination-out)/红黑蓝三色/清空/退出。
@@ -1038,6 +1039,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+（待提交）fix: 全屏阅读与主编辑器对齐（单实例+大纲+超链接持久化）
 8cda27a fix: 知识库空块回归正文编辑模式（留空行/无提示/隐藏 gutter）+ 选中文字超链接插入修复
 97325d7 feat: 知识库图片能力全覆盖（说明区斜杠/内嵌图缩放大图缩略图）+ 右侧文档大纲
 8d7bd96 fix: 知识库块编辑器空块提示收敛，回车不再叠加空块

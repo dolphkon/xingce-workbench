@@ -15,6 +15,7 @@ const SCRIPTS = [
   'e2e-bank-sets.mjs',
   'e2e-editor-placeholder.mjs',
   'e2e-editor-images-outline.mjs',
+  'e2e-editor-immersive.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {
