@@ -1,18 +1,32 @@
-# 文档草稿笔记与固定工具栏修复概览
+# 本轮改动概览（2026-11-30 22:00）
 
-## 本次完成
-- **草稿笔记不显示（根因）**：`DocSketch` 的 `resizeRafRef` 在 effect 清理时取消 rAF 但没有清零，StrictMode 二次挂载 / 文档切换后 `scheduleRedraw` 误判「已有调度」，画布永远停在默认 300×150。笔迹 JSON 能存盘但画不出来。现在清理时清零，并在 effect 内 `resize()` 后无条件重绘，重载后笔迹正确回填。
-- **底部区域作为文档内容**：为可手写的 PDF/Word 在原文之后追加 `.fr-draft-note`（白底横线纸 + 「草稿笔记」标签），与原文同处 `.fr-paper`；同时把 `.fw-main.flat-file/.kb-immersive-file .fr-paper:has(.fr-frame)` 的 `height:100%` 改为 `min-height:100%; height:auto`，修复笔记区溢出纸张落到灰色滚动背景上的问题。
-- **工具栏固定**：`.ds-tools` 从 `sticky + float` 改为 `position:fixed; right:18px; top:96px`，滚动时位置不变；手写态 `.fr-scroll-sketching` 预留 176px 右侧空间，不遮挡正文。窄屏移到底部并预留底部内边距。
+## 1. 超链接插入失效：定位与修复
+- **根因**：此前的选区快照方案解决了「选区丢失」，但插入动作仍调用 `document.execCommand('insertHTML')`。弹层输入框夺取焦点后，该命令在 WorkBuddy 内嵌 WebView 中会静默失败——Range 已正确恢复，DOM 却没有写入。
+- **修复**：`applyLink` 改为纯 DOM 操作——恢复 Range（光标在已有 `<a>` 内则扩选整条链接）→ `createElement('a')` 写入 `href/target/rel/文本` → `range.deleteContents()` + `range.insertNode()` → 光标移到链接之后 → `syncSelectionBlock` 统一走 `cleanDecoratedHtml`。
+- **覆盖**：选中文字 + 显示文字覆盖、Cmd/Ctrl+K、点击「插入」、回车提交、斜杠 `/超链接` 行内插入，均实测生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，不换行、不嵌套。
+
+## 2. 移除文档信息功能
+- 删除顶部设置图标入口、`fw-info-panel`（所属文件夹 / 标签 / 保存信息 / 绑定腾讯文档）。
+- 清理腾讯文档绑定弹层、`showInfo`/`showTencent`/`tagsInput` 等状态与复制、保存函数，以及对应 CSS。
+- 保存时保留原有标签；已有腾讯文档链接的顶部快捷入口仍可用；面包屑仍显示所属文件夹路径。
+
+## 3. 统一颜色入口 + 自定义拾色器
+- 工具栏原「文字颜色」「文字背景色」两个按钮合并为一个「颜色」入口。
+- 同一个深色面板保留 Text Color（10 色）与 Background Color（20 色）两区，各新增原生拾色器支持任意颜色。
+- 打开面板时锁定选区快照，连续设置文字色、背景色、自定义色都作用于同一段文字；色块保留选区，拾色器放行鼠标按下以弹出系统取色面板。
+
+## 4. 手写功能优化（按用户确认）
+- 草稿笔记区只在手写态出现，取消空白横线，改为白底虚线框，普通阅读不占版面。
+- 手写工具栏由 `top:96px` 下移到视口右侧中部（`top:50%` + 垂直居中），不再遮挡顶部「退出手写 / 全屏阅读」；窄屏移到底部并清除位移。
 
 ## 验证
-- `npm run test:refine`：8 + 15 项全过。
 - `npm run build`：通过。
-- `npm run test:e2e`：7/7 全绿；新增 `e2e-doc-sketch.mjs` 覆盖画布尺寸、笔迹落盘/刷新回填、笔记区归属与颜色、工具栏固定及滚动不位移。
+- `npm run test:refine`：全部用例通过。
+- `npm run test:e2e`：7/7 全绿；编辑器用例新增无文档信息入口、显示文字覆盖选区、两个拾色器生效断言；手写作例新增阅读态无草稿区、手写态无横线、工具栏低于顶栏断言。
 
-## 文件
-- `src/features/knowledge/DocSketch.tsx`：rAF 句柄清理与初次重绘。
-- `src/features/knowledge/FileViewer.tsx`：草稿笔记区、手写态滚动容器类名。
-- `src/styles/global.css`：草稿笔记样式、纸张高度修正、工具栏固定与留白。
-- `scripts/e2e-doc-sketch.mjs`、`scripts/e2e-runner.mjs`：新增专项回归。
-- `project_spec.md`：规格、验证与提交记录同步。
+## 变更文件
+- `src/features/knowledge/BlockEditor.tsx`、`DocWorkspace.tsx`、`FileViewer.tsx`
+- `src/styles/global.css`
+- `scripts/e2e-editor-images-outline.mjs`、`scripts/e2e-doc-sketch.mjs`
+- `project_spec.md`、`.workbuddy/memory/2026-11-30.md`
+- 功能提交：`ed1176a`
