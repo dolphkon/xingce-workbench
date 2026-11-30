@@ -446,8 +446,10 @@ a { color: inherit; text-decoration: none; }
 .kb-immersive-file .fr-scroll { padding: 0; }
 .kb-immersive-file .fr-paper { width: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
 /* 不能写死 height:100%：草稿笔记区排在原文之后，固定高度会让它溢出纸张、落到灰色滚动背景上 */
-.kb-immersive-file .fr-paper:has(.fr-frame) { min-height: 100%; height: auto; }
-.kb-immersive-file .fr-frame { height: 100%; min-height: 0; border-radius: 0; }
+/* 纸张用 flex 纵向布局：iframe flex:1 撑满剩余空间（父级 height:auto 时 height:100% 会塌缩成 150px），
+   草稿笔记等后续内容仍排在文档流里，不会溢出纸张 */
+.kb-immersive-file .fr-paper:has(.fr-frame) { min-height: 100%; height: auto; display: flex; flex-direction: column; }
+.kb-immersive-file .fr-frame { flex: 1 1 auto; height: auto; min-height: 480px; border-radius: 0; }
 .kb-immersive-body:has(.kb-immersive-paper) { overflow: hidden; padding: 0; }
 /* 全屏正文 + 右侧大纲分栏：滚动容器独立，保证大纲跳转与高亮可用 */
 .kb-immersive-doc { flex: 1; min-width: 0; min-height: 0; display: flex; }
@@ -1144,8 +1146,8 @@ html[data-theme='dark'] .fw-folder-menu button:hover { background: var(--surface
 .fw-main.flat-file .fr-bar { min-height: 48px; padding: 6px 12px 6px 20px; }
 .fw-main.flat-file .fr-scroll { padding: 0; }
 .fw-main.flat-file .fr-paper { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
-.fw-main.flat-file .fr-paper:has(.fr-frame) { min-height: 100%; height: auto; }
-.fw-main.flat-file .fr-frame { height: 100%; min-height: 0; border-radius: 0; }
+.fw-main.flat-file .fr-paper:has(.fr-frame) { min-height: 100%; height: auto; display: flex; flex-direction: column; }
+.fw-main.flat-file .fr-frame { flex: 1 1 auto; height: auto; min-height: 480px; border-radius: 0; }
 html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surface); }
 @media (max-width: 900px) {
   .fw-main.flat-file .fw-doc-header { padding: 10px 14px; }

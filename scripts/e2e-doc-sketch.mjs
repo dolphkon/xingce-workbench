@@ -83,6 +83,8 @@ r.readMode = await page.evaluate(() => ({
   layer: document.querySelectorAll('.ds-layer').length,
   tools: document.querySelectorAll('.ds-tools').length,
   framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
+  // 防回退：父级 height:auto 会让 iframe height:100% 塔缩成默认 150px，PDF 只露出一条
+  frameH: Math.round(document.querySelector('.fr-frame').getBoundingClientRect().height),
 }))
 
 // 2) 进入手写：草稿区出现，画布挂在 .fr-paper 上覆盖整张纸，正文区域命中画布（可批注）
@@ -168,6 +170,7 @@ console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
   && r.readMode.note === 0 && r.readMode.layer === 0 && r.readMode.tools === 0 && r.readMode.framePe === 'auto'
+  && r.readMode.frameH >= 400
   && r.note.insidePaper && r.note.height >= 200 && r.note.bg !== r.note.scrollBg && r.note.label === '草稿笔记'
   && r.note.bgImage === 'none' && r.note.layerOnPaper && r.note.layerMatchesPaper
   && r.note.framePe === 'none' && String(r.note.hitAtFrame).startsWith('CANVAS')
