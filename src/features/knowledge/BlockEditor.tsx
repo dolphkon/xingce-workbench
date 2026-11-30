@@ -100,9 +100,9 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
 
 /**
  * 斜杠基础块清单（按场景区分）：
- * - 空白块：正文 + 一至四级标题 + 列表/引用/代码/表格/分割线 + 可插入项（文件/超链接/图片/文档）
- * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的基础块（文件/超链接/图片/文档）
- * 视频仍可通过 Markdown 快捷输入使用。
+ * - 空白块：正文 + 一至四级标题 + 列表/引用/代码/表格/分割线 + 可插入项（超链接/图片/文档）
+ * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的基础块（超链接/图片/文档）
+ * 视频/附件仍可通过 Markdown 快捷输入使用；附件弹窗保留以兼容历史文档。
  */
 const SLASH_ITEMS: SlashItem[] = [
   { id: 'text', name: '正文', icon: '¶', hint: 'text 正文 普通文本', type: 'text', contexts: ['empty', 'text'] },
@@ -116,7 +116,6 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
   { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code', contexts: ['empty'] },
   { id: 'link', name: '超链接', icon: '↗', hint: 'link 链接 超链接', type: 'link', contexts: ['empty', 'text'] },
-  { id: 'attachment', name: '插入文件', icon: '📎', hint: 'attachment 文件 附件 上传', type: 'attachment', contexts: ['empty', 'text'] },
   { id: 'image', name: '插入图片', icon: '▣', hint: 'image 图片', type: 'image', contexts: ['empty', 'text'] },
   { id: 'docref', name: '插入文档', icon: '📄', hint: 'doc 文档 引用', type: 'docref', contexts: ['empty', 'text'] },
   { id: 'table', name: '插入表格', icon: '▦', hint: 'table 表格', type: 'table', contexts: ['empty'] },

@@ -508,11 +508,12 @@ export function FileReader({
   const [frameLoading, setFrameLoading] = useState(kind === 'pdf')
   const canSketch = Boolean(sketchKey) && (kind === 'pdf' || kind === 'docx')
 
+  // 切换文档必须退出手写态并复位缩放/加载标记，避免上一份文档的画布、工具栏残留
   useEffect(() => {
     setZoom(1)
     setSketching(false)
     setFrameLoading(kind === 'pdf')
-  }, [fileData, fileName, kind])
+  }, [fileData, fileName, kind, sketchKey])
 
   useEffect(() => {
     if (variant !== 'overlay') return
@@ -542,9 +543,9 @@ export function FileReader({
           <button
             className={`fr-tool fr-tool-text${sketching ? ' active' : ''}`}
             onClick={() => setSketching((value) => !value)}
-            title={sketching ? '退出手写' : '在原文档上手写'}
+            title={sketching ? '退出手写' : '手写草稿'}
           >
-            <Icon name="edit" size={15} /> {sketching ? '退出手写' : '手写'}
+            <Icon name="edit" size={15} /> {sketching ? '退出手写' : '手写草稿'}
           </button>
         )}
         {onFullscreen && (
@@ -583,14 +584,13 @@ export function FileReader({
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
-          {/* 草稿笔记只在手写态出现：与原文同处 .fr-paper 内，普通阅读时不占用版面 */}
+          {/* 草稿笔记只在手写态出现；画布只挂在这块区域内，正文（PDF iframe）始终可交互。
+              与 PDF 加载解耦：无需等 iframe 就绪，点手写就能立即书写。 */}
           {canSketch && sketchKey && sketching && (
             <div className="fr-draft-note" aria-label="草稿笔记">
               <span className="fr-draft-note-label">草稿笔记</span>
+              <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
             </div>
-          )}
-          {canSketch && sketchKey && !frameLoading && (
-            <DocSketch sketchKey={sketchKey} active={sketching} onExit={() => setSketching(false)} />
           )}
         </div>
       )}

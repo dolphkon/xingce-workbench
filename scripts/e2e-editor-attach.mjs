@@ -16,6 +16,8 @@ await page.addInitScript(() => {
   localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([{
     id: 'e2e-attach-doc', title: '附件测试', content: '', category: '', tags: [],
     kind: 'page', createdAt: Date.now(), updatedAt: Date.now(),
+    // 斜杠基础块已移除「插入文件」；用一个历史附件块验证弹窗仍可为老文档追加
+    blocks: [{ id: 'e2e-attach-block', type: 'attachment', html: '', text: '', attachments: [] }],
   }]))
   localStorage.setItem('xingce-kb-selected', 'e2e-attach-doc')
 })
@@ -23,12 +25,13 @@ await page.goto(BASE + '#/knowledge?doc=e2e-attach-doc')
 await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 10000 })
 const r = {}
 
-// 1) 斜杠「插入文件」唤出弹窗，深色面板 + 双 tab + 无大小限制文案
+// 1) 斜杠基础块不再提供「插入文件」；历史附件块仍可通过「＋ 添加文件」唤出弹窗
 await page.locator('.kb-be-content').first().click()
-await page.keyboard.type('/插入文件')
+await page.keyboard.type('/')
 await page.waitForTimeout(180)
 r.slashHasAttach = await page.locator('.kb-be-slash-item', { hasText: '插入文件' }).count()
-await page.locator('.kb-be-slash-item', { hasText: '插入文件' }).click()
+await page.keyboard.press('Escape')
+await page.locator('.kb-be-attach-add').click()
 await page.waitForSelector('.kb-be-attach-modal', { timeout: 6000 })
 r.modal = await page.evaluate(() => {
   const dialog = document.querySelector('.kb-be-attach-dialog')
@@ -85,7 +88,7 @@ r.afterReload = await page.evaluate(() => ({
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
-  && r.slashHasAttach === 1
+  && r.slashHasAttach === 0
   && r.modal.tabs.join('/') === '上传/引用文件'
   && r.modal.bg.replace(/\s/g, '') === 'rgb(47,47,47)'
   && r.modal.choose === '选择文件(支持多选)'

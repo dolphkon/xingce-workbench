@@ -1,4 +1,4 @@
-// 文档手写草稿：画布尺寸/笔迹持久化 + 草稿笔记区作为文档内容 + 工具栏固定不遮挡
+// 文档手写草稿：画布只在草稿区/正文可交互/切换不残留 + 笔迹持久化 + 工具栏固定
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -32,17 +32,23 @@ page.on('pageerror', (e) => {
   if (!text.includes('localStorage') && !text.includes('data:')) errors.push(text)
 })
 await page.addInitScript(({ fileData }) => {
-  localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([{
-    id: 'e2e-draft-doc', title: '草稿笔记', content: '', category: '', tags: [],
-    kind: 'file', fileName: 'draft.pdf', fileType: 'application/pdf', fileData,
-    createdAt: Date.now(), updatedAt: Date.now(),
-  }]))
+  // 只注入一次：reload 后要保留刚写入的笔迹，不能被种子数据覆盖。
+  // PDF data URL 的 iframe 内访问 sessionStorage 会抛 SecurityError，直接跳过。
+  try {
+    if (sessionStorage.getItem('e2e-sketch-seeded')) return
+    sessionStorage.setItem('e2e-sketch-seeded', '1')
+  } catch { return }
+  const base = { content: '', category: '', tags: [], kind: 'file', fileName: 'draft.pdf', fileType: 'application/pdf', fileData, createdAt: Date.now(), updatedAt: Date.now() }
+  localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([
+    { ...base, id: 'e2e-draft-doc', title: '草稿笔记' },
+    { ...base, id: 'e2e-draft-doc2', title: '草稿笔记二' },
+  ]))
   localStorage.setItem('xingce-kb-selected', 'e2e-draft-doc')
 }, { fileData: makePdf() })
 
 const r = {}
 const canvasStats = () => page.evaluate(() => {
-  const canvas = document.querySelector('.ds-layer canvas')
+  const canvas = document.querySelector('.fr-draft-note .ds-layer canvas')
   if (!canvas) return { cw: 0, ch: 0, nonEmpty: 0 }
   const ctx = canvas.getContext('2d')
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
@@ -50,29 +56,44 @@ const canvasStats = () => page.evaluate(() => {
   for (let i = 3; i < data.length; i += 4) if (data[i] > 0) nonEmpty += 1
   return { cw: canvas.width, ch: canvas.height, nonEmpty }
 })
+const enterSketch = async () => {
+  await page.locator('.fr-tool-text', { hasText: '手写草稿' }).first().click()
+  await page.waitForSelector('.fr-draft-note .ds-layer', { timeout: 6000 })
+  await page.waitForTimeout(250)
+}
 
 await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
-await page.waitForSelector('.ds-layer', { timeout: 12000 })
+await page.waitForSelector('.fr-embedded .fr-frame', { timeout: 12000 })
 await page.waitForTimeout(300)
 
-// 1) 普通阅读时不显示草稿笔记，不占用版面
-r.noteBeforeSketch = await page.locator('.fr-draft-note').count()
+// 1) 普通阅读：无草稿区、无画布、无工具栏，正文 iframe 可立即操作
+r.readMode = await page.evaluate(() => ({
+  note: document.querySelectorAll('.fr-draft-note').length,
+  layer: document.querySelectorAll('.ds-layer').length,
+  tools: document.querySelectorAll('.ds-tools').length,
+  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
+}))
 
-// 2) 进入手写：草稿区出现且无横线，工具栏 fixed 居中偏右，不遮挡顶栏
-await page.locator('.fr-tool-text', { hasText: '手写' }).first().click()
-await page.waitForSelector('.ds-tools', { timeout: 5000 })
-await page.waitForSelector('.fr-draft-note', { timeout: 5000 })
+// 2) 进入手写：草稿区出现，画布只挂在草稿区内部，正文 iframe 仍可交互
+await enterSketch()
 r.note = await page.evaluate(() => {
   const note = document.querySelector('.fr-draft-note')
   const paper = document.querySelector('.fr-paper')
   const scroll = document.querySelector('.fr-scroll')
+  const layer = note.querySelector('.ds-layer')
+  const lr = layer.getBoundingClientRect()
+  const nr = note.getBoundingClientRect()
   return {
     insidePaper: paper.contains(note),
-    height: Math.round(note.getBoundingClientRect().height),
+    height: Math.round(nr.height),
     bg: getComputedStyle(note).backgroundColor,
     bgImage: getComputedStyle(note).backgroundImage,
     scrollBg: getComputedStyle(scroll).backgroundColor,
-    label: note.textContent.trim(),
+    label: note.querySelector('.fr-draft-note-label')?.textContent.trim() ?? '',
+    layerInsideNote: Boolean(layer),
+    layerNotOnPaper: document.querySelectorAll('.fr-paper > .ds-layer').length === 0,
+    layerMatchesNote: Math.abs(lr.width - nr.width) < 4 && Math.abs(lr.height - nr.height) < 4,
+    framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
   }
 })
 r.tools = await page.evaluate(() => {
@@ -90,22 +111,10 @@ await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 260 })
 await page.waitForTimeout(120)
 r.toolsAfterScrollY = await page.locator('.ds-tools').evaluate((el) => Math.round(el.getBoundingClientRect().y))
 
-// 3) 在草稿笔记区画一笔：笔迹保存且真实绘制到画布
+// 3) 在草稿区画一笔：笔迹落盘并真实绘制；画布尺寸只跟草稿区相关
 await page.locator('.fr-draft-note').scrollIntoViewIfNeeded()
 const noteBox = await page.locator('.fr-draft-note').boundingBox()
 r.noteBox = { x: Math.round(noteBox.x), y: Math.round(noteBox.y), w: Math.round(noteBox.width), h: Math.round(noteBox.height) }
-r.elementAtNote = await page.evaluate(({ x, y }) => {
-  const el = document.elementFromPoint(x, y)
-  const layer = document.querySelector('.ds-layer')
-  const canvas = layer.querySelector('canvas')
-  const lr = layer.getBoundingClientRect()
-  const cr = canvas.getBoundingClientRect()
-  return {
-    hit: el ? `${el.tagName}.${el.className}`.slice(0, 90) : null,
-    layer: { x: Math.round(lr.x), y: Math.round(lr.y), w: Math.round(lr.width), h: Math.round(lr.height), cls: layer.className, pe: getComputedStyle(layer).pointerEvents, z: getComputedStyle(layer).zIndex },
-    canvas: { x: Math.round(cr.x), y: Math.round(cr.y), w: Math.round(cr.width), h: Math.round(cr.height), pe: getComputedStyle(canvas).pointerEvents },
-  }
-}, { x: noteBox.x + 60, y: noteBox.y + 60 })
 await page.mouse.move(noteBox.x + 60, noteBox.y + 60)
 await page.mouse.down()
 await page.mouse.move(noteBox.x + 200, noteBox.y + 80, { steps: 10 })
@@ -117,21 +126,43 @@ r.savedStrokes = await page.evaluate(() => {
 })
 r.drawn = await canvasStats()
 
-// 4) 刷新后草稿笔迹仍正确加载渲染
-await page.reload()
-await page.waitForSelector('.ds-layer', { timeout: 12000 })
+// 4) 切换文档：自动退出手写、无画布/工具栏残留，新文档笔迹独立
+await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc2')
 await page.waitForTimeout(500)
+r.switched = await page.evaluate(() => ({
+  note: document.querySelectorAll('.fr-draft-note').length,
+  layer: document.querySelectorAll('.ds-layer').length,
+  tools: document.querySelectorAll('.ds-tools').length,
+  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
+}))
+await enterSketch()
+r.switchedBlank = await canvasStats()
+
+// 5) 回到原文档 + 刷新：默认不进手写；再进手写后笔迹仍在
+await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
+await page.reload()
+await page.waitForSelector('.fr-embedded .fr-frame', { timeout: 12000 })
+await page.waitForTimeout(300)
+r.afterReloadIdle = await page.evaluate(() => ({
+  note: document.querySelectorAll('.fr-draft-note').length,
+  layer: document.querySelectorAll('.ds-layer').length,
+}))
+await enterSketch()
 r.reloaded = await canvasStats()
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
-  && r.noteBeforeSketch === 0
+  && r.readMode.note === 0 && r.readMode.layer === 0 && r.readMode.tools === 0 && r.readMode.framePe === 'auto'
   && r.note.insidePaper && r.note.height >= 200 && r.note.bg !== r.note.scrollBg && r.note.label === '草稿笔记'
-  && r.note.bgImage === 'none'
+  && r.note.bgImage === 'none' && r.note.layerInsideNote && r.note.layerNotOnPaper && r.note.layerMatchesNote
+  && r.note.framePe === 'auto'
   && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom && r.tools.box.x >= r.tools.paperRight
   && r.toolsAfterScrollY === r.tools.box.y
-  && r.savedStrokes >= 1 && r.drawn.cw > 300 && r.drawn.nonEmpty > 0
+  && r.savedStrokes >= 1 && r.drawn.cw > 300 && r.drawn.ch < 1200 && r.drawn.nonEmpty > 0
+  && r.switched.note === 0 && r.switched.layer === 0 && r.switched.tools === 0 && r.switched.framePe === 'auto'
+  && r.switchedBlank.nonEmpty === 0
+  && r.afterReloadIdle.note === 0 && r.afterReloadIdle.layer === 0
   && r.reloaded.cw > 300 && r.reloaded.nonEmpty > 0
-console.log(ok ? '\nE2E PASS: 草稿笔记加载渲染 + 工具栏固定验证通过' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: 草稿区隔离/正文可交互/切换无残留/笔迹持久化验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

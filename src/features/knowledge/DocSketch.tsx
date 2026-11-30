@@ -151,9 +151,15 @@ export default function DocSketch({
     })
   }
 
-  // 初始化笔迹 + 尺寸监听（rAF 合并，尺寸未变则跳过，避免 docx 渲染时反复重建画布）
+  // 初始化笔迹 + 尺寸监听（rAF 合并，尺寸未变则跳过）
   useEffect(() => {
+    // 切换文档：笔迹、尺寸、绘制状态必须整体复位，否则上一次的绘制帧/坐标会污染新文档
     strokesRef.current = loadData(key, legacyKey).strokes
+    currentRef.current = null
+    drawingRef.current = false
+    drawnIndexRef.current = 0
+    sizeRef.current = { w: 0, h: 0 }
+    if (rafRef.current) { window.cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
     const wrap = wrapRef.current
     if (!wrap) return
     const resize = () => {
