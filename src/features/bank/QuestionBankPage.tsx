@@ -320,6 +320,7 @@ export default function QuestionBankPage() {
           <p className="page-subtitle">管理题库与套卷，推送到在线刷题。答错的题可在错题库中专项突破。</p>
         </div>
         <div className="header-actions">
+          <button className="btn" title="从 Obsidian 题库拉取最新内容（同 id 覆盖，不动自定义题）" onClick={() => void loadOfficialBank()}><Icon name="refresh" size={16} /> 同步官方题库</button>
           <button className="btn" onClick={() => openJsonImport()}><Icon name="filetext" size={16} /> 导入题库 JSON</button>
           <button className="btn" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={16} /> 答案管理</button>
           <button className="btn btn-primary" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
