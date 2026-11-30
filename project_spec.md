@@ -413,6 +413,7 @@ interface DocBlock {
   checked?: boolean; language?: string; rows?: string[][];
   src?: string; href?: string; docId?: string;
   imgWidth?: number;                  // 10~300，默认 100
+  align?: 'left'|'center'|'right'|'justify'; // 段落对齐（选中工具栏设置，随文档保存）
   attachments?: DocAttachment[];
 }
 interface KnowledgeFolder { id: string; name: string; parentId?: string|null; createdAt: number; updatedAt: number }
@@ -621,10 +622,14 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **KnowledgePage.tsx**：左侧无限层级文件夹树 + 文档列表 + 搜索；`useSearchParams` 管理 `?doc=<id>&read=1&new=<folderId>`；≤900px 手机端抽屉式侧栏 + 遮罩；文件夹更多菜单（新建文档/上传本地文件/新建子文件夹/重命名/删除）；删除文件夹时文档移入「未分类」而非删除。**文件文档平铺**：打开 `kind==='file'` 且有 `fileData` 的文档时给 `.fw-main` 挂 `flat-file` 类，右侧整页平铺；文件类不渲染底部状态栏（避免「0 个内容块」误导）。
 - **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；全屏沉浸模式（`?read=1`，Esc 退出）；文件类文档内嵌阅读；文档信息面板；下载/删除。
   - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）保持 720px 舒适写作宽度不变；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
-- **BlockEditor.tsx**（1080 行，核心）：
+- **BlockEditor.tsx**（核心）：
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`- `→bullet、`[] `→todo、``` →code 等）。
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 可缩放 10~300% + 灯箱、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
-  - 斜杠菜单 `/` 插入 15 种块；`@` 提及全库文档生成不可编辑 chip（`data-doc-id`）；选中文字浮动工具栏（加粗/斜体/下划线/删除线/行内代码/颜色/高亮，`document.execCommand`）。
+  - **斜杠菜单分场景**（2026-11-30）：**空白块** `/` 显示 11 个基础块（三级标题/待办/有序列表/无序列表/引用/代码块/超链接/插入图片/插入文档/插入表格/分割线）；**文字后**直接输入 `/`（无需空格）只显示 3 个（超链接/插入图片/插入文档），选中后先移除 `/query` 保留原文字，再把所选块插到当前块下方（不覆盖原文）。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 `+` 使用。
+  - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
+  - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
+  - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
+  - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3（文本/H1/H2/H3）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
 - **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。
 - **DocSketch.tsx**：手写层 v2，笔迹存为归一化坐标点数组 JSON（几 KB），rAF 合并 resize + pointermove 增量绘制；工具：撤销/手写/擦除(destination-out)/红黑蓝三色/清空/退出。
@@ -860,7 +865,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。
 
 ### 16.1 功能状态
 

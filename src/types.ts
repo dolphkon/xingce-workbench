@@ -272,6 +272,8 @@ export interface DocBlock {
   docId?: string
   /** 图片块显示宽度百分比（10~300，默认 100），随文档保存 */
   imgWidth?: number
+  /** 段落对齐方式（选中文字工具条设置，随文档保存） */
+  align?: 'left' | 'center' | 'right' | 'justify'
   /** 附件列表（attachment 块） */
   attachments?: DocAttachment[]
 }

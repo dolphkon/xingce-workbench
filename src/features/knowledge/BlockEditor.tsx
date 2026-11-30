@@ -5,15 +5,18 @@ import { formatBytes } from '../../lib/docFile'
 import { uid } from '../../lib/utils'
 import { Icon } from '../../components/ui'
 import ImageLightbox from '../../components/ImageLightbox'
+import SymbolPicker from '../../components/SymbolPicker'
 import FileViewer from './FileViewer'
 
-type SlashState = { blockId: string; query: string; left: number; top: number }
+/** 空白块 / 文字后输入斜杠：菜单基础块集合不同 */
+type SlashContext = 'empty' | 'text'
+type SlashState = { blockId: string; query: string; left: number; top: number; context: SlashContext; slashOffset: number }
 type MentionState = { blockId: string; query: string; left: number; top: number }
 type ToolbarState = { blockId: string; left: number; top: number }
-type SlashItem = { id: string; name: string; icon: string; hint: string; type: BlockType }
+type SlashItem = { id: string; name: string; icon: string; hint: string; type: BlockType; contexts: SlashContext[] }
 
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
-const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'link']
+const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'link', 'docref']
 
 function dataUrlBytes(dataUrl: string): number {
   const comma = dataUrl.indexOf(',')
@@ -87,22 +90,24 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
   return <video src={playable} controls playsInline preload="metadata" />
 })
 
+/**
+ * 斜杠基础块清单（按场景区分）：
+ * - 空白块：标题/列表/引用/代码/表格/分割线 + 三种可插入项
+ * - 文字后：只提供可插入到文字之后的三个基础块（超链接/图片/文档）
+ * h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 + 按钮使用。
+ */
 const SLASH_ITEMS: SlashItem[] = [
-  { id: 'text', name: '文本', icon: 'T', hint: 'text 正文', type: 'text' },
-  { id: 'h1', name: '标题 H1', icon: 'H¹', hint: 'h1 一级标题', type: 'h1' },
-  { id: 'h2', name: '标题 H2', icon: 'H²', hint: 'h2 二级标题', type: 'h2' },
-  { id: 'h3', name: '标题 H3', icon: 'H³', hint: 'h3 三级标题', type: 'h3' },
-  { id: 'todo', name: '待办清单', icon: '☑', hint: 'todo 待办 任务', type: 'todo' },
-  { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表', type: 'bullet' },
-  { id: 'number', name: '有序列表', icon: '1.', hint: 'number 编号', type: 'number' },
-  { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote' },
-  { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code' },
-  { id: 'table', name: '表格', icon: '▦', hint: 'table 表格', type: 'table' },
-  { id: 'divider', name: '分割线', icon: '―', hint: 'divider 分割线', type: 'divider' },
-  { id: 'image', name: '插入图片', icon: '▣', hint: 'image 图片', type: 'image' },
-  { id: 'video', name: '插入视频', icon: '▶', hint: 'video 视频 播放', type: 'video' },
-  { id: 'link', name: '超链接', icon: '↗', hint: 'link 链接', type: 'link' },
-  { id: 'attachment', name: '插入文件', icon: '📎', hint: 'file 附件 文件 上传', type: 'attachment' },
+  { id: 'h3', name: '三级标题', icon: 'H³', hint: 'h3 三级标题', type: 'h3', contexts: ['empty'] },
+  { id: 'todo', name: '待办', icon: '☑', hint: 'todo 待办 任务', type: 'todo', contexts: ['empty'] },
+  { id: 'number', name: '有序列表', icon: '1.', hint: 'number 编号 有序', type: 'number', contexts: ['empty'] },
+  { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty'] },
+  { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
+  { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code', contexts: ['empty'] },
+  { id: 'link', name: '超链接', icon: '↗', hint: 'link 链接 超链接', type: 'link', contexts: ['empty', 'text'] },
+  { id: 'image', name: '插入图片', icon: '▣', hint: 'image 图片', type: 'image', contexts: ['empty', 'text'] },
+  { id: 'docref', name: '插入文档', icon: '📄', hint: 'doc 文档 引用', type: 'docref', contexts: ['empty', 'text'] },
+  { id: 'table', name: '插入表格', icon: '▦', hint: 'table 表格', type: 'table', contexts: ['empty'] },
+  { id: 'divider', name: '分割线', icon: '―', hint: 'divider 分割线', type: 'divider', contexts: ['empty'] },
 ]
 
 const CODE_LANGUAGES = ['javascript', 'typescript', 'python', 'html', 'css', 'json', 'bash', 'java', 'go', 'sql']
@@ -179,6 +184,36 @@ function placeholderOf(type: BlockType): string {
   }
 }
 
+/** 判断块是否「无内容」——用于空块 Backspace 删除 / 空格还原为文本块 */
+function isBlockEmpty(block: DocBlock, el?: HTMLElement | null): boolean {
+  switch (block.type) {
+    case 'code': return !block.text?.trim()
+    case 'table': return !(block.rows ?? []).some((row) => row.some((cell) => cell.trim()))
+    case 'divider': return true
+    case 'image': case 'video': return !block.src
+    case 'link': return !block.href
+    case 'docref': return !block.docId
+    case 'attachment': return !(block.attachments ?? []).length && !(el?.innerText ?? block.text ?? '').trim()
+    default: return !(el?.innerText ?? block.text ?? '').trim()
+  }
+}
+
+/** 行内公式的轻量渲染：支持上下标、分数、根号与常见希腊字母/运算符 */
+function formulaToHtml(input: string): string {
+  let out = escapeHtml(input.trim())
+  const symbols: Record<string, string> = {
+    '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\theta': 'θ', '\\lambda': 'λ',
+    '\\mu': 'μ', '\\sigma': 'σ', '\\phi': 'φ', '\\omega': 'ω', '\\pi': 'π',
+    '\\times': '×', '\\div': '÷', '\\pm': '±', '\\le': '≤', '\\ge': '≥', '\\ne': '≠', '\\approx': '≈', '\\infty': '∞',
+  }
+  Object.entries(symbols).forEach(([key, value]) => { out = out.split(key).join(value) })
+  out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '<span class="kb-be-frac"><span>$1</span><span>$2</span></span>')
+  out = out.replace(/\\sqrt\{([^{}]+)\}/g, '√<span class="kb-be-sqrt">$1</span>')
+  out = out.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>').replace(/\^([A-Za-z0-9])/g, '<sup>$1</sup>')
+  out = out.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>').replace(/_([A-Za-z0-9])/g, '<sub>$1</sub>')
+  return out
+}
+
 interface BlockItemProps {
   block: DocBlock
   total: number
@@ -189,6 +224,8 @@ interface BlockItemProps {
   dragOver: boolean
   onUpdate: (patch: Partial<DocBlock>) => void
   onDelete: () => void
+  /** 无内容时按空格：还原为普通文本块 */
+  onRestoreToText: () => void
   onInsertAfter: (type?: BlockType) => void
   onEnter: () => void
   onSlash: (state: SlashState | null) => void
@@ -214,7 +251,7 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onInsertAfter, onEnter,
+  block, total, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onInsertAfter, onEnter,
   onSlash, onDragStart, onDragEnd, onDragOver, onDrop, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -340,14 +377,20 @@ function BlockItem({
     onUpdate({ html, text })
 
     const before = textBeforeCaret(el)
-    const slashMatch = /(?:^|\s)\/([^\s/]*)$/.exec(before)
-    if (slashMatch) {
+    const slashIdx = before.lastIndexOf('/')
+    const slashTail = slashIdx >= 0 ? before.slice(slashIdx + 1) : ''
+    const prevChar = slashIdx > 0 ? before[slashIdx - 1] : ''
+    // 文字后可直接输入 / 唤出菜单；跳过 URL 中的 // 以免误触发
+    const slashActiveHere = slashIdx >= 0 && !/[\s/]/.test(slashTail) && prevChar !== '/' && prevChar !== ':'
+    if (slashActiveHere) {
       const rect = caretRect()
       onSlash({
         blockId: block.id,
-        query: slashMatch[1].toLowerCase(),
+        query: slashTail.toLowerCase(),
         left: Math.max(12, Math.min(rect.left, window.innerWidth - 320)),
         top: Math.max(12, Math.min(rect.bottom + 6, window.innerHeight - 380)),
+        context: before.slice(0, slashIdx).trim() ? 'text' : 'empty',
+        slashOffset: slashIdx,
       })
       onMention(null)
     } else {
@@ -369,16 +412,28 @@ function BlockItem({
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (slashActive || mentionActive) return
-    if (block.type === 'attachment') {
-      // 附件块内文字正常编辑：Enter 换行，允许通过「/」「@」唤出命令；不触发块级删除
-      return
+    // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
+    const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
+    if (onWrapper && event.target !== event.currentTarget) return
+    const empty = isBlockEmpty(block, ref.current)
+    // 空块：Backspace 删除；空格还原为普通文本块（已有附件的附件块保留）
+    if (empty && total > 1) {
+      if (event.key === 'Backspace') {
+        event.preventDefault()
+        onDelete()
+        return
+      }
+      if (event.key === ' ' && block.type !== 'text' && !(block.type === 'attachment' && (block.attachments ?? []).length)) {
+        event.preventDefault()
+        onRestoreToText()
+        return
+      }
     }
+    // 附件块内文字正常编辑：Enter 换行，允许通过「/」「@」唤出命令
+    if (block.type === 'attachment') return
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       onEnter()
-    } else if (event.key === 'Backspace' && !ref.current?.innerText && total > 1) {
-      event.preventDefault()
-      onDelete()
     }
   }
 
@@ -543,6 +598,7 @@ function BlockItem({
             key={`content-${block.type}`}
             ref={ref}
             className="kb-be-content kb-be-content-attachment"
+            style={block.align ? { textAlign: block.align } : undefined}
             contentEditable
             suppressContentEditableWarning
             spellCheck={false}
@@ -638,6 +694,8 @@ function BlockItem({
   return (
     <div className={`kb-be-block kb-be-${block.type}${dragOver ? ' drag-over' : ''}`}
       data-block-id={block.id}
+      tabIndex={!isRich && block.type !== 'attachment' ? 0 : undefined}
+      onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}
       onDragOver={(e) => { e.preventDefault(); onDragOver(block.id) }}
       onDrop={(e) => { e.preventDefault(); onDrop(e.dataTransfer.getData('text/plain'), block.id) }}>
       <div className="kb-be-gutter">
@@ -656,6 +714,7 @@ function BlockItem({
         {block.type === 'quote' && <span className="kb-be-quote-marker" />}
         {isRich ? (
           <div key={`content-${block.type}`} ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
+            style={block.align ? { textAlign: block.align } : undefined}
             suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
             onInput={handleInput} onKeyDown={handleKeyDown} />
         ) : renderSpecial()}
@@ -723,6 +782,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [mentionIndex, setMentionIndex] = useState(0)
   const [autoOpenAttachId, setAutoOpenAttachId] = useState<string | null>(null)
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null)
+  /** 选区快照：工具栏/弹层点击后浏览器可能丢失选区，执行格式命令前先恢复 */
+  const selectionRangeRef = useRef<Range | null>(null)
+  const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
+  const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [viewingFile, setViewingFile] = useState<DocAttachment | null>(null)
@@ -739,25 +802,56 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const filteredSlash = useMemo(() => {
     if (!slash) return []
+    const base = SLASH_ITEMS.filter((item) => item.contexts.includes(slash.context))
     const query = slash.query.trim().toLowerCase()
-    if (!query) return SLASH_ITEMS
-    return SLASH_ITEMS.filter((item) => item.name.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query))
-  }, [slash?.query])
+    if (!query) return base
+    return base.filter((item) => item.name.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query))
+  }, [slash?.query, slash?.context])
 
   useEffect(() => { setSlashIndex(0) }, [slash?.query])
   useEffect(() => { setMentionIndex(0) }, [mention?.query])
 
-  // 撤销/重做：拦截 Ctrl/Cmd+Z（撤销）、Ctrl/Cmd+Shift+Z 与 Ctrl+Y（重做）
+  // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~3、Shift+7/8
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
-      if (!mod || event.key.toLowerCase() !== 'z' && event.key.toLowerCase() !== 'y') return
-      const isRedo = event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z')
+      const key = event.key.toLowerCase()
+      if (!mod || key !== 'z' && key !== 'y') {
+        // 写作快捷键只作用于编辑器内的富文本块（Cmd/Ctrl+S 由 DocWorkspace 统一处理）
+        if (!mod || slash || mention) return
+        const target = event.target as HTMLElement | null
+        if (!target?.isContentEditable || !containerRef.current?.contains(target)) return
+        const current = window.getSelection()
+        if (current?.rangeCount) selectionRangeRef.current = current.getRangeAt(0).cloneRange()
+        const digit = /^Digit([0-3])$/.exec(event.code)?.[1]
+        let handled = true
+        if (event.altKey && digit !== undefined) {
+          convertBlockType((['text', 'h1', 'h2', 'h3'] as BlockType[])[Number(digit)])
+        } else if (event.shiftKey && /^Digit[78]$/.test(event.code)) {
+          convertBlockType(event.code === 'Digit7' ? 'number' : 'bullet')
+        } else if (key === 'b' && !event.shiftKey) execFormat('bold')
+        else if (key === 'i' && !event.shiftKey) execFormat('italic')
+        else if (key === 'u' && !event.shiftKey) execFormat('underline')
+        else if (key === 'x' && event.shiftKey) execFormat('strikeThrough')
+        else if (key === 'e' && !event.shiftKey) insertInlineCode()
+        else if (key === 'k' && !event.shiftKey) {
+          const rect = caretRect()
+          setLinkPopover({
+            left: Math.max(160, Math.min(rect.left, window.innerWidth - 160)),
+            top: Math.max(120, rect.bottom + 8), href: '', label: '',
+          })
+        } else handled = false
+        if (handled) { event.preventDefault(); event.stopPropagation() }
+        return
+      }
+      const isRedo = key === 'y' || (event.shiftKey && key === 'z')
       event.preventDefault()
       event.stopPropagation()
       setSlash(null)
       setMention(null)
       setToolbar(null)
+      setLinkPopover(null)
+      setFormulaPopover(null)
       if (isRedo) redo(); else undo()
     }
     window.addEventListener('keydown', handler, true)
@@ -801,17 +895,24 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   useEffect(() => {
     const handler = () => {
       const selection = window.getSelection()
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) { setToolbar(null); return }
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+        // 弹层输入框聚焦会让编辑器选区折叠，此时不能关闭弹层
+        const inPopover = document.activeElement?.closest?.('.kb-be-popover')
+        setToolbar(null)
+        if (!inPopover) { setLinkPopover(null); setFormulaPopover(null) }
+        return
+      }
       const range = selection.getRangeAt(0)
       if (!containerRef.current?.contains(range.commonAncestorContainer)) { setToolbar(null); return }
       let node: Node | null = range.startContainer
       while (node && !(node instanceof HTMLElement && node.dataset.blockId)) node = node.parentNode
       const blockId = node instanceof HTMLElement ? node.dataset.blockId : undefined
       if (!blockId) return
+      selectionRangeRef.current = range.cloneRange()
       const rect = range.getBoundingClientRect()
       setToolbar({
         blockId,
-        left: Math.max(130, Math.min(rect.left + rect.width / 2, window.innerWidth - 130)),
+        left: Math.max(240, Math.min(rect.left + rect.width / 2, window.innerWidth - 240)),
         top: Math.max(48, rect.top - 6),
       })
     }
@@ -830,7 +931,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const focusBlock = (id: string) => {
     requestAnimationFrame(() => {
       const el = getBlockEl(containerRef.current, id)
-      if (el?.isContentEditable) { el.focus(); setCaret(el, el.childNodes.length) }
+      if (el?.isContentEditable) { el.focus(); setCaret(el, el.childNodes.length); return }
+      // 代码/表格/分割线/图片等非编辑块：聚焦块容器，使其可直接按 Backspace/空格
+      containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)?.focus()
     })
   }
 
@@ -847,10 +950,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const deleteBlock = (id: string) => {
     const index = blocksRef.current.findIndex((block) => block.id === id)
     if (index < 0) return
-    if (blocksRef.current.length === 1) { updateBlock(id, { type: 'text', html: '', text: '' }); focusBlock(id); return }
+    if (blocksRef.current.length === 1) { restoreToText(id); return }
     const next = blocksRef.current.filter((block) => block.id !== id)
     commit(next)
     focusBlock(next[Math.max(0, index - 1)].id)
+  }
+
+  /** 无内容的基础块按空格：还原为普通文本块（清掉旧类型的专属字段） */
+  const restoreToText = (id: string) => {
+    const el = getBlockEl(containerRef.current, id)
+    if (el) el.innerHTML = ''
+    updateBlock(id, {
+      type: 'text', html: '', text: '', checked: undefined, language: undefined, rows: undefined,
+      src: undefined, href: undefined, docId: undefined, attachments: undefined, imgWidth: undefined, align: undefined,
+    })
+    focusBlock(id)
   }
 
   const moveBlock = (fromId: string, toId: string) => {
@@ -868,8 +982,45 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const applySlashItem = (item: SlashItem) => {
     if (!slash) return
-    // 先清空 contentEditable 的手动 DOM 内容，避免 React 复用节点时残留「/xxx」文本
     const el = getBlockEl(containerRef.current, slash.blockId)
+
+    // 文字后输入斜杠：保留原文字，只移除「/query」，再把所选基础块插到当前块下方
+    if (slash.context === 'text') {
+      if (el) {
+        const start = findTextPosition(el, slash.slashOffset)
+        const end = findTextPosition(el, slash.slashOffset + 1 + slash.query.length)
+        if (start && end) {
+          const range = document.createRange()
+          range.setStart(start.node, start.offset)
+          range.setEnd(end.node, end.offset)
+          range.deleteContents()
+          const caret = document.createRange()
+          caret.selectNodeContents(el)
+          caret.collapse(false)
+          const selection = window.getSelection()
+          selection?.removeAllRanges()
+          selection?.addRange(caret)
+        }
+      }
+      const newBlock = makeBlock(item.type)
+      if (item.type === 'table') newBlock.rows = [['', ''], ['', '']]
+      if (item.type === 'image') newBlock.src = ''
+      if (item.type === 'link') newBlock.href = ''
+      if (item.type === 'docref') newBlock.docId = docs[0]?.id
+      const index = blocksRef.current.findIndex((block) => block.id === slash.blockId)
+      if (index >= 0) {
+        const next = blocksRef.current.map((block) => block.id === slash.blockId
+          ? { ...block, html: el?.innerHTML ?? block.html, text: (el?.innerText ?? block.text).replace(/\n$/, '') }
+          : block)
+        next.splice(index + 1, 0, newBlock)
+        commit(next)
+      }
+      setSlash(null)
+      focusBlock(newBlock.id)
+      return
+    }
+
+    // 空白块：直接转换为所选类型，先清空 DOM 避免残留「/xxx」文本
     if (el) el.innerHTML = ''
     const patch: Partial<DocBlock> = { type: item.type, html: '', text: '' }
     if (item.type === 'todo') patch.checked = false
@@ -942,35 +1093,109 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(mention.blockId)
   }
 
-  const execFormat = (command: string, value?: string) => {
-    if (!toolbar) return
+  /** 当前选区所在的块 id（不依赖工具栏状态，供快捷键使用） */
+  const selectionBlockId = (): string | undefined => {
     const selection = window.getSelection()
-    if (!selection || selection.isCollapsed) return
+    if (!selection?.rangeCount) return undefined
+    let node: Node | null = selection.getRangeAt(0).startContainer
+    while (node && !(node instanceof HTMLElement && node.dataset.blockId)) node = node.parentNode
+    return node instanceof HTMLElement ? node.dataset.blockId : undefined
+  }
+
+  /** 点击工具栏/弹层后恢复选区，避免格式命令作用在错误位置 */
+  const restoreSelection = (): boolean => {
+    const range = selectionRangeRef.current
+    const selection = window.getSelection()
+    if (!range || !selection) return false
+    try { selection.removeAllRanges(); selection.addRange(range); return true } catch { return false }
+  }
+
+  const syncSelectionBlock = (blockId?: string) => {
+    const id = blockId ?? selectionBlockId()
+    if (!id) return
+    const el = getBlockEl(containerRef.current, id)
+    if (el) updateBlock(id, { html: el.innerHTML, text: el.innerText })
+  }
+
+  const execFormat = (command: string, value?: string) => {
+    if (!restoreSelection()) return
     document.execCommand(command, false, value)
-    const el = getBlockEl(containerRef.current, toolbar.blockId)
-    if (el) updateBlock(toolbar.blockId, { html: el.innerHTML, text: el.innerText })
+    syncSelectionBlock()
+    const selection = window.getSelection()
+    if (selection?.rangeCount) selectionRangeRef.current = selection.getRangeAt(0).cloneRange()
+  }
+
+  const insertAtSelection = (html: string) => {
+    if (!restoreSelection()) return
+    document.execCommand('insertHTML', false, html)
+    syncSelectionBlock()
   }
 
   const insertInlineCode = () => {
-    const selection = window.getSelection()
-    if (!selection || selection.isCollapsed) return
-    const text = selection.toString()
+    if (!restoreSelection()) return
+    const text = window.getSelection()?.toString() ?? ''
+    if (!text) return
     document.execCommand('insertHTML', false, `<code>${escapeHtml(text)}</code>`)
-    if (toolbar) {
-      const el = getBlockEl(containerRef.current, toolbar.blockId)
-      if (el) updateBlock(toolbar.blockId, { html: el.innerHTML, text: el.innerText })
+    syncSelectionBlock()
+  }
+
+  const applyLink = () => {
+    const href = linkPopover?.href.trim()
+    if (!href) { setLinkPopover(null); return }
+    const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
+    const label = linkPopover?.label.trim() || safe
+    if (!restoreSelection()) return
+    const collapsed = window.getSelection()?.isCollapsed ?? true
+    if (collapsed) {
+      document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
+    } else {
+      document.execCommand('createLink', false, safe)
     }
+    syncSelectionBlock()
+    setLinkPopover(null)
+  }
+
+  const insertFormula = () => {
+    const value = formulaPopover?.value.trim()
+    if (!value) { setFormulaPopover(null); return }
+    insertAtSelection(`<span class="kb-be-formula" data-formula="${escapeHtml(value)}">${formulaToHtml(value)}</span>`)
+    setFormulaPopover(null)
+  }
+
+  /** 文字对齐写入块数据而非 DOM style，保证重新渲染与保存后仍生效 */
+  const setAlignment = (align: 'left' | 'center' | 'right' | 'justify') => {
+    const blockId = selectionBlockId() ?? toolbar?.blockId
+    if (!blockId) return
+    updateBlock(blockId, { align })
+    setToolbar(null)
+  }
+
+  /** 快捷键切换当前块类型（保留文字内容） */
+  const convertBlockType = (type: BlockType) => {
+    const blockId = selectionBlockId()
+    if (!blockId) return
+    const el = getBlockEl(containerRef.current, blockId)
+    const html = el?.innerHTML ?? ''
+    const text = (el?.innerText ?? '').replace(/\n$/, '')
+    updateBlock(blockId, { type, html, text })
+    focusBlock(blockId)
   }
 
   return (
     <>
-    <div className="kb-be-editor" ref={containerRef} onClick={(event) => {
-      if (slash) setSlash(null)
-      if (mention) setMention(null)
-      // @ 提及 chip 点击 → 打开目标文档（进入新页面）
-      const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
-      if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
-    }}>
+    <div className="kb-be-editor" ref={containerRef}
+      // 选中文字时屏蔽浏览器原生右键“搜索/查找”弹窗，避免与块工具栏重叠干扰
+      onContextMenu={(event) => {
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed && containerRef.current?.contains(selection.anchorNode)) event.preventDefault()
+      }}
+      onClick={(event) => {
+        if (slash) setSlash(null)
+        if (mention) setMention(null)
+        // @ 提及 chip 点击 → 打开目标文档（进入新页面）
+        const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
+        if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
+      }}>
       {blocks.map((block) => (
         <BlockItem key={block.id} block={block} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
@@ -989,6 +1214,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           dragOver={dragOverId === block.id && dragId !== block.id}
           onUpdate={(patch) => updateBlock(block.id, patch)}
           onDelete={() => deleteBlock(block.id)}
+          onRestoreToText={() => restoreToText(block.id)}
           onInsertAfter={(type) => insertAfter(block.id, type)}
           onEnter={() => {
             const sameType = block.type === 'todo' || block.type === 'bullet' || block.type === 'number'
@@ -1012,7 +1238,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       {slash && (
         <div className="kb-be-slash" style={{ left: slash.left, top: slash.top }}
           onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-          <div className="kb-be-slash-head">基础块与插入</div>
+          <div className="kb-be-slash-head">{slash.context === 'text' ? '文字后插入' : '基础块与插入'}</div>
           {filteredSlash.length === 0 ? <div className="kb-be-slash-empty">没有匹配的块类型</div> : filteredSlash.map((item, index) => (
             <button key={item.id} className={`kb-be-slash-item${index === slashIndex ? ' active' : ''}`}
               onMouseEnter={() => setSlashIndex(index)} onClick={() => applySlashItem(item)}>
@@ -1048,17 +1274,59 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
       {toolbar && (
         <div className="kb-be-toolbar" style={{ left: toolbar.left, top: toolbar.top }}
-          onMouseDown={(event) => event.preventDefault()}>
-          <button title="加粗" onClick={() => execFormat('bold')}><b>B</b></button>
-          <button title="斜体" onClick={() => execFormat('italic')}><i>I</i></button>
-          <button title="下划线" onClick={() => execFormat('underline')}><u>U</u></button>
-          <button title="删除线" onClick={() => execFormat('strikeThrough')}><s>S</s></button>
-          <button title="行内代码" onClick={insertInlineCode}>{'<>'}</button>
+          onMouseDown={(event) => {
+            // 颜色/输入控件需要正常聚焦，其余按钮保留选区
+            if (!(event.target as HTMLElement).closest('input')) event.preventDefault()
+          }}>
+          <button title="加粗 (⌘B)" onClick={() => execFormat('bold')}><b>B</b></button>
+          <button title="倾斜 (⌘I)" onClick={() => execFormat('italic')}><i>I</i></button>
+          <button title="下划线 (⌘U)" onClick={() => execFormat('underline')}><u>U</u></button>
+          <button title="删除线 (⌘⇧X)" onClick={() => execFormat('strikeThrough')}><s>S</s></button>
           <span className="kb-be-tool-sep" />
+          <button title="左对齐" onClick={() => setAlignment('left')}><span className="kb-be-align-glyph" data-align="left">≡</span></button>
+          <button title="居中对齐" onClick={() => setAlignment('center')}><span className="kb-be-align-glyph" data-align="center">≡</span></button>
+          <button title="右对齐" onClick={() => setAlignment('right')}><span className="kb-be-align-glyph" data-align="right">≡</span></button>
+          <button title="两端对齐" onClick={() => setAlignment('justify')}><span className="kb-be-align-glyph" data-align="justify">≡</span></button>
+          <span className="kb-be-tool-sep" />
+          <button title="超链接 (⌘K)" onClick={() => setLinkPopover({ left: toolbar.left, top: toolbar.top + 10, href: '', label: '' })}>↗</button>
           <label className="kb-be-color" title="文字颜色">A<input type="color" defaultValue="#191919"
             onChange={(e) => execFormat('foreColor', e.target.value)} /></label>
-          <label className="kb-be-color kb-be-mark" title="文字高亮">H<input type="color" defaultValue="#FFF3A3"
+          <label className="kb-be-color kb-be-mark" title="文字背景色">H<input type="color" defaultValue="#FFF3A3"
             onChange={(e) => execFormat('hiliteColor', e.target.value)} /></label>
+          <span className="kb-be-tool-sep" />
+          <button title="行内公式" onClick={() => setFormulaPopover({ left: toolbar.left, top: toolbar.top + 10, value: '' })}>∑</button>
+          <SymbolPicker title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
+          <button title="行内代码 (⌘E)" onClick={insertInlineCode}>{'<>'}</button>
+        </div>
+      )}
+
+      {linkPopover && (
+        <div className="kb-be-popover" style={{ left: linkPopover.left, top: linkPopover.top }}>
+          <div className="kb-be-popover-title">插入超链接</div>
+          <input autoFocus className="kb-be-input" placeholder="https://example.com" value={linkPopover.href}
+            onChange={(e) => setLinkPopover({ ...linkPopover, href: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter') applyLink(); if (e.key === 'Escape') setLinkPopover(null) }} />
+          <input className="kb-be-input" placeholder="显示文字（可选）" value={linkPopover.label}
+            onChange={(e) => setLinkPopover({ ...linkPopover, label: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter') applyLink(); if (e.key === 'Escape') setLinkPopover(null) }} />
+          <div className="kb-be-popover-actions">
+            <button className="btn btn-sm" onClick={() => setLinkPopover(null)}>取消</button>
+            <button className="btn btn-primary btn-sm" onClick={applyLink}>插入</button>
+          </div>
+        </div>
+      )}
+
+      {formulaPopover && (
+        <div className="kb-be-popover" style={{ left: formulaPopover.left, top: formulaPopover.top }}>
+          <div className="kb-be-popover-title">插入行内公式</div>
+          <input autoFocus className="kb-be-input" placeholder="x^2 + \\frac{a}{b} + \\alpha" value={formulaPopover.value}
+            onChange={(e) => setFormulaPopover({ ...formulaPopover, value: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter') insertFormula(); if (e.key === 'Escape') setFormulaPopover(null) }} />
+          <div className="kb-be-formula-preview" dangerouslySetInnerHTML={{ __html: formulaToHtml(formulaPopover.value) }} />
+          <div className="kb-be-popover-actions">
+            <button className="btn btn-sm" onClick={() => setFormulaPopover(null)}>取消</button>
+            <button className="btn btn-primary btn-sm" onClick={insertFormula}>插入</button>
+          </div>
         </div>
       )}
     </div>

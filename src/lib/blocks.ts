@@ -223,10 +223,11 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
 /** 块 → HTML 字符串（导出用） */
 export function blocksToHtml(blocks: DocBlock[], title = ''): string {
   const body = blocks.map((block) => {
+    const align = block.align ? ` style="text-align:${block.align}"` : ''
     switch (block.type) {
-      case 'h1': return `<h1>${inlineToHtml(block.text)}</h1>`
-      case 'h2': return `<h2>${inlineToHtml(block.text)}</h2>`
-      case 'h3': return `<h3>${inlineToHtml(block.text)}</h3>`
+      case 'h1': return `<h1${align}>${inlineToHtml(block.text)}</h1>`
+      case 'h2': return `<h2${align}>${inlineToHtml(block.text)}</h2>`
+      case 'h3': return `<h3${align}>${inlineToHtml(block.text)}</h3>`
       case 'todo': return `<p><input type="checkbox" ${block.checked ? 'checked' : ''} disabled> ${block.html}</p>`
       case 'bullet': return `<ul><li>${block.html}</li></ul>`
       case 'number': return `<ol><li>${block.html}</li></ol>`
@@ -247,7 +248,7 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
       case 'docref': return `<p><a href="#${escapeHtml(block.docId ?? '')}">文档引用</a></p>`
       case 'attachment': return (block.attachments ?? []).map((att: DocAttachment) =>
         `<p>📎 ${escapeHtml(att.name)}</p>`).join('') + (block.html ? `<p>${block.html}</p>` : '')
-      default: return `<p>${block.html}</p>`
+      default: return `<p${align}>${block.html}</p>`
     }
   }).join('\n')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>

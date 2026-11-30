@@ -817,7 +817,7 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-delete { position: absolute; right: -28px; top: 4px; border: 0; background: transparent; color: #c4c4c2; font-size: calc(17px * var(--font-scale)); opacity: 0; cursor: pointer; }
 .kb-be-block:hover .kb-be-delete { opacity: 1; }
 .kb-be-delete:hover { color: var(--danger); }
-.kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.85; white-space: pre-wrap; word-break: break-word; }
+.kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.85; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
 .kb-be-content:empty::before { content: attr(data-placeholder); color: #c9c9c7; pointer-events: none; }
 .kb-be-content-h1 { font-size: calc(30px * var(--font-scale)); font-weight: 700; line-height: 1.35; min-height: 1.4em; }
 .kb-be-content-h2 { font-size: calc(24px * var(--font-scale)); font-weight: 700; line-height: 1.4; min-height: 1.4em; }
@@ -928,7 +928,12 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-slash-name { flex: 1; }
 .kb-be-slash-hint { font-size: calc(10px * var(--font-scale)); color: var(--text-light); }
 .kb-be-slash-empty { padding: 16px 10px; font-size: calc(12px * var(--font-scale)); color: var(--text-light); }
-.kb-be-toolbar { position: fixed; z-index: 1450; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 1px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+.kb-be-toolbar { position: fixed; z-index: 1450; transform: translate(-50%, -100%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1px; max-width: min(520px, calc(100vw - 24px)); padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+.kb-be-toolbar .rte-tool { flex: 0 0 auto; min-height: 30px; padding: 2px 6px; white-space: nowrap; font-size: calc(12px * var(--font-scale)); }
+.kb-be-align-glyph { display: inline-block; width: 16px; text-align: left; line-height: 1; }
+.kb-be-align-glyph[data-align="center"] { text-align: center; }
+.kb-be-align-glyph[data-align="right"] { text-align: right; }
+.kb-be-align-glyph[data-align="justify"] { text-align: justify; }
 .kb-be-toolbar button { width: 30px; height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: calc(13px * var(--font-scale)); cursor: pointer; }
 .kb-be-toolbar button:hover { background: var(--primary-light); color: var(--primary); }
 .kb-be-tool-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
@@ -936,6 +941,15 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-color:hover { background: var(--primary-light); color: var(--primary); }
 .kb-be-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .kb-be-mark { color: #ca8a04; }
+.kb-be-block:focus-visible { outline: 1px dashed var(--primary); outline-offset: 2px; }
+.kb-be-popover { position: fixed; z-index: 1460; transform: translateX(-50%); width: 280px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 7px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 36px rgba(15, 23, 42, .2); }
+.kb-be-popover-title { font-size: calc(12px * var(--font-scale)); font-weight: 600; color: var(--text-muted); }
+.kb-be-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.kb-be-formula-preview { min-height: 32px; padding: 6px 8px; border-radius: 6px; background: var(--surface-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(14px * var(--font-scale)); color: var(--text); }
+.kb-be-formula { display: inline-block; padding: 0 3px; font-family: Georgia, "Times New Roman", serif; font-style: italic; color: var(--primary-dark); }
+.kb-be-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; font-size: .9em; }
+.kb-be-frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 2px; }
+.kb-be-sqrt { border-top: 1px solid currentColor; }
 .kb-be-doc .card-body { padding: 24px 72px; }
 .kb-immersive-paper .kb-be-editor { max-width: 720px; }
 @media (max-width: 900px) {
