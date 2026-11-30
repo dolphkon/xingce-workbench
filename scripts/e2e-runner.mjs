@@ -13,6 +13,7 @@ const SCRIPTS = [
   // （题目维护统一在题库管理页），新界面主路径由 e2e-bank-sets.mjs 覆盖。
   'e2e-bank-import.mjs',
   'e2e-bank-sets.mjs',
+  'e2e-editor-placeholder.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {

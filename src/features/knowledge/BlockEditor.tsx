@@ -982,9 +982,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const listTypes: BlockType[] = ['number', 'bullet', 'todo']
     const el = getBlockEl(containerRef.current, block.id)
 
-    // 空列表项回车：退出列表，回到普通输入模式
-    if (isBlockEmpty(block, el) && listTypes.includes(block.type)) {
-      restoreToText(block.id)
+    // 空块回车：一律不叠加新的空块。连续回车堆出一串「输入提示」是主要干扰源。
+    // - 带格式的空块（列表/标题/引用等）→ 还原为普通文本，退出当前格式
+    // - 空文本块 → 下方有块就移过去，已是最后一块则原地保持（想留空行先写内容再回车）
+    if (isBlockEmpty(block, el)) {
+      if (block.type !== 'text') {
+        restoreToText(block.id)
+        return
+      }
+      const index = blocksRef.current.findIndex((item) => item.id === block.id)
+      if (index >= 0) focusBlock(blocksRef.current[index + 1]?.id ?? block.id)
       return
     }
 
