@@ -1028,6 +1028,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+dee42a0 feat: 知识库块编辑器升级——斜杠分场景/空块删除与空格还原/选中工具栏扩展/写作快捷键
 43a1175 feat: 知识库文件文档整页平铺——对齐 Obsidian 左侧文件树+右侧文档铺满的双栏布局
 415e1bf feat: GitHub Pages 自动跳转到带 AI 能力的 WorkBuddy 域名（保留 hash / ?nojump=1 逃生）
 fa2fc34 docs: 规格文档同步提交号 e434abc
