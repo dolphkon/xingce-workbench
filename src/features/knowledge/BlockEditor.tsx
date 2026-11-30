@@ -900,6 +900,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const selectionRef = useRef<SelectionSnapshot | null>(null)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
+  /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
+  const colorTargetRef = useRef<SelectionSnapshot | null>(null)
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
   const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
   const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
@@ -988,6 +990,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       setToolbar(null)
       setLinkPopover(null)
       setFormulaPopover(null)
+      setColorPanel(null)
+      linkTargetRef.current = null
+      colorTargetRef.current = null
       if (isRedo) redo(); else undo()
     }
     window.addEventListener('keydown', handler, true)
@@ -1035,7 +1040,11 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         // 弹层输入框聚焦会让编辑器选区折叠，此时不能关闭弹层
         const inPopover = document.activeElement?.closest?.('.kb-be-popover')
         setToolbar(null)
-        if (!inPopover) { setLinkPopover(null); setFormulaPopover(null) }
+        if (!inPopover) {
+          setLinkPopover(null)
+          setFormulaPopover(null)
+          linkTargetRef.current = null
+        }
         return
       }
       const range = selection.getRangeAt(0)
@@ -1060,12 +1069,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   // 颜色面板：点面板/工具栏之外或按 Esc 收起；面板内 mousedown 已阻止默认，选区不会丢失
   useEffect(() => {
     if (!colorPanel) return
+    const close = () => { setColorPanel(null); colorTargetRef.current = null }
     const onDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement
       if (target.closest('.kb-be-color-panel') || target.closest('.kb-be-toolbar')) return
-      setColorPanel(null)
+      close()
     }
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setColorPanel(null) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
@@ -1389,7 +1399,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const id = blockId ?? selectionBlockId()
     if (!id) return
     const el = getBlockEl(containerRef.current, id)
-    if (el) updateBlock(id, { html: el.innerHTML, text: el.innerText })
+    // 与正常输入保持同一套清洗逻辑，避免把图片缩略图装饰写回 block.html
+    if (el) updateBlock(id, { html: cleanDecoratedHtml(el), text: el.innerText })
   }
 
   const execFormat = (command: string, value?: string) => {
@@ -1400,8 +1411,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     rememberSelection()
   }
 
+  /** 打开统一的颜色面板：锁住当前选区，拾色器切换/多次上色都作用于同一段文字 */
+  const openColorPanel = (left: number, top: number) => {
+    const snapshot = readSelectionSnapshot()
+    if (snapshot) selectionRef.current = snapshot
+    colorTargetRef.current = selectionRef.current
+    setColorPanel({
+      left: Math.max(130, Math.min(left, window.innerWidth - 130)),
+      top: Math.max(12, Math.min(top, window.innerHeight - 380)),
+    })
+  }
+
   /** 颜色面板：null 为「无颜色」，文字色回到编辑器默认色，背景色设为透明 */
   const applyColor = (command: 'foreColor' | 'hiliteColor', color: string | null) => {
+    // 面板内的色块/拾色器会抢焦点，始终以打开面板时的快照为准
+    if (colorTargetRef.current) selectionRef.current = colorTargetRef.current
     const blockId = restoreSelection(true)
     if (!blockId) return
     const el = getBlockEl(containerRef.current, blockId)
@@ -1410,7 +1434,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       : 'transparent'
     document.execCommand(command, false, color ?? fallback)
     syncSelectionBlock(blockId)
-    rememberSelection()
+    if (colorTargetRef.current) selectionRef.current = colorTargetRef.current
     if (command === 'foreColor') setLastTextColor(color)
     else setLastBgColor(color)
   }
@@ -1432,32 +1456,44 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const applyLink = () => {
     const href = linkPopover?.href.trim()
-    if (!href) { setLinkPopover(null); return }
+    if (!href) { linkTargetRef.current = null; setLinkPopover(null); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
     // 优先使用弹层打开时的快照，确保「选中的文字」在输入 URL 后仍然存在
     if (linkTargetRef.current) selectionRef.current = linkTargetRef.current
     const blockId = restoreSelection(true)
     if (!blockId) return
+    const el = getBlockEl(containerRef.current, blockId)
     const selection = window.getSelection()
+    if (!el || !selection?.rangeCount) { linkTargetRef.current = null; setLinkPopover(null); return }
+    const range = selection.getRangeAt(0)
     // 光标落在已有链接内部时，把整个链接文字作为替换范围，避免嵌套 <a>
-    if (selection?.isCollapsed && selection.anchorNode) {
-      const anchorBase = selection.anchorNode.nodeType === Node.ELEMENT_NODE
-        ? selection.anchorNode as Element
-        : selection.anchorNode.parentElement
-      const anchor = anchorBase?.closest('a')
-      if (anchor?.closest(`[data-block-id="${blockId}"]`)) {
-        const range = document.createRange()
-        range.selectNodeContents(anchor)
-        selection.removeAllRanges()
-        selection.addRange(range)
-      }
+    const anchorBase = range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? range.startContainer as Element
+      : range.startContainer.parentElement
+    const existing = anchorBase?.closest('a')
+    if (range.collapsed && existing?.closest(`[data-block-id="${blockId}"]`)) {
+      range.selectNodeContents(existing)
+      selection.removeAllRanges()
+      selection.addRange(range)
     }
     // 选中文字时优先用选区文字作显示文本；「显示文字」输入可覆盖它。
-    // 统一走 insertHTML，避免 createLink 丢失 target/rel、且忽略自定义显示文字。
-    const selected = selection?.toString() ?? ''
-    const label = linkPopover?.label.trim() || selected || safe
-    document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
+    // 直接用 Range 插入真实 <a> 节点：execCommand('insertHTML') 在弹层输入框夺取焦点后的
+    // 内嵌 WebView 中可能静默失败（选区恢复成功但没有写入 DOM），这是「插入超链接失效」的根因。
+    const label = linkPopover?.label.trim() || range.toString() || safe
+    const anchor = document.createElement('a')
+    anchor.setAttribute('href', safe)
+    anchor.setAttribute('target', '_blank')
+    anchor.setAttribute('rel', 'noreferrer')
+    anchor.textContent = label
+    range.deleteContents()
+    range.insertNode(anchor)
+    const after = document.createRange()
+    after.setStartAfter(anchor)
+    after.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(after)
     syncSelectionBlock(blockId)
+    rememberSelection()
     linkTargetRef.current = null
     setLinkPopover(null)
   }
@@ -1607,10 +1643,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           <button title="两端对齐" onClick={() => setAlignment('justify')}><span className="kb-be-align-glyph" data-align="justify">≡</span></button>
           <span className="kb-be-tool-sep" />
           <button title="超链接 (⌘K)" onClick={() => openLinkPopover(toolbar.left, toolbar.top + 10)}>↗</button>
-          <button title="文字颜色" className={colorPanel ? 'active' : ''}
-            onClick={() => setColorPanel({ left: toolbar.left, top: Math.max(12, Math.min(toolbar.top + 10, window.innerHeight - 430)) })}><span className="kb-be-color-glyph">A</span></button>
-          <button title="文字背景色" className={colorPanel ? 'active' : ''}
-            onClick={() => setColorPanel({ left: toolbar.left + 24, top: Math.max(12, Math.min(toolbar.top + 10, window.innerHeight - 430)) })}><span className="kb-be-bg-glyph">A</span></button>
+          <button title="颜色" className={colorPanel ? 'active' : ''}
+            onClick={() => openColorPanel(toolbar.left, toolbar.top + 10)}><span className="kb-be-color-glyph">A</span></button>
           <span className="kb-be-tool-sep" />
           <button title="行内公式" onClick={() => setFormulaPopover({ left: toolbar.left, top: toolbar.top + 10, value: '' })}>∑</button>
           <SymbolPicker title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
@@ -1625,16 +1659,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
             onChange={(e) => setLinkPopover({ ...linkPopover, href: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLinkPopover(null) }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; setLinkPopover(null) }
             }} />
           <input className="kb-be-input" placeholder="显示文字（可选）" value={linkPopover.label}
             onChange={(e) => setLinkPopover({ ...linkPopover, label: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLinkPopover(null) }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; setLinkPopover(null) }
             }} />
           <div className="kb-be-popover-actions">
-            <button className="btn btn-sm" onClick={() => setLinkPopover(null)}>取消</button>
+            <button className="btn btn-sm" onClick={() => { linkTargetRef.current = null; setLinkPopover(null) }}>取消</button>
             <button className="btn btn-primary btn-sm" onClick={applyLink}>插入</button>
           </div>
         </div>
@@ -1656,26 +1690,45 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
       {colorPanel && (
         <div className="kb-be-color-panel" style={{ left: colorPanel.left, top: colorPanel.top }}
-          onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-          <div className="kb-be-color-title">Text Color</div>
-          <div className="kb-be-color-grid">
-            {TEXT_COLOR_SWATCHES.map((color, index) => (
-              <button key={index} title={color ? color : '默认颜色'}
-                className={`kb-be-color-swatch${lastTextColor === color ? ' selected' : ''}`}
-                onClick={() => applyColor('foreColor', color)}>
-                {color ? <span style={{ color }}>A</span> : <span className="kb-be-color-none" />}
-              </button>
-            ))}
+          onMouseDown={(event) => {
+            // 色块需要保留选区；拾色器必须放行 mousedown，否则系统取色面板打不开
+            if (!(event.target as HTMLElement).closest('input[type="color"]')) event.preventDefault()
+          }} onClick={(event) => event.stopPropagation()}>
+          <div className="kb-be-color-section">
+            <div className="kb-be-color-head">
+              <span className="kb-be-color-title">Text Color</span>
+              <label className="kb-be-custom-color" title="自定义文字颜色">
+                自定义<input type="color" value={lastTextColor ?? '#191919'}
+                  onChange={(event) => applyColor('foreColor', event.target.value)} />
+              </label>
+            </div>
+            <div className="kb-be-color-grid">
+              {TEXT_COLOR_SWATCHES.map((color, index) => (
+                <button key={index} title={color ? color : '默认颜色'}
+                  className={`kb-be-color-swatch${lastTextColor === color ? ' selected' : ''}`}
+                  onClick={() => applyColor('foreColor', color)}>
+                  {color ? <span style={{ color }}>A</span> : <span className="kb-be-color-none" />}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="kb-be-color-title">Background Color</div>
-          <div className="kb-be-color-grid">
-            {BG_COLOR_SWATCHES.map((color, index) => (
-              <button key={index} title={color ? color : '无背景色'}
-                className={`kb-be-color-swatch kb-be-bg-swatch${lastBgColor === color ? ' selected' : ''}`}
-                onClick={() => applyColor('hiliteColor', color)}>
-                {color ? <span style={{ backgroundColor: color }} /> : <span className="kb-be-color-none" />}
-              </button>
-            ))}
+          <div className="kb-be-color-section">
+            <div className="kb-be-color-head">
+              <span className="kb-be-color-title">Background Color</span>
+              <label className="kb-be-custom-color" title="自定义文字背景色">
+                自定义<input type="color" value={lastBgColor ?? '#FFF3A3'}
+                  onChange={(event) => applyColor('hiliteColor', event.target.value)} />
+              </label>
+            </div>
+            <div className="kb-be-color-grid">
+              {BG_COLOR_SWATCHES.map((color, index) => (
+                <button key={index} title={color ? color : '无背景色'}
+                  className={`kb-be-color-swatch kb-be-bg-swatch${lastBgColor === color ? ' selected' : ''}`}
+                  onClick={() => applyColor('hiliteColor', color)}>
+                  {color ? <span style={{ backgroundColor: color }} /> : <span className="kb-be-color-none" />}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

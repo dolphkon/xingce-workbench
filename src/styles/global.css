@@ -951,10 +951,15 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-color-glyph { font-weight: 700; }
 .kb-be-bg-glyph { position: relative; font-weight: 700; }
 .kb-be-bg-glyph::after { content: ''; position: absolute; left: 1px; right: 1px; bottom: 3px; height: 3px; border-radius: 2px; background: #e5c229; }
-/* 颜色选择面板：参考深色 Obsidian 色板，两分区、5 列圆形色块 */
-.kb-be-color-panel { position: fixed; z-index: 1470; transform: translateX(-50%); width: 226px; max-width: calc(100vw - 24px); padding: 16px 14px 18px; background: #2f2f2f; border: 1px solid rgba(255, 255, 255, .09); border-radius: 14px; box-shadow: 0 18px 44px rgba(0, 0, 0, .45); }
-.kb-be-color-title { margin-bottom: 12px; font-size: 13px; font-weight: 500; letter-spacing: .2px; color: #9a9a9a; }
-.kb-be-color-title:not(:first-child) { margin-top: 18px; }
+/* 颜色选择面板：一个入口同时设置文字色/背景色，参考深色 Obsidian 色板 + 自定义拾色器 */
+.kb-be-color-panel { position: fixed; z-index: 1470; transform: translateX(-50%); width: 236px; max-width: calc(100vw - 24px); padding: 16px 14px 18px; background: #2f2f2f; border: 1px solid rgba(255, 255, 255, .09); border-radius: 14px; box-shadow: 0 18px 44px rgba(0, 0, 0, .45); }
+.kb-be-color-section + .kb-be-color-section { margin-top: 18px; }
+.kb-be-color-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.kb-be-color-title { margin: 0; font-size: 13px; font-weight: 500; letter-spacing: .2px; color: #9a9a9a; }
+.kb-be-custom-color { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; font-size: 11px; color: #b9b9b9; cursor: pointer; }
+.kb-be-custom-color:hover { color: #fff; }
+.kb-be-custom-color::before { content: ''; width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .4); background: conic-gradient(#e54545, #e5c229, #61afef, #c678dd, #e54545); }
+.kb-be-custom-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .kb-be-color-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px 12px; justify-items: center; }
 .kb-be-color-swatch { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .22); border-radius: 50%; background: transparent; color: #ddd; cursor: pointer; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
 .kb-be-color-swatch:hover { transform: scale(1.08); border-color: rgba(255, 255, 255, .65); }
@@ -1088,7 +1093,6 @@ html[data-theme='dark'] .fw-folder-menu button:hover { background: var(--surface
 .fw-action { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #6b6b68; font-size: calc(12px * var(--font-scale)); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .fw-action:hover, .fw-action.active { background: #f3f3f1; color: #191919; border-color: #e6e6e3; }
 .fw-action.danger:hover { background: #fef2f2; color: #dc2626; }
-.fw-info-panel { flex: 0 0 auto; margin: 12px 40px 0; padding: 14px 16px; border: 1px solid #e6e6e3; border-radius: 10px; background: #fafaf9; }
 .fw-doc-body { flex: 1; min-height: 0; display: flex; }
 .fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 24px 40px 60px; }
 .fw-doc-canvas { max-width: 720px; margin: 0 auto; }
@@ -1227,7 +1231,6 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   .fw-doc-actions { justify-content: flex-start; }
   .fw-doc-scroll { padding: 18px 20px 50px; }
   .fw-doc-outline { display: none; }
-  .fw-info-panel { margin: 12px 20px 0; }
   .fw-statusbar { padding: 0 20px; }
   .fw-statusbar > span:last-child { display: none; }
 }
@@ -1608,10 +1611,11 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .ds-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 /* 手写时禁用 iframe 指针，避免 iframe 吞掉画布上的笔迹事件 */
 .fr-paper-sketching .fr-frame { pointer-events: none; }
-/* 工具栏固定在视口右侧，不随文档滚动；fr-scroll-sketching 预留右侧空间避免遮挡正文 */
+/* 工具栏固定在视口右侧中部，不随文档滚动也不遮挡顶栏；fr-scroll-sketching 预留右侧空间 */
 .ds-tools {
-  position: fixed; right: 18px; top: 96px; z-index: 60;
+  position: fixed; right: 18px; top: 50%; transform: translateY(-50%); z-index: 60;
   display: flex; flex-direction: column; gap: 2px;
+  max-height: calc(100vh - 160px); overflow-y: auto;
   padding: 6px 4px;
   border-radius: 8px;
   background: rgba(45, 45, 48, .95);
@@ -1620,12 +1624,12 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .fr-scroll-sketching { padding-right: 176px; }
 .fw-main.flat-file .fr-scroll.fr-scroll-sketching,
 .kb-immersive-file .fr-scroll.fr-scroll-sketching { padding-right: 176px; }
-/* 草稿笔记：作为文档内容的一部分排在原文之后，白底横线纸，手写画布覆盖其上 */
+/* 草稿笔记：仅手写态展示，作为文档内容排在原文之后；不铺横线，保持干净的白纸书写区 */
 .fr-draft-note {
   position: relative; z-index: 1;
   min-height: 260px; margin-top: 18px; padding: 14px 18px;
-  border: 1px solid var(--border); border-radius: 8px;
-  background: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(120, 140, 180, .14) 32px), var(--surface);
+  border: 1px dashed var(--border); border-radius: 8px;
+  background: var(--surface);
 }
 .fr-draft-note-label {
   display: inline-block; padding: 3px 8px; border-radius: 5px;
@@ -1633,7 +1637,7 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   font-size: calc(12px * var(--font-scale)); letter-spacing: .3px;
 }
 @media (max-width: 900px) {
-  .ds-tools { right: 8px; top: auto; bottom: 12px; }
+  .ds-tools { right: 8px; top: auto; bottom: 12px; transform: none; max-height: 300px; }
   .fr-scroll-sketching,
   .fw-main.flat-file .fr-scroll.fr-scroll-sketching,
   .kb-immersive-file .fr-scroll.fr-scroll-sketching { padding-right: 12px; padding-bottom: 300px; }

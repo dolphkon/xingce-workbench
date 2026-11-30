@@ -52,11 +52,16 @@ const canvasStats = () => page.evaluate(() => {
 })
 
 await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
-await page.waitForSelector('.fr-embedded .fr-draft-note', { timeout: 12000 })
 await page.waitForSelector('.ds-layer', { timeout: 12000 })
 await page.waitForTimeout(300)
 
-// 1) 草稿笔记区是文档内容的一部分（在 .fr-paper 内），白底而非灰色滚动底色
+// 1) 普通阅读时不显示草稿笔记，不占用版面
+r.noteBeforeSketch = await page.locator('.fr-draft-note').count()
+
+// 2) 进入手写：草稿区出现且无横线，工具栏 fixed 居中偏右，不遮挡顶栏
+await page.locator('.fr-tool-text', { hasText: '手写' }).first().click()
+await page.waitForSelector('.ds-tools', { timeout: 5000 })
+await page.waitForSelector('.fr-draft-note', { timeout: 5000 })
 r.note = await page.evaluate(() => {
   const note = document.querySelector('.fr-draft-note')
   const paper = document.querySelector('.fr-paper')
@@ -65,20 +70,19 @@ r.note = await page.evaluate(() => {
     insidePaper: paper.contains(note),
     height: Math.round(note.getBoundingClientRect().height),
     bg: getComputedStyle(note).backgroundColor,
+    bgImage: getComputedStyle(note).backgroundImage,
     scrollBg: getComputedStyle(scroll).backgroundColor,
     label: note.textContent.trim(),
   }
 })
-
-// 2) 进入手写：工具栏 fixed，且右侧预留空间不与正文重叠
-await page.locator('.fr-tool-text', { hasText: '手写' }).first().click()
-await page.waitForSelector('.ds-tools', { timeout: 5000 })
 r.tools = await page.evaluate(() => {
   const tools = document.querySelector('.ds-tools')
   const paper = document.querySelector('.fr-paper')
+  const bar = document.querySelector('.fr-bar')
   return {
     position: getComputedStyle(tools).position,
     box: { x: Math.round(tools.getBoundingClientRect().x), y: Math.round(tools.getBoundingClientRect().y) },
+    barBottom: Math.round(bar.getBoundingClientRect().bottom),
     paperRight: Math.round(paper.getBoundingClientRect().right),
   }
 })
@@ -122,8 +126,10 @@ r.reloaded = await canvasStats()
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
+  && r.noteBeforeSketch === 0
   && r.note.insidePaper && r.note.height >= 200 && r.note.bg !== r.note.scrollBg && r.note.label === '草稿笔记'
-  && r.tools.position === 'fixed' && r.tools.box.y >= 48 && r.tools.box.x >= r.tools.paperRight
+  && r.note.bgImage === 'none'
+  && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom && r.tools.box.x >= r.tools.paperRight
   && r.toolsAfterScrollY === r.tools.box.y
   && r.savedStrokes >= 1 && r.drawn.cw > 300 && r.drawn.nonEmpty > 0
   && r.reloaded.cw > 300 && r.reloaded.nonEmpty > 0

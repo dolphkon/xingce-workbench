@@ -1,11 +1,10 @@
-/** 单页工作台右侧的文档编辑区：块编辑器核心，保留自动保存、沉浸/全屏、腾讯文档与删除。 */
+/** 单页工作台右侧的文档编辑区：块编辑器核心，保留自动保存、沉浸/全屏与删除。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog, Icon, Modal } from '../../components/ui'
+import { ConfirmDialog, Icon } from '../../components/ui'
 import { put, readCachedById, remove } from '../../lib/db'
 import { folderPath } from '../../lib/folders'
 import { blocksToMarkdown, markdownToBlocks } from '../../lib/blocks'
 import { formatDate } from '../../lib/utils'
-import { docFileKind, formatBytes } from '../../lib/docFile'
 import BlockEditor from './BlockEditor'
 import DocOutline from './DocOutline'
 import { FileReader } from './FileViewer'
@@ -34,19 +33,12 @@ export default function DocWorkspace({
   })
   const [savedAt, setSavedAt] = useState<number | null>(() => (docId ? readCachedById('docs', docId)?.updatedAt ?? null : null))
   const [saving, setSaving] = useState(false)
-  const [tagsInput, setTagsInput] = useState(() => (docId ? readCachedById('docs', docId)?.tags.join(', ') ?? '' : ''))
   const [immersive, setImmersive] = useState(false)
-  const [showInfo, setShowInfo] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [showTencent, setShowTencent] = useState(false)
-  const [tencentInput, setTencentInput] = useState('')
-  const [tencentError, setTencentError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const immersiveScrollRef = useRef<HTMLDivElement>(null)
 
   const isFileDoc = doc?.kind === 'file' && Boolean(doc.fileData)
-  const fileKind = useMemo(() => docFileKind(doc?.fileName, doc?.fileType), [doc?.fileName, doc?.fileType])
   const refDocs = useMemo(() => docs.filter((item) => item.id !== doc?.id && item.kind !== 'file'), [docs, doc?.id])
   const fileDocs = useMemo(() => docs.filter((item) => item.kind === 'file' && Boolean(item.fileData)), [docs])
 
@@ -56,9 +48,7 @@ export default function DocWorkspace({
       setDoc(null)
       setBlocks([])
       setSavedAt(null)
-      setTagsInput('')
       setImmersive(false)
-      setShowInfo(false)
       return
     }
     const cached = readCachedById('docs', docId)
@@ -66,10 +56,7 @@ export default function DocWorkspace({
     setDoc(cached)
     setBlocks(cached.blocks?.length ? cached.blocks : markdownToBlocks(cached.content))
     setSavedAt(cached.updatedAt)
-    setTagsInput(cached.tags.join(', '))
-    setTencentInput(cached.tencentUrl ?? '')
     setImmersive(false)
-    setShowInfo(false)
   }, [docId])
 
   // 全屏入口统一进入沉浸模式（含 ?read=1 深链）
@@ -82,21 +69,21 @@ export default function DocWorkspace({
     setSaving(true)
     try {
       const now = Date.now()
-      const tags = tagsInput.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean)
-      const saved = { ...doc, blocks, content: blocksToMarkdown(blocks), tags, updatedAt: now }
+      // 文档信息面板已移除：保留原有标签，不再提供改写入口
+      const saved = { ...doc, blocks, content: blocksToMarkdown(blocks), updatedAt: now }
       await put('docs', saved)
       setSavedAt(now)
       onDocSaved?.()
     } finally {
       setSaving(false)
     }
-  }, [doc, docId, blocks, tagsInput, onDocSaved])
+  }, [doc, docId, blocks, onDocSaved])
 
   useEffect(() => {
     if (!docId || !doc || isFileDoc) return
     const timer = setTimeout(() => { void saveNow() }, 800)
     return () => clearTimeout(timer)
-  }, [docId, doc, blocks, tagsInput, isFileDoc, saveNow])
+  }, [docId, doc, blocks, isFileDoc, saveNow])
 
   const closeImmersive = useCallback(() => {
     void saveNow()
@@ -125,43 +112,6 @@ export default function DocWorkspace({
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = prev }
   }, [immersive])
-
-  const copyForTencent = async () => {
-    if (!doc) return
-    const text = isFileDoc ? (doc.title || doc.fileName || '') : `${doc.title}\n\n${doc.content}`
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
-    }
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
-  }
-
-  const saveTencentUrl = async () => {
-    if (!doc) return
-    setTencentError(null)
-    const value = tencentInput.trim()
-    if (!value) {
-      const next = { ...doc, tencentUrl: undefined, updatedAt: Date.now() }
-      await put('docs', next)
-      setDoc(next)
-      setShowTencent(false)
-      onDocSaved?.()
-      return
-    }
-    if (!/^https?:\/\//i.test(value)) { setTencentError('请输入以 http:// 或 https:// 开头的链接'); return }
-    const next = { ...doc, tencentUrl: value, updatedAt: Date.now() }
-    await put('docs', next)
-    setDoc(next)
-    setShowTencent(false)
-    onDocSaved?.()
-  }
 
   const handleDelete = async () => {
     if (!doc) return
@@ -227,45 +177,9 @@ export default function DocWorkspace({
           {doc.fileData && (
             <a className="fw-action" href={doc.fileData} download={doc.fileName || doc.title} title="下载"><Icon name="download" size={15} /></a>
           )}
-          <button className={`fw-action desktop-only${showInfo ? ' active' : ''}`} onClick={() => setShowInfo((v) => !v)} title="文档信息"><Icon name="settings" size={15} /></button>
           <button className="fw-action danger desktop-only" onClick={() => setConfirmDelete(true)} title="删除文档"><Icon name="trash" size={15} /></button>
         </div>
       </div>
-
-      {showInfo && (
-        <div className="fw-info-panel">
-          <div className="form-row">
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label className="form-label">所属文件夹</label>
-              <select className="select" value={doc.folderId && folders.some((f) => f.id === doc.folderId) ? doc.folderId : ''}
-                onChange={(e) => {
-                  const folder = folders.find((f) => f.id === e.target.value)
-                  update({ folderId: folder?.id, category: folder?.name ?? '' })
-                }}>
-                <option value="">未分类</option>
-                {folders.map((folder) => <option key={folder.id} value={folder.id}>{folderPath(folder.id, folders)}</option>)}
-              </select>
-            </div>
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label className="form-label">标签</label>
-              <input className="input" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="逗号分隔" />
-            </div>
-            <div className="form-field" style={{ marginBottom: 0, alignSelf: 'end' }}>
-              <button className="btn" onClick={() => void saveNow()} disabled={saving}><Icon name="save" size={15} /> 保存信息</button>
-            </div>
-            <div className="form-field" style={{ marginBottom: 0, alignSelf: 'end' }}>
-              <button className="btn" onClick={() => { setTencentInput(doc.tencentUrl ?? ''); setTencentError(null); setCopied(false); setShowTencent(true) }}>
-                <Icon name="link" size={15} /> {doc.tencentUrl ? '修改腾讯文档' : '绑定腾讯文档'}
-              </button>
-            </div>
-          </div>
-          {isFileDoc && (
-            <p className="small muted" style={{ margin: '10px 0 0' }}>
-              文件：{doc.fileName} · {formatBytes(doc.fileData)} · {fileKind.toUpperCase()}
-            </p>
-          )}
-        </div>
-      )}
 
       {!immersive && (
         <div className="fw-doc-body">
@@ -295,33 +209,6 @@ export default function DocWorkspace({
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => void handleDelete()}
         />
-      )}
-
-      {showTencent && (
-        <Modal title="腾讯文档在线编辑" onClose={() => setShowTencent(false)}
-          footer={<>
-            <button className="btn" onClick={() => setShowTencent(false)}>取消</button>
-            <button className="btn btn-primary" onClick={() => void saveTencentUrl()}>保存</button>
-          </>}>
-          <p className="small muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
-            本站为纯前端工作台，无法在你未登录时静默创建腾讯文档。请按下面步骤操作，之后即可一键打开在线编辑：
-          </p>
-          <ol className="small muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: '8px 0 14px' }}>
-            <li>点击下方「打开腾讯文档」，登录并新建文档</li>
-            <li>点击「复制本文内容」，粘贴到刚建的腾讯文档中</li>
-            <li>在腾讯文档里点「分享 → 复制链接」，把链接粘贴到下方并保存</li>
-          </ol>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-            <a className="btn" href="https://docs.qq.com/" target="_blank" rel="noreferrer"><Icon name="link" size={15} /> 打开腾讯文档</a>
-            <button className="btn" onClick={() => void copyForTencent()}><Icon name="copy" size={15} /> {copied ? '已复制' : '复制本文内容'}</button>
-          </div>
-          <div className="form-field" style={{ marginBottom: 0 }}>
-            <label className="form-label">腾讯文档链接（留空则解除绑定）</label>
-            <input className="input" value={tencentInput} onChange={(e) => { setTencentInput(e.target.value); setTencentError(null) }}
-              placeholder="https://docs.qq.com/doc/..." />
-          </div>
-          {tencentError && <p className="error-text" style={{ marginBottom: 0 }}>{tencentError}</p>}
-        </Modal>
       )}
 
       {immersive && (

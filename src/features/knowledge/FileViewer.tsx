@@ -583,8 +583,8 @@ export function FileReader({
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
-          {/* 草稿笔记属于文档内容的一部分：与原文同处 .fr-paper 内，手写画布覆盖整张纸，笔迹随文档一起加载 */}
-          {canSketch && sketchKey && (
+          {/* 草稿笔记只在手写态出现：与原文同处 .fr-paper 内，普通阅读时不占用版面 */}
+          {canSketch && sketchKey && sketching && (
             <div className="fr-draft-note" aria-label="草稿笔记">
               <span className="fr-draft-note-label">草稿笔记</span>
             </div>
