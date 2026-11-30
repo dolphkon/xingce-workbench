@@ -248,13 +248,15 @@ export type BlockType =
   | 'text' | 'h1' | 'h2' | 'h3' | 'h4' | 'todo' | 'bullet' | 'number' | 'quote'
   | 'code' | 'table' | 'divider' | 'image' | 'video' | 'link' | 'docref' | 'attachment'
 
-/** 块内附件（Base64 DataURL 存储，支持多文件） */
+/** 块内附件：本地文件存 Base64 DataURL；在线文档存 url，fileData 为空 */
 export interface DocAttachment {
   id: string
   name: string
   fileType: string
   fileData: string
   size: number
+  /** 在线文档链接（腾讯文档/在线表格等），点击时新标签打开 */
+  url?: string
 }
 
 export interface DocBlock {

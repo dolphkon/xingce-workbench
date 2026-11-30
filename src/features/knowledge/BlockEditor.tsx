@@ -100,9 +100,9 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
 
 /**
  * 斜杠基础块清单（按场景区分）：
- * - 空白块：正文 + 一至四级标题 + 列表/引用/代码/表格/分割线 + 三种可插入项
- * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的三个基础块（超链接/图片/文档）
- * 视频/附件仍可通过 Markdown 快捷输入或块左侧 + 按钮使用。
+ * - 空白块：正文 + 一至四级标题 + 列表/引用/代码/表格/分割线 + 可插入项（文件/超链接/图片/文档）
+ * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的基础块（文件/超链接/图片/文档）
+ * 视频仍可通过 Markdown 快捷输入使用。
  */
 const SLASH_ITEMS: SlashItem[] = [
   { id: 'text', name: '正文', icon: '¶', hint: 'text 正文 普通文本', type: 'text', contexts: ['empty', 'text'] },
@@ -116,6 +116,7 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
   { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code', contexts: ['empty'] },
   { id: 'link', name: '超链接', icon: '↗', hint: 'link 链接 超链接', type: 'link', contexts: ['empty', 'text'] },
+  { id: 'attachment', name: '插入文件', icon: '📎', hint: 'attachment 文件 附件 上传', type: 'attachment', contexts: ['empty', 'text'] },
   { id: 'image', name: '插入图片', icon: '▣', hint: 'image 图片', type: 'image', contexts: ['empty', 'text'] },
   { id: 'docref', name: '插入文档', icon: '📄', hint: 'doc 文档 引用', type: 'docref', contexts: ['empty', 'text'] },
   { id: 'table', name: '插入表格', icon: '▦', hint: 'table 表格', type: 'table', contexts: ['empty'] },
@@ -369,10 +370,14 @@ function BlockItem({
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachTab, setAttachTab] = useState<'upload' | 'reference'>('upload')
   const [attachError, setAttachError] = useState<string | null>(null)
+  const [attachUrl, setAttachUrl] = useState('')
+  const [attachLabel, setAttachLabel] = useState('')
   const [attachMenu, setAttachMenu] = useState<{ id: string; left: number; top: number } | null>(null)
 
   const closeAttachPanel = () => {
     setAttachOpen(false)
+    setAttachUrl('')
+    setAttachLabel('')
     // 未添加任何文件即取消 → 交回父级转为空文本块，连同触发的「/」一起清除
     if ((block.attachments ?? []).length === 0) onCancelEmptyAttach()
   }
@@ -382,7 +387,28 @@ function BlockItem({
     // 只更新附件列表，保留块内已输入的说明文字（html/text）
     onUpdate({ attachments: [...(block.attachments ?? []), ...items] })
     setAttachError(null)
+    setAttachUrl('')
+    setAttachLabel('')
     setAttachOpen(false)
+  }
+
+  /** 引用在线文档：不落盘文件，只保存可访问的链接；域名作为默认显示名称 */
+  const addOnlineDoc = () => {
+    const raw = attachUrl.trim()
+    if (!raw) { setAttachError('请输入在线文档链接'); return }
+    const url = /^(https?:\/\/|\/\/)/i.test(raw)
+      ? (raw.startsWith('//') ? `https:${raw}` : raw)
+      : `https://${raw}`
+    let host = ''
+    try { host = new URL(url).hostname } catch { setAttachError('链接格式不正确，请检查后重试'); return }
+    addAttachments([{
+      id: uid(),
+      name: attachLabel.trim() || host || '在线文档',
+      fileType: 'text/uri-list',
+      fileData: '',
+      size: 0,
+      url,
+    }])
   }
 
   const readFiles = (files: FileList | null) => {
@@ -425,6 +451,16 @@ function BlockItem({
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', onKey) }
   }, [attachMenu])
+
+  useEffect(() => {
+    if (!attachOpen) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      closeAttachPanel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [attachOpen])
 
   // 斜杠插入附件后自动展开面板（面板就出现在原「/」位置）
   useEffect(() => {
@@ -682,11 +718,15 @@ function BlockItem({
                 const icon = attachmentIcon(att.name, att.fileType)
                 return (
                   <div key={att.id} className="kb-be-attach-item" onContextMenu={(e) => onAttachContext(e, att.id)}>
-                    <span className={`kb-be-attach-icon ${icon.cls}`}>{icon.label}</span>
-                    {/* 单击文件名在应用内在线阅读（PDF/图片/Office/文本等），右键仍可删除 */}
-                    <span className="kb-be-attach-name" title={`在线阅读：${att.name}`}
-                      onClick={(e) => { e.stopPropagation(); onOpenFile(att) }}>{att.name}</span>
-                    <span className="kb-be-attach-size">{formatBytes(att.fileData) || `${Math.round(att.size / 1024)} KB`}</span>
+                    <span className={`kb-be-attach-icon ${att.url ? 'link' : icon.cls}`}>{att.url ? '↗' : icon.label}</span>
+                    {/* 在线文档新标签打开；本地文件在应用内阅读。右键仍可删除 */}
+                    <span className="kb-be-attach-name" title={att.url ? `打开在线文档：${att.url}` : `在线阅读：${att.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (att.url) window.open(att.url, '_blank', 'noopener,noreferrer')
+                        else onOpenFile(att)
+                      }}>{att.name}</span>
+                    <span className="kb-be-attach-size">{att.url ? '在线文档' : (formatBytes(att.fileData) || `${Math.round(att.size / 1024)} KB`)}</span>
                   </div>
                 )
               })}
@@ -704,50 +744,57 @@ function BlockItem({
             onInput={handleInput}
             onKeyDown={handleKeyDown}
           />
-          {/* 已有文件时隐藏「添加附件」入口 */}
-          {attachments.length === 0 && (
-            <button className="kb-be-attach-add" onClick={() => {
-              if (attachOpen) closeAttachPanel()
-              else { setAttachTab('upload'); setAttachError(null); setAttachOpen(true) }
-            }}>
-              ＋ 添加文件
-            </button>
-          )}
+          {/* 空块与已有附件都可继续添加；空块取消时由 closeAttachPanel 交回父级转文本 */}
+          <button className="kb-be-attach-add" onClick={() => {
+            if (attachOpen) closeAttachPanel()
+            else { setAttachTab('upload'); setAttachError(null); setAttachOpen(true) }
+          }}>
+            ＋ 添加文件
+          </button>
 
           {attachOpen && (
-            <div className="kb-be-attach-panel" onClick={(e) => e.stopPropagation()}>
-              <div className="kb-be-attach-tabs">
-                <button className={attachTab === 'upload' ? 'active' : ''} onClick={() => { setAttachTab('upload'); setAttachError(null) }}>上传</button>
-                <button className={attachTab === 'reference' ? 'active' : ''} onClick={() => { setAttachTab('reference'); setAttachError(null) }}>引用文件</button>
-                <button className="kb-be-attach-close" title="取消" onClick={closeAttachPanel}><Icon name="x" size={14} /></button>
-              </div>
-              {attachTab === 'upload' ? (
-                <div className="kb-be-attach-pane">
-                  <p className="kb-be-attach-hint">支持多文件；大文件建议压缩以获得更快的同步速度</p>
-                  <label className="kb-be-attach-choose">选择文件（支持多选）
-                    <input type="file" multiple hidden onChange={(e) => readFiles(e.target.files)} />
-                  </label>
-                  {attachError && <p className="kb-be-attach-error">{attachError}</p>}
+            <div className="kb-be-attach-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) closeAttachPanel() }}>
+              <div className="kb-be-attach-dialog" onClick={(e) => e.stopPropagation()}>
+                <div className="kb-be-attach-tabs">
+                  <button className={attachTab === 'upload' ? 'active' : ''} onClick={() => { setAttachTab('upload'); setAttachError(null) }}>上传</button>
+                  <button className={attachTab === 'reference' ? 'active' : ''} onClick={() => { setAttachTab('reference'); setAttachError(null) }}>引用文件</button>
+                  <button className="kb-be-attach-close" title="关闭" onClick={closeAttachPanel}><Icon name="x" size={14} /></button>
                 </div>
-              ) : (
-                <div className="kb-be-attach-pane">
-                  {fileDocs.length === 0
-                    ? <p className="kb-be-attach-hint">知识库中暂无文件类文档</p>
-                    : (
-                      <div className="kb-be-attach-refs">
-                        {fileDocs.map((file) => (
-                          <button key={file.id} title={file.fileName}
-                            onClick={() => {
-                              addAttachments([{ id: uid(), name: file.fileName || file.title, fileType: file.fileType || 'application/octet-stream', fileData: file.fileData ?? '', size: dataUrlBytes(file.fileData ?? '') }])
-                              setAttachOpen(false)
-                            }}>
-                            📎 {file.fileName || file.title} <span className="kb-be-attach-size">{formatBytes(file.fileData)}</span>
-                          </button>
-                        ))}
+                {attachTab === 'upload' ? (
+                  <div className="kb-be-attach-pane">
+                    <p className="kb-be-attach-hint">本地文件直接保存在当前文档中，可一次选择多个文件</p>
+                    <label className="kb-be-attach-choose">选择文件(支持多选)
+                      <input type="file" multiple hidden onChange={(e) => readFiles(e.target.files)} />
+                    </label>
+                    {attachError && <p className="kb-be-attach-error">{attachError}</p>}
+                  </div>
+                ) : (
+                  <div className="kb-be-attach-pane">
+                    <p className="kb-be-attach-hint">粘贴在线文档链接，点击后在新标签打开</p>
+                    <input className="kb-be-attach-input" placeholder="https://docs.qq.com/doc/..." value={attachUrl}
+                      onChange={(e) => { setAttachUrl(e.target.value); setAttachError(null) }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOnlineDoc() } }} />
+                    <input className="kb-be-attach-input" placeholder="显示名称（可选）" value={attachLabel}
+                      onChange={(e) => setAttachLabel(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOnlineDoc() } }} />
+                    <button className="kb-be-attach-insert" onClick={addOnlineDoc}>插入在线文档</button>
+                    {attachError && <p className="kb-be-attach-error">{attachError}</p>}
+                    {fileDocs.length > 0 && (
+                      <div className="kb-be-attach-section">
+                        <p className="kb-be-attach-subtitle">或引用知识库中的文件</p>
+                        <div className="kb-be-attach-refs">
+                          {fileDocs.map((file) => (
+                            <button key={file.id} title={file.fileName}
+                              onClick={() => addAttachments([{ id: uid(), name: file.fileName || file.title, fileType: file.fileType || 'application/octet-stream', fileData: file.fileData ?? '', size: dataUrlBytes(file.fileData ?? '') }])}>
+                              📎 {file.fileName || file.title} <span className="kb-be-attach-size">{formatBytes(file.fileData)}</span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1265,6 +1312,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (item.type === 'table') newBlock.rows = [['', ''], ['', '']]
       if (item.type === 'image') newBlock.src = ''
       if (item.type === 'docref') newBlock.docId = docs[0]?.id
+      if (item.type === 'attachment') setAutoOpenAttachId(newBlock.id)
       const index = blocksRef.current.findIndex((block) => block.id === slash.blockId)
       if (index >= 0) {
         const next = blocksRef.current.map((block) => block.id === slash.blockId

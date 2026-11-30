@@ -903,20 +903,31 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-content-attachment { min-height: 1.6em; padding: 4px 4px 2px; }
 .kb-be-attach-add { border: 1px dashed var(--border); background: transparent; color: var(--text-muted); border-radius: 6px; padding: 6px 12px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
 .kb-be-attach-add:hover { border-color: var(--primary); color: var(--primary); }
-.kb-be-attach-panel { position: absolute; left: 0; top: 100%; z-index: 1300; width: min(320px, 90vw); margin-top: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, .16); overflow: hidden; }
-.kb-be-attach-tabs { display: flex; gap: 16px; padding: 10px 14px 0; border-bottom: 1px solid var(--border); }
-.kb-be-attach-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 0 0 8px; font-size: calc(13px * var(--font-scale)); font-weight: 600; color: var(--text-muted); cursor: pointer; }
-.kb-be-attach-tabs button.active { color: var(--text); border-bottom-color: var(--primary); }
-.kb-be-attach-close { margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--text-light); cursor: pointer; }
-.kb-be-attach-close:hover { background: var(--surface-muted); color: var(--text); }
-.kb-be-attach-pane { padding: 12px 14px 14px; }
-.kb-be-attach-hint { margin: 0 0 10px; font-size: calc(12px * var(--font-scale)); color: var(--text-muted); }
-.kb-be-attach-choose { display: inline-flex; align-items: center; justify-content: center; padding: 8px 16px; border: 0; border-radius: 7px; background: var(--primary); color: #fff; font-size: calc(12px * var(--font-scale)); font-weight: 600; cursor: pointer; }
-.kb-be-attach-choose:hover { filter: brightness(1.06); }
-.kb-be-attach-error { margin: 8px 0 0; font-size: calc(11px * var(--font-scale)); color: var(--danger); }
-.kb-be-attach-refs { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
-.kb-be-attach-refs button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); padding: 7px 9px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
-.kb-be-attach-refs button:hover { border-color: var(--primary); color: var(--primary); }
+/* 插入文件弹窗：深色居中面板，上传 / 引用文件双 tab，不显示任何文件大小限制 */
+.kb-be-attach-modal { position: fixed; inset: 0; z-index: 1600; display: grid; place-items: center; padding: 20px; background: rgba(15, 18, 24, .56); }
+.kb-be-attach-dialog { width: min(560px, 100%); max-height: min(640px, 90vh); overflow-y: auto; background: #2f2f2f; border: 1px solid rgba(255, 255, 255, .09); border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, .42); }
+.kb-be-attach-tabs { display: flex; align-items: center; gap: 4px; padding: 12px 16px 0; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.kb-be-attach-tabs button:not(.kb-be-attach-close) { border: 0; border-radius: 7px 7px 0 0; background: transparent; padding: 9px 15px; font-size: calc(14px * var(--font-scale)); color: #a8a8a8; cursor: pointer; }
+.kb-be-attach-tabs button.active:not(.kb-be-attach-close) { background: #3d3d3d; color: #f2f2f2; }
+.kb-be-attach-close { margin-left: auto; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #a8a8a8; cursor: pointer; }
+.kb-be-attach-close:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.kb-be-attach-pane { padding: 22px 20px 24px; min-height: 168px; }
+.kb-be-attach-hint { margin: 0 0 18px; font-size: calc(13px * var(--font-scale)); color: #a8a8a8; }
+.kb-be-attach-choose { display: block; width: 100%; padding: 12px 16px; border: 0; border-radius: 8px; background: #1677ff; color: #fff; text-align: center; font-size: calc(15px * var(--font-scale)); font-weight: 600; cursor: pointer; }
+.kb-be-attach-choose:hover { background: #4096ff; }
+.kb-be-attach-input { display: block; width: 100%; margin-bottom: 10px; padding: 9px 12px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 7px; background: #262626; color: #f2f2f2; font-size: calc(13px * var(--font-scale)); outline: none; }
+.kb-be-attach-input::placeholder { color: #777; }
+.kb-be-attach-input:focus { border-color: #1677ff; }
+.kb-be-attach-insert { width: 100%; margin-top: 2px; padding: 10px 16px; border: 0; border-radius: 8px; background: #1677ff; color: #fff; font-size: calc(14px * var(--font-scale)); font-weight: 600; cursor: pointer; }
+.kb-be-attach-insert:hover { background: #4096ff; }
+.kb-be-attach-error { margin: 10px 0 0; font-size: calc(12px * var(--font-scale)); color: #ff7875; }
+.kb-be-attach-section { margin-top: 22px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.kb-be-attach-subtitle { margin: 0 0 10px; font-size: calc(12px * var(--font-scale)); color: #9a9a9a; }
+.kb-be-attach-refs { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
+.kb-be-attach-refs button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 1px solid rgba(255, 255, 255, .1); border-radius: 6px; background: #262626; color: #e8e8e8; padding: 8px 10px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
+.kb-be-attach-refs button:hover { border-color: #1677ff; color: #69b1ff; }
+.kb-be-attach-refs .kb-be-attach-size, .kb-be-attach-icon.link { color: #9a9a9a; }
+.kb-be-attach-icon.link { background: #1677ff; color: #fff; }
 .kb-be-attach-menu { position: fixed; z-index: 1500; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(15, 23, 42, .18); }
 .kb-be-attach-menu button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 5px; background: transparent; padding: 6px 10px; font-size: calc(12px * var(--font-scale)); color: var(--danger); cursor: pointer; white-space: nowrap; }
 .kb-be-attach-menu button:hover { background: var(--danger-bg); }
