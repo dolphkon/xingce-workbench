@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 2 个浏览器用例（官方题库导入 / 题库套卷分栏、推送下架与刷题退出闭环）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 7 个浏览器用例（官方题库导入 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 文档手写草稿 / 图片大纲超链接 / 全屏单实例 / Obsidian 文件树）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -202,7 +202,8 @@ xingce-workbench/
 │   ├── test-exam-template.mjs        # 套卷模板回归测试（21 项）
 │   ├── test-template-draft.mjs       # 结构化套卷模版草稿回归测试（8 项）
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
-│   └── e2e-*.mjs                     # Playwright 端到端用例（workbench/bank-import 等）
+│   ├── e2e-doc-sketch.mjs            # 文档手写草稿：画布尺寸/笔迹持久化/笔记区/固定工具栏
+│   └── e2e-*.mjs                     # Playwright 端到端用例（bank-import/bank-sets/编辑器/侧栏等）
 ├── dist/                             # 构建产物（部署用，生成即可）
 ├── flowus-editor/                    # 【可忽略】早期独立原型子项目，主站不引用
 └── src/                              # 主源码（58 个文件）
@@ -647,8 +648,8 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3/4（文本/H1/H2/H3/H4）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
   - **全屏阅读与主编辑器对齐**（2026-11-30 深夜）：此前 `editor` JSX 变量在主界面 `.fw-doc-body` 与全屏 `.kb-immersive-paper` 各渲染一次，全屏时两个 BlockEditor 实例同时监听全局键盘 / selectionchange，相互竞争导致超链接等选区操作不稳定，且右侧大纲只挂在主界面。改为：① 全屏时主界面 `.fw-doc-body` 整体不渲染（`{!immersive && ...}`），同一时刻只有一个编辑器实例；② 全屏结构改为 `.kb-immersive-doc` flex 分栏——`.kb-immersive-scroll`（独立滚动容器 ref）+ `DocOutline`，全屏内也能点击标题跳转并随滚动高亮；③ 因共用同一 BlockEditor，空块正文模式 / 图片缩放全屏缩略图 / 超链接修复自动在全屏生效。E2E `e2e-editor-immersive.mjs`：全屏编辑器实例数=1、大纲可见且跳转高亮、选中文字超链接生成带 target/rel 的 `<a>`、退出后单实例恢复且链接持久化。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
-- **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。
-- **DocSketch.tsx**：手写层 v2，笔迹存为归一化坐标点数组 JSON（几 KB），rAF 合并 resize + pointermove 增量绘制；工具：撤销/手写/擦除(destination-out)/红黑蓝三色/清空/退出。
+- **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。**2026-11-30 21:45 草稿笔记区**：可手写文档（PDF/Word）在原文之后追加 `.fr-draft-note`（白底横线纸 + 「草稿笔记」标签），与原文同处 `.fr-paper` 内，手写画布覆盖整张纸，笔迹随文档一起加载；`fr-scroll-sketching` 在手写态为右侧固定工具栏预留 176px。修复 `.fw-main.flat-file/.kb-immersive-file .fr-paper:has(.fr-frame)` 原先写死 `height:100%` 导致笔记区溢出纸张、落到灰色 `.fr-scroll` 背景上的问题，改为 `min-height:100%; height:auto`。
+- **DocSketch.tsx**：手写层 v2，笔迹存为归一化坐标点数组 JSON（几 KB），rAF 合并 resize + pointermove 增量绘制；工具：撤销/手写/擦除(destination-out)/红黑蓝三色/清空/退出。**2026-11-30 21:45 关键修复**：`resizeRafRef` 在 effect cleanup 取消 rAF 后未清零，StrictMode 二次挂载/文档切换时 `scheduleRedraw` 误判「已有调度」而永不重绘，画布停在默认 300×150——笔迹 JSON 存了却看不见。现在 cleanup 清零 rAF，并在 effect 内 `resize()` 后无条件 `scheduleRedraw()`，尺寸未变时也能重建画布；草稿笔迹刷新后正确回填。`.ds-tools` 由 `sticky+float` 改为 `position:fixed; right:18px; top:96px`，滚动时不动且不再遮挡正文（窄屏移到底部并保留底部内边距）。
 
 ### 9.2 在线刷题（paper/）
 
@@ -881,7 +882,7 @@ PORT=5173 npm run dev
 
 ## 16. 当前状态
 
-> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。**再本轮（2026-11-30 深夜）**：斜杠菜单补齐正文与 H1~H4（BlockType/Markdown 导出/大纲/快捷键全链路支持 h4）；按用户反馈移除插入图片后的缩放弹窗与自动写入的文件名说明，仅保留缩略图+点击查看大图；彻底修复选中文字（含有序列表）与斜杠超链接块两条插入路径。回归测试 + 构建 + E2E 5/5 全绿。**再本轮（2026-11-30 深夜）**：知识库左侧栏按 Obsidian 文件资源管理器重做视觉与交互——层级线、展开箭头、打开态文件夹图标、名称排序、选中/悬停高亮、细滚动条，展开/选中状态本地持久化；E2E 6/6 全绿。**再本轮（2026-11-30 21:30）**：修复选中文字插超链接仍失效（选区改存块内文本偏移快照，弹层输入期间锁定）；斜杠超链接改为当前行内插入，不再新建块/换行；文字色与背景色改为 Obsidian 风格深色 5 列色板（默认斜杠圆圈 + 选中描边反馈）。`test:refine` + 构建 + E2E 6/6 全绿。
+> 截至 2026-11-30，git 分支 `main`：文档转套卷链路已整体移除，套卷改由题库管理页「智能组卷」产生；题库内置四海公考 130 题官方答案；前台刷题/后台题库职责分离。**本轮（2026-11-30）**：刷题顺序改为严格按原题库题号（去掉 `shuffle`）；题库编辑页与错题编辑页解耦（移除图片上传区、隐藏有序列表、来源去掉「官方答案」）；套题列表底部新增「校对 / 查看 JSON」，校对保存后经 File System Access API 写回 Obsidian 题库 md（不支持则下载同名 md 兜底）。验证：35 项单元回归 + 构建 + E2E 2/2 全绿；已推送 GitHub Pages 并复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 重新发布（分享码 `QEQEGZR6PN`，链接不变）。**再本轮**：因平台无法给 GitHub Pages 域名配 Origin 白名单，`index.html` 增加 GitHub Pages→WorkBuddy 域名自动跳转（保留 hash、`?nojump=1` 逃生、不影响本地/WorkBuddy 域名），使静态入口访问也能用 AI；5 分支脚本验证 + `test:all` 全绿。**再本轮（2026-11-30 下午）**：知识库块编辑器升级——斜杠菜单按空白/文字后分场景（11 项 / 3 项）、文字后插入不覆盖原文；空块 Backspace 删除、空格还原为文本块；选中文字工具栏补齐对齐/超链接/文字颜色与背景/符号/行内公式（轻量渲染 + 实时预览），并屏蔽浏览器原生右键搜索弹窗；新增 Cmd/Ctrl+B/I/U/Shift+X/E/K、Alt+0~3、Shift+7/8 等写作快捷键。Playwright 实机探针逐项验证 + `test:all` 全绿。**再本轮（2026-11-30 晚）**：有序列表改为上下文感知编辑——编号按连续序列派生且导出同步修正；空列表项回车退出列表；光标居中回车拆分内容；输入法组合输入期间不误触发块操作。7 项浏览器断言全绿 + `test:all` 全绿。**再本轮（2026-11-30 深夜）**：斜杠菜单补齐正文与 H1~H4（BlockType/Markdown 导出/大纲/快捷键全链路支持 h4）；按用户反馈移除插入图片后的缩放弹窗与自动写入的文件名说明，仅保留缩略图+点击查看大图；彻底修复选中文字（含有序列表）与斜杠超链接块两条插入路径。回归测试 + 构建 + E2E 5/5 全绿。**再本轮（2026-11-30 深夜）**：知识库左侧栏按 Obsidian 文件资源管理器重做视觉与交互——层级线、展开箭头、打开态文件夹图标、名称排序、选中/悬停高亮、细滚动条，展开/选中状态本地持久化；E2E 6/6 全绿。**再本轮（2026-11-30 21:30）**：修复选中文字插超链接仍失效（选区改存块内文本偏移快照，弹层输入期间锁定）；斜杠超链接改为当前行内插入，不再新建块/换行；文字色与背景色改为 Obsidian 风格深色 5 列色板（默认斜杠圆圈 + 选中描边反馈）。`test:refine` + 构建 + E2E 6/6 全绿。**再本轮（2026-11-30 21:45）**：修复文档手写草稿保存后不显示（rAF 调度句柄未清零导致画布始终 300×150）；草稿笔记区改为 `.fr-paper` 内的白底横线纸并修正固定高度溢出；手写工具栏改为视口固定、滚动不动、预留右侧空间不遮挡正文。新增 `e2e-doc-sketch.mjs` 覆盖画布尺寸、笔迹落盘/刷新回填、笔记区归属与工具栏固定，E2E 7/7 全绿。
 
 ### 16.1 功能状态
 
@@ -1044,6 +1045,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+93d8ecb fix: 文档草稿笔迹渲染与笔记区落地，工具栏固定不遮挡正文
 2847c83 fix: 超链接选区偏移快照修复，斜杠链接行内插入，Obsidian 风格颜色面板
 19a5634 feat: 知识库左侧栏复刻 Obsidian 文件树（层级线/折叠持久化/选中高亮）
 5b5d2bf feat: 斜杠补齐正文与一至四级标题，图片去工具条/文件名，修复超链接双路径
