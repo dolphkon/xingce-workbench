@@ -1628,8 +1628,11 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .ds-layer.active { pointer-events: auto; cursor: crosshair; }
 .ds-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 /* 手写态：画布覆盖整张纸（含 PDF 正文），此时临时禁用 iframe 指针，否则正文会吞掉笔迹事件；
-   阅读态不挂载画布，iframe 正常可滚动可点击。工具栏固定在视口右侧中部。 */
-.fr-paper-sketching .fr-frame { pointer-events: none; }
+   阅读态不挂载画布，iframe 正常可滚动可点击。工具栏固定在视口右侧中部。
+   草稿笔记框已移除，纸张全部留给正文：PDF iframe 用 flex 撑满，避免只显示 480px、
+   下方留一大块空白被误认为「正文被草稿遮住」。 */
+.fr-paper-sketching { display: flex; flex-direction: column; }
+.fr-paper-sketching .fr-frame { flex: 1 1 auto; height: auto; min-height: 480px; pointer-events: none; }
 /* 工具栏固定在视口右侧中部，不随文档滚动也不遮挡顶栏；fr-scroll-sketching 预留右侧空间 */
 .ds-tools {
   position: fixed; right: 18px; top: 50%; transform: translateY(-50%); z-index: 60;
@@ -1643,19 +1646,6 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .fr-scroll-sketching { padding-right: 176px; }
 .fw-main.flat-file .fr-scroll.fr-scroll-sketching,
 .kb-immersive-file .fr-scroll.fr-scroll-sketching { padding-right: 176px; }
-/* 草稿笔记：仅手写态展示，作为文档内容排在原文之后；不铺横线，保持干净的白纸书写区 */
-.fr-draft-note {
-  position: relative; z-index: 1; overflow: hidden;
-  width: 100%; min-height: 260px; margin-top: 18px; padding: 14px 18px;
-  border: 1px dashed var(--border); border-radius: 8px;
-  background: var(--surface);
-}
-.fr-draft-note-label {
-  position: relative; z-index: 7; pointer-events: none;
-  display: inline-block; padding: 3px 8px; border-radius: 5px;
-  background: var(--surface-muted); color: var(--text-light);
-  font-size: calc(12px * var(--font-scale)); letter-spacing: .3px;
-}
 @media (max-width: 900px) {
   .ds-tools { right: 8px; top: auto; bottom: 12px; transform: none; max-height: 300px; }
   .fr-scroll-sketching,

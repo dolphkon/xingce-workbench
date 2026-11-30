@@ -584,14 +584,10 @@ export function FileReader({
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
-          {/* 草稿笔记只在手写态出现，作为纸张的一部分；画布覆盖整张纸（正文 + 草稿区），
-              这样手写态既能在 PDF 原文上圈画批注，也能在草稿区书写。
+          {/* 手写态不再渲染独立的草稿笔记框：用户反馈该白框占用正文空间，
+              表现为「PDF 书写被草稿笔记遮挡」。现在整张纸都是书写区，PDF iframe
+              在手写态撑满纸张，Word 正文也保持原排版，画布覆盖其上直接批注。
               阅读态不渲染画布：PDF iframe 立即可交互，不阻塞加载。 */}
-          {canSketch && sketchKey && sketching && (
-            <div className="fr-draft-note" aria-label="草稿笔记">
-              <span className="fr-draft-note-label">草稿笔记</span>
-            </div>
-          )}
           {canSketch && sketchKey && sketching && (
             <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
           )}

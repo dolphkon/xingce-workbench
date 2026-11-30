@@ -69,7 +69,6 @@ export default function DocSketch({
   const drawingRef = useRef(false)
   const drawnIndexRef = useRef(0)
   const sizeRef = useRef({ w: 0, h: 0 })
-  const rafRef = useRef(0)
   const resizeRafRef = useRef(0)
   const [tool, setTool] = useState<Tool>('pen')
   const toolRef = useRef<Tool>(tool)
@@ -132,7 +131,9 @@ export default function DocSketch({
     ctx.strokeStyle = stroke.c
     ctx.fillStyle = stroke.c
     ctx.lineWidth = stroke.w
-    const start = Math.max(0, from - 1)
+    // from 可能因 resize/撤销与未完成的绘制帧交错而越界，收敛到合法区间，避免 undefined 坐标导致整笔丢失
+    const safeFrom = Math.max(1, Math.min(from, points.length))
+    const start = safeFrom - 1
     ctx.beginPath()
     ctx.moveTo(points[start][0] * w, points[start][1] * h)
     for (let i = start + 1; i < points.length; i += 1) ctx.lineTo(points[i][0] * w, points[i][1] * h)
@@ -161,7 +162,6 @@ export default function DocSketch({
     drawingRef.current = false
     drawnIndexRef.current = 0
     sizeRef.current = { w: 0, h: 0 }
-    if (rafRef.current) { window.cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
     const wrap = wrapRef.current
     if (!wrap) return
     const resize = () => {
@@ -185,12 +185,6 @@ export default function DocSketch({
       resizeRafRef.current = 0
     }
   }, [key, legacyKey])
-
-  // 卸载时取消未执行的绘制帧
-  useEffect(() => () => {
-    if (rafRef.current) window.cancelAnimationFrame(rafRef.current)
-    rafRef.current = 0
-  }, [])
 
   const pointOf = (canvas: HTMLCanvasElement, event: PointerEvent): Point => {
     const rect = canvas.getBoundingClientRect()
@@ -224,39 +218,47 @@ export default function DocSketch({
     const move = (event: PointerEvent) => {
       if (!activeRef.current || !drawingRef.current || !currentRef.current) return
       event.preventDefault()
-      currentRef.current.p.push(pointOf(canvas, event))
-      if (rafRef.current) return
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = 0
-        const stroke = currentRef.current
-        const ctx = canvas.getContext('2d')
-        if (!stroke || !ctx || !drawingRef.current) return
+      const stroke = currentRef.current
+      stroke.p.push(pointOf(canvas, event))
+      // 同步增量绘制：Word 文档正文重排/WebView throttling 下 rAF 会被延迟甚至跳过，
+      // 表现为「笔迹延迟或写了一半才出现」。这里只画最后一个新增点，开销可忽略。
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
         paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, drawnIndexRef.current)
         drawnIndexRef.current = stroke.p.length
-      })
+      }
     }
     const up = () => {
       if (!drawingRef.current) return
       drawingRef.current = false
       currentRef.current = null
-      if (rafRef.current) {
-        window.cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-        redraw()
-      }
+      // 抬笔后整体重绘一次，保证屏幕上看到的与 localStorage 中的笔画完全一致，
+      // 即使中途 resize/撤销/擦除打乱了增量索引也不会残留错笔。
+      redraw()
       save()
     }
+    const onVisibility = () => { if (document.hidden) up() }
     canvas.addEventListener('pointerdown', down)
     canvas.addEventListener('pointermove', move)
     canvas.addEventListener('pointerup', up)
     canvas.addEventListener('pointercancel', up)
-    canvas.addEventListener('pointerleave', up)
+    // 不用 pointerleave 结束笔画：Word 长文档里指针跨出画布边缘会被误判抬笔，导致后半笔丢失。
+    // 用 window 级兜底捕获「在画布外松手 / 切走窗口」，由 setPointerCapture + 全局监听保证落盘。
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    window.addEventListener('blur', up)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
+      // 退出手写/切换文档时若仍在落笔，先收笔落盘再解绑，避免最后一笔丢失
+      up()
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerup', up)
       canvas.removeEventListener('pointercancel', up)
-      canvas.removeEventListener('pointerleave', up)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      window.removeEventListener('blur', up)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
 
