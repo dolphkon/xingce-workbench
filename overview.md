@@ -1,32 +1,37 @@
-# 本轮改动概览（2026-11-30 22:20）：插入文件弹窗
+# 本轮改动概览（2026-11-30 22:30）：手写草稿区隔离
 
-## 需求
-按参考截图改造编辑器的「插入文件」：深色弹窗、上传 / 引用文件双 tab、去除文件大小限制；既支持本地上传，也支持插入在线文档。
+## 问题
+截图里进入手写后，草稿区与画布覆盖整张纸：正文（PDF iframe）被透明画布拦截、指针事件被禁用；草稿区出现又改变纸张高度，导致笔迹归一化坐标漂移；画布尺寸随整页变大，加载与重绘开销高；切换文档时手写态与绘制状态可能残留。
 
-## 改动内容
+## 修复内容
 
-### 1. 新的插入文件弹窗
-- 原内联小面板改为居中深色 `.kb-be-attach-modal`：顶部「上传 / 引用文件」双 tab（选中灰底）、分隔线、蓝色整行「选择文件(支持多选)」按钮。
-- 不显示「单个文件不超过 2MB / 升级上传更大文件」等限制文案，代码也不做大小拦截。
-- 斜杠菜单新增第 16 项「插入文件」（`attachment`）；空白块就地转换、文字后在下方插入，都会自动展开弹窗。已有附件的块也可再次点「＋ 添加文件」继续追加。
-- Esc、点遮罩、关闭按钮均可取消；空块取消仍交回父级转回文本块。
+### 1. 画布只挂草稿区
+- `DocSketch` 从 `.fr-paper` 层级移入 `.fr-draft-note` 内部，且**仅手写态挂载**。阅读态不再渲染草稿区、画布和工具栏，文档打开即可正常滚动、缩放、点击。
+- 移除 `.fr-paper-sketching .fr-frame { pointer-events: none }`，PDF iframe 在手写态仍可交互。
+- 草稿区与 PDF 加载解耦：不再等 `frameLoading`，点「手写草稿」立即可写。顶部按钮文案从「在原文档上手写」改为「手写草稿 / 退出手写」。
 
-### 2. 两种插入方式
-- **本地上传**：多选文件经 `FileReader` 转 DataURL 存入 `DocAttachment`，点击文件名仍在应用内阅读。
-- **引用在线文档**：输入链接（自动补 `https://`）+ 可选显示名称（缺省取域名），写入新增的 `DocAttachment.url`；下方保留知识库已有文件类文档的引用列表。在线文档附件标记「在线文档」，点击新标签打开。
+### 2. 消除切换与重载副作用
+- `FileReader` 的重置依赖加入 `sketchKey`：切换文档自动退出手写、复位缩放与加载标记。
+- `DocSketch` 在 `sketchKey` 变化时整体复位笔迹/当前笔画/绘制中标记/已绘索引/尺寸，并取消未执行的 rAF，避免上一份文档的绘制帧污染新文档。
+- 笔迹按 `sketchKey` 独立存储；刷新后默认不进手写，重新进入时原笔迹正确恢复。
 
-### 3. 数据模型与导出
-- `DocAttachment` 新增可选 `url`，历史附件数据完全兼容。
-- `blocksToMarkdown` 把在线文档附件导出为 `[名称](url)`；`blocksToHtml` 导出为带 `target="_blank" rel="noreferrer"` 的 `<a>`；本地附件维持原行为，不落 DataURL 副本。
+### 3. 性能与视觉
+- 画布尺寸只等于草稿区（实测约 1014×258），不再随多页 PDF 整页膨胀。
+- 草稿区 `overflow:hidden`，标签置于画布上层且 `pointer-events:none`，不拦截书写。
 
 ## 验证
 - `npm run build`：通过。
 - `npm run test:refine`：全部用例通过。
 - `npm run test:e2e`：**8/8 全绿**。
-- 新增 `scripts/e2e-editor-attach.mjs`：断言弹窗配色为 `rgb(47,47,47)`、tab 文案、无大小限制文案、在线文档插入与标题/标识、本地上传追加、Ctrl/Cmd+S 保存后重载两类附件均持久化。
+- `e2e-doc-sketch.mjs` 已重写：断言阅读态零画布/零工具栏、画布归属草稿区且尺寸匹配、iframe `pointer-events:auto`、工具栏固定不遮顶栏、切换文档无残留且新文档笔迹为空、重载后进手写笔迹恢复。
+
+## 补充（22:35）：移除基础块中的上传文档入口
+- 按用户确认，**只移除斜杠基础块菜单里的「插入文件」项**，菜单回到 15 项。
+- 附件弹窗、附件块渲染、在线文档引用与历史文档的查看/删除/追加能力全部保留。
+- `e2e-editor-attach.mjs` 改为用种子附件块打开弹窗，并断言斜杠菜单中不再有「插入文件」。
 
 ## 变更文件
-- `src/types.ts`、`src/lib/blocks.ts`
-- `src/features/knowledge/BlockEditor.tsx`、`src/styles/global.css`
-- `scripts/e2e-editor-attach.mjs`（新增）、`scripts/e2e-runner.mjs`
+- `src/features/knowledge/DocSketch.tsx`、`src/features/knowledge/FileViewer.tsx`、`src/features/knowledge/BlockEditor.tsx`
+- `src/styles/global.css`
+- `scripts/e2e-doc-sketch.mjs`、`scripts/e2e-editor-attach.mjs`
 - `project_spec.md`、`.workbuddy/memory/2026-11-30.md`
