@@ -202,7 +202,7 @@ xingce-workbench/
 │   ├── test-exam-template.mjs        # 套卷模板回归测试（21 项）
 │   ├── test-template-draft.mjs       # 结构化套卷模版草稿回归测试（8 项）
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
-│   ├── e2e-doc-sketch.mjs            # 手写草稿：画布仅挂草稿区/正文可交互/切换无残留/笔迹持久化/工具栏避让
+│   ├── e2e-doc-sketch.mjs            # 手写草稿：阅读态零画布/手写态正文+草稿区均可批注/切换无残留/笔迹持久化/工具栏避让
 │   ├── e2e-editor-attach.mjs         # 插入文件弹窗：深色双 tab/无大小限制/本地上传/在线文档引用与持久化
 │   └── e2e-*.mjs                     # Playwright 端到端用例（bank-import/bank-sets/编辑器/侧栏等）
 ├── dist/                             # 构建产物（部署用，生成即可）
@@ -651,7 +651,7 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3/4（文本/H1/H2/H3/H4）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。
   - **全屏阅读与主编辑器对齐**（2026-11-30 深夜）：此前 `editor` JSX 变量在主界面 `.fw-doc-body` 与全屏 `.kb-immersive-paper` 各渲染一次，全屏时两个 BlockEditor 实例同时监听全局键盘 / selectionchange，相互竞争导致超链接等选区操作不稳定，且右侧大纲只挂在主界面。改为：① 全屏时主界面 `.fw-doc-body` 整体不渲染（`{!immersive && ...}`），同一时刻只有一个编辑器实例；② 全屏结构改为 `.kb-immersive-doc` flex 分栏——`.kb-immersive-scroll`（独立滚动容器 ref）+ `DocOutline`，全屏内也能点击标题跳转并随滚动高亮；③ 因共用同一 BlockEditor，空块正文模式 / 图片缩放全屏缩略图 / 超链接修复自动在全屏生效。E2E `e2e-editor-immersive.mjs`：全屏编辑器实例数=1、大纲可见且跳转高亮、选中文字超链接生成带 target/rel 的 `<a>`、退出后单实例恢复且链接持久化。
   - 撤销/重做：history/future 快照栈（最多 100），800ms 内同 mergeKey 连续输入合并；Ctrl/Cmd+Z / Shift+Z / Ctrl+Y；块拖拽排序。
-- **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。**2026-11-30 22:30 草稿笔记区隔离**：可手写文档（PDF/Word）**仅在进入手写态后**追加 `.fr-draft-note`（白底、无横线、虚线边框 + 「草稿笔记」标签），普通阅读不渲染草稿区、不渲染画布、不显示工具栏，正文立即可操作。画布改为**只挂在草稿区内部**（`.fr-draft-note > .ds-layer`），不再覆盖整张纸；撤销 `.fr-paper-sketching .fr-frame { pointer-events:none }`，PDF iframe 在手写态仍可滚动/点击。草稿区与 PDF iframe 加载解耦，无需等 `frameLoading` 即可书写。`fr-scroll-sketching` 在手写态为右侧固定工具栏预留 176px；顶部按钮文案改为「手写草稿 / 退出手写」。切换文档时 `sketchKey` 进入重置依赖，自动退出手写并复位缩放/加载标记。修复 `.fw-main.flat-file/.kb-immersive-file .fr-paper:has(.fr-frame)` 原先写死 `height:100%` 导致笔记区溢出纸张、落到灰色 `.fr-scroll` 背景上的问题，改为 `min-height:100%; height:auto`。
+- **FileViewer.tsx**（648 行）：`detectKind` 识别 pdf/image/md/csv/docx/xlsx/pptx/text；docx 用 docx-preview 原版式（失败回退 mammoth）；xlsx 用 SheetJS；pptx 先 JSZip 文字/图片 fallback，再由自研 `PptxDocument` 按原始坐标 + cqw 单位还原版式；PDF 用 `<iframe src=DataURL#toolbar=0...>` + 加载骨架屏；工具栏缩放 0.5~2.5 + 手写批注（仅 PDF/Word）+ 全屏 + 下载。**2026-11-30 22:30 草稿笔记区隔离**：可手写文档（PDF/Word）**仅在进入手写态后**追加 `.fr-draft-note`（白底、无横线、虚线边框 + 「草稿笔记」标签），普通阅读不渲染草稿区、不渲染画布、不显示工具栏，正文立即可操作。画布与iframe指针策略经两轮迭代定稿：阅读态零画布零工具栏、PDF iframe `pointer-events:auto` 立即可操作；**手写态**（2026-11-30 22:50 修正「修复后仍失效」）画布改挂 `.fr-paper > .ds-layer` 覆盖整张纸，正文 + 草稿区都能落笔批注，同时恢复 `.fr-paper-sketching .fr-frame { pointer-events:none }`——因为画布 z-index 6 要盖住 iframe 才能收到 pointer 事件（实测修复前正文命中 `IFRAME.fr-frame`、落盘 0 笔，草稿区命中 `CANVAS`、落盘 1 笔）。草稿笔记区仍只在手写态出现且排在正文之后，不覆盖内容；与 PDF iframe 加载解耦，无需等 `frameLoading` 即可书写。`fr-scroll-sketching` 在手写态为右侧固定工具栏预留 176px；顶部按钮文案改为「手写草稿 / 退出手写」。切换文档时 `sketchKey` 进入重置依赖，自动退出手写并复位缩放/加载标记。修复 `.fw-main.flat-file/.kb-immersive-file .fr-paper:has(.fr-frame)` 原先写死 `height:100%` 导致笔记区溢出纸张、落到灰色 `.fr-scroll` 背景上的问题，改为 `min-height:100%; height:auto`。
 - **DocSketch.tsx**：手写层 v2，笔迹存为归一化坐标点数组 JSON（几 KB），rAF 合并 resize + pointermove 增量绘制；工具：撤销/手写/擦除(destination-out)/红黑蓝三色/清空/退出。**2026-11-30 21:45 关键修复**：`resizeRafRef` 在 effect cleanup 取消 rAF 后未清零，StrictMode 二次挂载/文档切换时 `scheduleRedraw` 误判「已有调度」而永不重绘，画布停在默认 300×150——笔迹 JSON 存了却看不见。现在 cleanup 清零 rAF，并在 effect 内 `resize()` 后无条件 `scheduleRedraw()`，尺寸未变时也能重建画布；草稿笔迹刷新后正确回填。`.ds-tools` 由 `sticky+float` 改为 `position:fixed; right:18px; top:50%; transform:translateY(-50%)`（2026-11-30 22:00 从 `top:96px` 下移到视口右侧中部，彻底避开顶栏「退出手写/全屏阅读」；窄屏移到底部并清除 transform、保留底部内边距），滚动时不动且不再遮挡正文。**2026-11-30 22:30**：`sketchKey` 变化时整体复位 `strokes/current/drawing/drawnIndex/size` 并取消未执行的 rAF，避免上一份文档的绘制帧与坐标污染新文档；画布尺寸只等于草稿区（约 1014×258），不再随整页/多页 PDF 膨胀，显著降低加载与重绘开销。
 
 ### 9.2 在线刷题（paper/）
@@ -1048,6 +1048,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+6854d24 fix: 手写态画布覆盖整张纸，恢复 PDF 正文批注能力
 a60d67a fix: 手写画布收敛到草稿区，移除斜杠上传文档入口
 416a2bd feat: 插入文件改为深色弹窗，支持本地上传与在线文档引用
 ed1176a fix: Range直插超链接，移除文档信息，统一颜色入口与拾色器，优化手写布局
