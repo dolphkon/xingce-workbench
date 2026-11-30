@@ -1,5 +1,5 @@
 /** FlowUs 式知识库单页工作台：左侧无限层级文件夹树 + 文档列表，右侧同屏块编辑器。 */
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Icon, Modal } from '../../components/ui'
 import { put, remove } from '../../lib/db'
@@ -23,6 +23,24 @@ import DocWorkspace from './DocWorkspace'
 import type { KnowledgeDoc, KnowledgeFolder } from '../../types'
 
 const KB_SIDEBAR_KEY = 'xingce-kb-sidebar'
+const KB_EXPANDED_KEY = 'xingce-kb-expanded'
+const KB_SELECTED_KEY = 'xingce-kb-selected'
+
+/** 目录折叠状态与选中项本地持久化；区分「从未保存」与「用户把所有目录都收起了」。 */
+function readExpandedState(): { ids: string[]; restored: boolean } {
+  try {
+    const raw = window.localStorage.getItem(KB_EXPANDED_KEY)
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) return { ids: parsed.filter((id): id is string => typeof id === 'string'), restored: true }
+    }
+  } catch { /* 存储不可用或内容损坏时按首次进入处理 */ }
+  return { ids: [], restored: false }
+}
+
+/** Obsidian 默认按名称排序；文件夹与文档统一使用中文友好的 collator。 */
+const nameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+const byName = (a: string, b: string) => nameCollator.compare(a, b)
 
 export default function KnowledgePage() {
   const { items: docs, loading, error, refresh } = useCollection('docs')
@@ -31,9 +49,12 @@ export default function KnowledgePage() {
   const activeDocId = searchParams.get('doc') || undefined
   const readMode = searchParams.get('read') === '1'
 
+  const initialExpanded = useRef(readExpandedState()).current
   const [keyword, setKeyword] = useState('')
-  const [selected, setSelected] = useState<string>(ALL_DOCS_ID)
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set<string>())
+  const [selected, setSelected] = useState<string>(() => {
+    try { return window.localStorage.getItem(KB_SELECTED_KEY) || ALL_DOCS_ID } catch { return ALL_DOCS_ID }
+  })
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initialExpanded.ids))
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     // 手机端每次进入默认展开文档列表（列表是唯一入口，收起后用户看不到文档）
     if (window.innerWidth <= 900) return true
@@ -53,12 +74,13 @@ export default function KnowledgePage() {
   const [renameValue, setRenameValue] = useState('')
   const [moveTarget, setMoveTarget] = useState<string>(UNCATEGORIZED_ID)
   const [deletingDoc, setDeletingDoc] = useState<KnowledgeDoc | null>(null)
-  const initExpanded = useRef(false)
+  // 有保存过的折叠状态就跳过「首次全展开」，true 表示已初始化/无需再展开
+  const initExpanded = useRef(initialExpanded.restored)
   const migrating = useRef(false)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const uploadTargetRef = useRef<string | null>(null)
 
-  const tree = useMemo(() => buildFolderTree(folders), [folders])
+  const tree = useMemo(() => [...buildFolderTree(folders)].sort((a, b) => byName(a.name, b.name)), [folders])
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const isFolderSelected = selected !== ALL_DOCS_ID && selected !== UNCATEGORIZED_ID && folderById.has(selected)
   const activeDoc = docs.find((d) => d.id === activeDocId)
@@ -90,6 +112,37 @@ export default function KnowledgePage() {
     initExpanded.current = true
     setExpanded(new Set(folders.map((f) => f.id)))
   }, [folders])
+
+  // 目录展开状态与选中节点持久化，刷新后保持用户的文件树视图
+  useEffect(() => {
+    try { window.localStorage.setItem(KB_EXPANDED_KEY, JSON.stringify([...expanded])) } catch { /* 忽略写失败 */ }
+  }, [expanded])
+  useEffect(() => {
+    try { window.localStorage.setItem(KB_SELECTED_KEY, selected) } catch { /* 忽略写失败 */ }
+  }, [selected])
+  useEffect(() => {
+    if (selected === ALL_DOCS_ID || selected === UNCATEGORIZED_ID || folderById.has(selected)) return
+    setSelected(ALL_DOCS_ID) // 历史选中项指向已删除文件夹时安全回退
+  }, [selected, folderById])
+
+  // 打开「另一篇」文档时展开其目录链；刷新后保留用户手动折叠的状态，不强制展开
+  const lastAutoExpandDoc = useRef(activeDocId)
+  useEffect(() => {
+    if (!activeDocId || lastAutoExpandDoc.current === activeDocId) return
+    lastAutoExpandDoc.current = activeDocId
+    const doc = docs.find((item) => item.id === activeDocId)
+    if (!doc?.folderId) return
+    const ancestors: string[] = []
+    const seen = new Set<string>()
+    let cursor = folderById.get(doc.folderId)
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id)
+      ancestors.push(cursor.id)
+      const parentId = normalizeParentId(cursor.parentId)
+      cursor = parentId ? folderById.get(parentId) : undefined
+    }
+    if (ancestors.length) setExpanded((prev) => new Set([...prev, ...ancestors]))
+  }, [activeDocId, docs, folderById])
 
   useEffect(() => {
     if (migrating.current || loading) return
@@ -351,12 +404,13 @@ export default function KnowledgePage() {
 
   const renderDocRow = (doc: KnowledgeDoc, depth: number): ReactNode => {
     const fk = doc.kind === 'file' ? docFileKind(doc.fileName, doc.fileType) : 'text'
+    const label = doc.title || doc.fileName || '未命名文档'
     return (
       <div className={`fw-doc-row${activeDocId === doc.id ? ' active' : ''}`} key={doc.id}
-        style={{ paddingLeft: 20 + depth * 13 }}>
-        <button className="fw-doc-row-main" onClick={() => openDoc(doc.id)} title={doc.title || doc.fileName}>
+        data-doc-id={doc.id} title={label} style={{ paddingLeft: 20 + depth * 13 }}>
+        <button className="fw-doc-row-main" onClick={() => openDoc(doc.id)} title={label}>
           <Icon name={fk === 'pdf' ? 'filetext' : fk === 'image' ? 'image' : 'file'} size={13} />
-          <span>{doc.title || doc.fileName || '未命名文档'}</span>
+          <span>{label}</span>
         </button>
         <span className="fw-row-ops">
           <button title="重命名 / 移动" onClick={() => openRenameDoc(doc)}><Icon name="edit" size={12} /></button>
@@ -367,17 +421,20 @@ export default function KnowledgePage() {
   }
 
   const renderFolder = (folder: TreeFolder, depth: number): ReactNode => {
-    const docsHere = docs.filter((doc) => doc.folderId === folder.id).sort((a, b) => b.updatedAt - a.updatedAt)
+    const docsHere = docs.filter((doc) => doc.folderId === folder.id)
+      .sort((a, b) => byName(a.title || a.fileName || '', b.title || b.fileName || ''))
+    const children = [...folder.children].sort((a, b) => byName(a.name, b.name))
     const isOpen = expanded.has(folder.id)
     return (
-      <div className="fw-tree-branch" key={folder.id}>
-        <div className={`fw-folder-row${selected === folder.id ? ' active' : ''}`} style={{ paddingLeft: 4 + depth * 13 }}>
+      <div className="fw-tree-branch" key={folder.id} style={{ '--depth': depth } as CSSProperties}>
+        <div className={`fw-folder-row${selected === folder.id ? ' active' : ''}`} data-folder-id={folder.id}
+          style={{ paddingLeft: 4 + depth * 13 }} title={folderPath(folder.id, folders)}>
           <button className={`fw-caret${isOpen ? ' open' : ''}`}
-            onClick={() => toggleFolder(folder.id)} title={isOpen ? '收起' : '展开'}>
-            {folder.children.length || docsHere.length ? <Icon name="chevron" size={12} /> : null}
+            onClick={() => toggleFolder(folder.id)} title={isOpen ? '收起文件夹' : '展开文件夹'}>
+            {children.length || docsHere.length ? <Icon name="chevron" size={12} /> : null}
           </button>
           <button className="fw-folder-name" onClick={() => setSelected(folder.id)} title={folderPath(folder.id, folders)}>
-            <Icon name="folder" size={14} /> <span>{folder.name}</span>
+            <Icon name={isOpen ? 'folderopen' : 'folder'} size={14} /> <span>{folder.name}</span>
           </button>
           <span className="fw-count">{subtreeCounts.get(folder.id) ?? 0}</span>
           <span className={`fw-row-ops${folderMenu === folder.id ? ' menu-open' : ''}`}>
@@ -395,10 +452,10 @@ export default function KnowledgePage() {
           </span>
         </div>
         {isOpen && (
-          <>
-            {folder.children.map((child) => renderFolder(child, depth + 1))}
+          <div className="fw-tree-children">
+            {children.map((child) => renderFolder(child, depth + 1))}
             {docsHere.map((doc) => renderDocRow(doc, depth + 1))}
-          </>
+          </div>
         )}
       </div>
     )
@@ -458,7 +515,9 @@ export default function KnowledgePage() {
               </div>
               {selected === UNCATEGORIZED_ID && <div className="fw-tree-section">未分类文档</div>}
               {selected === UNCATEGORIZED_ID
-                ? docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId)).sort((a, b) => b.updatedAt - a.updatedAt).map((doc) => renderDocRow(doc, 0))
+                ? docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId))
+                  .sort((a, b) => byName(a.title || a.fileName || '', b.title || b.fileName || ''))
+                  .map((doc) => renderDocRow(doc, 0))
                 : (
                   <>
                     <div className="fw-tree-section">文件夹</div>
