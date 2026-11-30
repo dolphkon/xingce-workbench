@@ -623,10 +623,12 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；全屏沉浸模式（`?read=1`，Esc 退出）；文件类文档内嵌阅读；文档信息面板；下载/删除。
   - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）保持 720px 舒适写作宽度不变；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
 - **BlockEditor.tsx**（核心）：
+  - **导出编号**（2026-11-30 晚）：`blocksToMarkdown` 按连续 number 序列输出真实递增编号（1./2./3.，被打断则重新从 1 起），不再全是 `1.`；`blocksToHtml` 把连续 number 块合并为单个 `<ol>`（否则每项独立 `<ol>` 导出后都从 1 开始）。
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`- `→bullet、`[] `→todo、``` →code 等）。
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 可缩放 10~300% + 灯箱、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
   - **斜杠菜单分场景**（2026-11-30）：**空白块** `/` 显示 11 个基础块（三级标题/待办/有序列表/无序列表/引用/代码块/超链接/插入图片/插入文档/插入表格/分割线）；**文字后**直接输入 `/`（无需空格）只显示 3 个（超链接/插入图片/插入文档），选中后先移除 `/query` 保留原文字，再把所选块插到当前块下方（不覆盖原文）。菜单标题随场景切换；跳过 `https://` 中的 `//` 避免误触发。h1/h2/文本/视频/附件仍可通过 Markdown 快捷输入或块左侧 `+` 使用。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
+  - **有序列表上下文感知编辑**（2026-11-30 晚）：编号不再是硬编码 `1.`，而是渲染时按「连续 number 块」派生序号（遇到非 number 块打断则重新从 1 起），序号不持久化避免移动块后错乱。回车统一走 `handleEnter` 做场景判断：① 空列表项（number/bullet/todo）回车 → 退出列表转普通文本块（不再一直建空项）；② 光标在块中间回车 → 用 DOM Range 把光标后的内容拆到新块，当前块保留前半段，拆分与插入合并为一次 `commit`（撤销栈只记一步）；③ 光标在末尾回车 → 下方新建同类块。`handleKeyDown` 开头检查 `event.nativeEvent.isComposing`，中文等输入法组合输入期间的回车/空格不触发块操作（避免打字选字误建块）。
   - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
   - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `selectionRangeRef` 恢复选区，弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。
   - **常用写作快捷键**（2026-11-30）：Ctrl/Cmd+B/I/U、Ctrl/Cmd+Shift+X（删除线）、Ctrl/Cmd+E（行内代码）、Ctrl/Cmd+K（超链接弹层）、Ctrl/Cmd+Alt+0/1/2/3（文本/H1/H2/H3）、Ctrl/Cmd+Shift+7/8（有序/无序列表）；Ctrl/Cmd+S 由 DocWorkspace 统一处理。

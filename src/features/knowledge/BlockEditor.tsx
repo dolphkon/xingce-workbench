@@ -217,6 +217,8 @@ function formulaToHtml(input: string): string {
 interface BlockItemProps {
   block: DocBlock
   total: number
+  /** 连续有序列表中的显示序号（非 number 块为 0），由父级派生，不持久化 */
+  numberIndex: number
   docs: KnowledgeDoc[]
   /** 可作为附件引用的文件类文档 */
   fileDocs: KnowledgeDoc[]
@@ -251,7 +253,7 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onInsertAfter, onEnter,
+  block, total, numberIndex, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onInsertAfter, onEnter,
   onSlash, onDragStart, onDragEnd, onDragOver, onDrop, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -412,6 +414,8 @@ function BlockItem({
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (slashActive || mentionActive) return
+    // 中文等输入法组合输入期间不劫持按键：回车选字、空格选字不应触发新建块/退出列表
+    if (event.nativeEvent.isComposing) return
     // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
     const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
     if (onWrapper && event.target !== event.currentTarget) return
@@ -710,7 +714,7 @@ function BlockItem({
             onChange={(e) => onUpdate({ checked: e.target.checked })} />
         )}
         {block.type === 'bullet' && <span className="kb-be-marker">•</span>}
-        {block.type === 'number' && <span className="kb-be-marker">1.</span>}
+        {block.type === 'number' && <span className="kb-be-marker">{numberIndex || 1}.</span>}
         {block.type === 'quote' && <span className="kb-be-quote-marker" />}
         {isRich ? (
           <div key={`content-${block.type}`} ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
@@ -967,6 +971,55 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(id)
   }
 
+  /**
+   * 回车的上下文感知：
+   * - 空列表项（number/bullet/todo）→ 退出列表，转为普通文本
+   * - 光标在块中间 → 拆分内容，光标后的内容移到新块（当前块保留前半段）
+   * - 其余 → 在下方新建同类块（列表）或文本块
+   * 拆分与插入合并为一次 commit，保证撤销栈只记录一步。
+   */
+  const handleEnter = (block: DocBlock) => {
+    const listTypes: BlockType[] = ['number', 'bullet', 'todo']
+    const el = getBlockEl(containerRef.current, block.id)
+
+    // 空列表项回车：退出列表，回到普通输入模式
+    if (isBlockEmpty(block, el) && listTypes.includes(block.type)) {
+      restoreToText(block.id)
+      return
+    }
+
+    // 光标在可编辑块中间时拆分内容；光标在末尾或特殊块则直接新建空块
+    let tailHtml = ''
+    let tailText = ''
+    const selection = window.getSelection()
+    if (el?.isContentEditable && selection?.rangeCount && selection.anchorNode && el.contains(selection.anchorNode)) {
+      const range = selection.getRangeAt(0)
+      const tailRange = document.createRange()
+      tailRange.setStart(range.endContainer, range.endOffset)
+      tailRange.setEnd(el, el.childNodes.length)
+      if (!tailRange.collapsed) {
+        const holder = document.createElement('div')
+        holder.appendChild(tailRange.extractContents())
+        tailHtml = holder.innerHTML
+        tailText = holder.textContent ?? ''
+      }
+    }
+
+    const index = blocksRef.current.findIndex((item) => item.id === block.id)
+    if (index < 0) return
+    const newType: BlockType = listTypes.includes(block.type) ? block.type : 'text'
+    const newBlock = makeBlock(newType, tailHtml, tailText)
+    const next = [...blocksRef.current]
+    next[index] = {
+      ...block,
+      html: el?.innerHTML ?? block.html,
+      text: (el?.innerText ?? block.text).replace(/\n$/, ''),
+    }
+    next.splice(index + 1, 0, newBlock)
+    commit(next)
+    focusBlock(newBlock.id)
+  }
+
   const moveBlock = (fromId: string, toId: string) => {
     if (!fromId || fromId === toId) return
     const next = [...blocksRef.current]
@@ -1181,6 +1234,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(blockId)
   }
 
+  // 连续 number 块派生显示序号；遇到非 number 块则打断序列，下一个列表重新从 1 开始
+  let numberSeq = 0
+  const numberedBlocks = blocks.map((block) => {
+    numberSeq = block.type === 'number' ? numberSeq + 1 : 0
+    return { block, numberIndex: numberSeq }
+  })
+
   return (
     <>
     <div className="kb-be-editor" ref={containerRef}
@@ -1196,8 +1256,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
         if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
       }}>
-      {blocks.map((block) => (
-        <BlockItem key={block.id} block={block} total={blocks.length} docs={docs} fileDocs={fileDocs}
+      {numberedBlocks.map(({ block, numberIndex }) => (
+        <BlockItem key={block.id} block={block} numberIndex={numberIndex} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
           mentionActive={mention?.blockId === block.id}
           autoOpenAttach={autoOpenAttachId === block.id}
@@ -1216,10 +1276,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           onDelete={() => deleteBlock(block.id)}
           onRestoreToText={() => restoreToText(block.id)}
           onInsertAfter={(type) => insertAfter(block.id, type)}
-          onEnter={() => {
-            const sameType = block.type === 'todo' || block.type === 'bullet' || block.type === 'number'
-            insertAfter(block.id, sameType ? block.type : 'text')
-          }}
+          onEnter={() => handleEnter(block)}
           onSlash={setSlash}
           onDragStart={setDragId}
           onDragEnd={() => { setDragId(null); setDragOverId(null) }}

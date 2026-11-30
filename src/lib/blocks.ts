@@ -64,7 +64,10 @@ export function htmlToMarkdown(html: string): string {
 /** 块 → Markdown（标题由 KnowledgeDoc.title 单独保存，此处不再重复输出） */
 export function blocksToMarkdown(blocks: DocBlock[]): string {
   const lines: string[] = []
+  let numberSeq = 0
   blocks.forEach((block) => {
+    // 连续有序列表派生真实序号，导出后不再是清一色的 1.
+    numberSeq = block.type === 'number' ? numberSeq + 1 : 0
     const md = htmlToMarkdown(block.html)
     switch (block.type) {
       case 'h1': lines.push(`# ${block.text || md}`); break
@@ -72,7 +75,7 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'h3': lines.push(`### ${block.text || md}`); break
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
       case 'bullet': lines.push(`- ${md}`); break
-      case 'number': lines.push(`1. ${md}`); break
+      case 'number': lines.push(`${numberSeq}. ${md}`); break
       case 'quote': lines.push(`> ${md}`); break
       case 'code': lines.push('```' + (block.language ?? ''), block.text, '```'); break
       case 'divider': lines.push('---'); break
@@ -222,7 +225,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
 
 /** 块 → HTML 字符串（导出用） */
 export function blocksToHtml(blocks: DocBlock[], title = ''): string {
-  const body = blocks.map((block) => {
+  const renderBlock = (block: DocBlock): string => {
     const align = block.align ? ` style="text-align:${block.align}"` : ''
     switch (block.type) {
       case 'h1': return `<h1${align}>${inlineToHtml(block.text)}</h1>`
@@ -250,7 +253,24 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
         `<p>📎 ${escapeHtml(att.name)}</p>`).join('') + (block.html ? `<p>${block.html}</p>` : '')
       default: return `<p${align}>${block.html}</p>`
     }
-  }).join('\n')
+  }
+  // 连续 number 块合并为一个 <ol>；若各自独立 <ol>，导出后每项都会从 1 开始
+  const parts: string[] = []
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i]
+    if (block.type === 'number') {
+      const items: string[] = []
+      while (i < blocks.length && blocks[i].type === 'number') {
+        items.push(`<li>${blocks[i].html}</li>`)
+        i += 1
+      }
+      i -= 1
+      parts.push(`<ol>${items.join('')}</ol>`)
+    } else {
+      parts.push(renderBlock(block))
+    }
+  }
+  const body = parts.join('\n')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>body{max-width:720px;margin:48px auto;padding:0 24px;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:#191919;line-height:1.8}
 h1,h2,h3{line-height:1.35}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}pre{background:#f6f6f5;padding:16px;border-radius:8px;overflow:auto}
