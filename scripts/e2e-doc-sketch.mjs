@@ -135,6 +135,15 @@ r.strokesBefore = await strokeCount()
 await drawAt(frameBox, 120, 50, 260, 80)
 r.strokesAfterFrame = await strokeCount()
 
+// 3b) 窗口 resize 后继续落笔（回归：iframe 重排后事件丢失/React 合成事件不 dispatch）
+await page.setViewportSize({ width: 1050, height: 695 })
+await page.waitForTimeout(300)
+const frameBox2 = await page.locator('.fr-frame').boundingBox()
+await drawAt(frameBox2, 200, 60, 320, 90)
+r.strokesAfterResize = await strokeCount()
+await page.setViewportSize({ width: 1440, height: 900 })
+await page.waitForTimeout(300)
+
 // 4) 草稿区也能落盘
 const noteBox = await page.locator('.fr-draft-note').boundingBox()
 r.noteBox = { x: Math.round(noteBox.x), y: Math.round(noteBox.y), w: Math.round(noteBox.width), h: Math.round(noteBox.height) }
@@ -176,7 +185,7 @@ const ok = errors.length === 0
   && r.note.framePe === 'none' && String(r.note.hitAtFrame).startsWith('CANVAS')
   && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom && r.tools.box.x >= r.tools.paperRight
   && r.toolsAfterScrollY === r.tools.box.y
-  && r.strokesBefore === 0 && r.strokesAfterFrame === 1 && r.strokesAfterNote === 2
+  && r.strokesBefore === 0 && r.strokesAfterFrame === 1 && r.strokesAfterResize === 2 && r.strokesAfterNote === 3
   && r.drawn.cw > 300 && r.drawn.ch < 1200 && r.drawn.nonEmpty > 0
   && r.switched.note === 0 && r.switched.layer === 0 && r.switched.tools === 0 && r.switched.framePe === 'auto'
   && r.switchedBlank.nonEmpty === 0

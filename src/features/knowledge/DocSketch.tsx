@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/ui'
 
 const PREFIX = 'xingce-docsketch-v2-'
@@ -75,12 +75,14 @@ export default function DocSketch({
   const toolRef = useRef<Tool>(tool)
   const [color, setColor] = useState(COLORS[0].value)
   const colorRef = useRef(color)
+  const activeRef = useRef(active)
 
   const key = `${PREFIX}${sketchKey}`
   const legacyKey = `${LEGACY_PREFIX}${sketchKey}`
 
   useEffect(() => { toolRef.current = tool }, [tool])
   useEffect(() => { colorRef.current = color }, [color])
+  useEffect(() => { activeRef.current = active }, [active])
 
   const save = () => {
     try {
@@ -190,55 +192,73 @@ export default function DocSketch({
     rafRef.current = 0
   }, [])
 
-  const pointOf = (event: ReactPointerEvent<HTMLCanvasElement>): Point => {
-    const rect = event.currentTarget.getBoundingClientRect()
+  const pointOf = (canvas: HTMLCanvasElement, event: PointerEvent): Point => {
+    const rect = canvas.getBoundingClientRect()
     return [(event.clientX - rect.left) / (rect.width || 1), (event.clientY - rect.top) / (rect.height || 1)]
   }
 
-  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!active) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const stroke: Stroke = {
-      c: toolRef.current === 'eraser' ? '#000000' : colorRef.current,
-      t: toolRef.current,
-      w: toolRef.current === 'eraser' ? 24 : 3,
-      p: [pointOf(event)],
+  // pointer 事件用原生监听而非 React 合成事件：实测在 PDF iframe（跨进程层）+
+  // 窗口重排场景下，真实事件已到达 canvas 但 React 的合成系统会随机跳过 dispatch
+  // （表现为落笔丢失/「手写被遮挡」）。手写层本就是纯命令式绘制，原生监听更可靠。
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const down = (event: PointerEvent) => {
+      if (!activeRef.current) return
+      event.preventDefault()
+      // pointerId 失效（如合成事件）时 capture 会抛 NotFoundError，忽略即可，不影响落笔
+      try { canvas.setPointerCapture(event.pointerId) } catch { /* 忽略 */ }
+      const stroke: Stroke = {
+        c: toolRef.current === 'eraser' ? '#000000' : colorRef.current,
+        t: toolRef.current,
+        w: toolRef.current === 'eraser' ? 24 : 3,
+        p: [pointOf(canvas, event)],
+      }
+      strokesRef.current.push(stroke)
+      currentRef.current = stroke
+      drawnIndexRef.current = 1
+      drawingRef.current = true
+      const ctx = canvas.getContext('2d')
+      if (ctx) paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, 1)
     }
-    strokesRef.current.push(stroke)
-    currentRef.current = stroke
-    drawnIndexRef.current = 1
-    drawingRef.current = true
-    const ctx = canvasRef.current?.getContext('2d')
-    if (ctx) paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, 1)
-  }
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!active || !drawingRef.current || !currentRef.current) return
-    event.preventDefault()
-    currentRef.current.p.push(pointOf(event))
-    if (rafRef.current) return
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = 0
-      const stroke = currentRef.current
-      const ctx = canvasRef.current?.getContext('2d')
-      if (!stroke || !ctx || !drawingRef.current) return
-      paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, drawnIndexRef.current)
-      drawnIndexRef.current = stroke.p.length
-    })
-  }
-
-  const onPointerUp = () => {
-    if (!drawingRef.current) return
-    drawingRef.current = false
-    currentRef.current = null
-    if (rafRef.current) {
-      window.cancelAnimationFrame(rafRef.current)
-      rafRef.current = 0
-      redraw()
+    const move = (event: PointerEvent) => {
+      if (!activeRef.current || !drawingRef.current || !currentRef.current) return
+      event.preventDefault()
+      currentRef.current.p.push(pointOf(canvas, event))
+      if (rafRef.current) return
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = 0
+        const stroke = currentRef.current
+        const ctx = canvas.getContext('2d')
+        if (!stroke || !ctx || !drawingRef.current) return
+        paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, drawnIndexRef.current)
+        drawnIndexRef.current = stroke.p.length
+      })
     }
-    save()
-  }
+    const up = () => {
+      if (!drawingRef.current) return
+      drawingRef.current = false
+      currentRef.current = null
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+        redraw()
+      }
+      save()
+    }
+    canvas.addEventListener('pointerdown', down)
+    canvas.addEventListener('pointermove', move)
+    canvas.addEventListener('pointerup', up)
+    canvas.addEventListener('pointercancel', up)
+    canvas.addEventListener('pointerleave', up)
+    return () => {
+      canvas.removeEventListener('pointerdown', down)
+      canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', up)
+      canvas.removeEventListener('pointerleave', up)
+    }
+  }, [])
 
   const clear = () => {
     strokesRef.current = []
@@ -266,11 +286,6 @@ export default function DocSketch({
       >
         <canvas
           ref={canvasRef}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onPointerLeave={onPointerUp}
         />
       </div>
       {active && (
