@@ -563,7 +563,7 @@ export function FileReader({
   )
 
   const body = (
-    <div className="fr-scroll">
+    <div className={`fr-scroll${sketching ? ' fr-scroll-sketching' : ''}`}>
       {loading && <div className="fr-loading">正在解析文档…</div>}
       {error && <div className="fr-error">解析失败：{error}</div>}
       {!loading && !error && (
@@ -583,6 +583,12 @@ export function FileReader({
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
+          {/* 草稿笔记属于文档内容的一部分：与原文同处 .fr-paper 内，手写画布覆盖整张纸，笔迹随文档一起加载 */}
+          {canSketch && sketchKey && (
+            <div className="fr-draft-note" aria-label="草稿笔记">
+              <span className="fr-draft-note-label">草稿笔记</span>
+            </div>
+          )}
           {canSketch && sketchKey && !frameLoading && (
             <DocSketch sketchKey={sketchKey} active={sketching} onExit={() => setSketching(false)} />
           )}

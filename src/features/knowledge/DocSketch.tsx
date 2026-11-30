@@ -165,16 +165,24 @@ export default function DocSketch({
       scheduleRedraw()
     }
     resize()
+    // 即使尺寸未变（StrictMode 二次挂载、笔迹重载）也要重绘一次，否则画布停在默认 300×150
+    scheduleRedraw()
     const observer = new ResizeObserver(resize)
     observer.observe(wrap)
     return () => {
       observer.disconnect()
+      // StrictMode / 文档切换会重跑 effect：取消后必须清零，否则下一次 resize 被误判为「已有调度」而永远不重绘，
+      // 画布停在默认 300×150，笔迹存了却不显示。
       if (resizeRafRef.current) window.cancelAnimationFrame(resizeRafRef.current)
+      resizeRafRef.current = 0
     }
   }, [key, legacyKey])
 
   // 卸载时取消未执行的绘制帧
-  useEffect(() => () => { if (rafRef.current) window.cancelAnimationFrame(rafRef.current) }, [])
+  useEffect(() => () => {
+    if (rafRef.current) window.cancelAnimationFrame(rafRef.current)
+    rafRef.current = 0
+  }, [])
 
   const pointOf = (event: ReactPointerEvent<HTMLCanvasElement>): Point => {
     const rect = event.currentTarget.getBoundingClientRect()
