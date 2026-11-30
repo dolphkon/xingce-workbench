@@ -1047,6 +1047,31 @@ html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
 .fw-empty p { margin: 0 0 20px; font-size: calc(13px * var(--font-scale)); }
 .fw-empty-tips { margin-top: 22px; font-size: calc(11px * var(--font-scale)); color: #b5b5b2; }
 
+/* 文件类文档在知识库工作台内整页平铺：对齐「左侧文件树 + 右侧文档铺满」的阅读形态。
+   仅作用于 .flat-file（由 KnowledgePage 在打开 file 文档时挂上），文本类块编辑器保持原样。 */
+.fw-main.flat-file .fw-doc-header { padding: 8px 20px; align-items: center; gap: 12px; min-height: 0; }
+.fw-main.flat-file .fw-doc-heading { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.fw-main.flat-file .fw-breadcrumb { margin-bottom: 0; }
+.fw-main.flat-file .fw-doc-title-static { display: none; }
+.fw-main.flat-file .fw-doc-meta { display: none; }
+.fw-main.flat-file .fw-doc-actions .fw-action { height: 28px; }
+/* 文件平铺时工具栏已自带全屏/下载，隐藏顶行重复入口 */
+.fw-main.flat-file .fw-doc-actions .fw-action[title='全屏阅读'],
+.fw-main.flat-file .fw-doc-actions .fw-action[title='下载'] { display: none; }
+.fw-main.flat-file .fw-doc-scroll { padding: 0; overflow: hidden; }
+.fw-main.flat-file .fw-doc-canvas-file { width: 100%; max-width: none; height: 100%; }
+.fw-main.flat-file .fr-embedded { height: 100%; background: var(--surface); }
+.fw-main.flat-file .fr-bar { min-height: 48px; padding: 6px 12px 6px 20px; }
+.fw-main.flat-file .fr-scroll { padding: 0; }
+.fw-main.flat-file .fr-paper { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.fw-main.flat-file .fr-paper:has(.fr-frame) { height: 100%; }
+.fw-main.flat-file .fr-frame { height: 100%; min-height: 0; border-radius: 0; }
+html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surface); }
+@media (max-width: 900px) {
+  .fw-main.flat-file .fw-doc-header { padding: 10px 14px; }
+  .fw-main.flat-file .fr-bar { padding: 6px 10px; }
+}
+
 /* 文档式文件阅读器：预览、缩放、全屏阅读共用 */
 .fr-overlay { position: fixed; inset: 0; z-index: 1600; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, .55); }
 .fr-panel { width: min(1180px, 100%); height: min(920px, 100%); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border-radius: 12px; box-shadow: 0 24px 70px rgba(15, 23, 42, .3); overflow: hidden; }

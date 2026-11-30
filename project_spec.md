@@ -618,8 +618,9 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 ### 9.1 知识库（FlowUs 式）
 
-- **KnowledgePage.tsx**：左侧无限层级文件夹树 + 文档列表 + 搜索；`useSearchParams` 管理 `?doc=<id>&read=1&new=<folderId>`；≤900px 手机端抽屉式侧栏 + 遮罩；文件夹更多菜单（新建文档/上传本地文件/新建子文件夹/重命名/删除）；删除文件夹时文档移入「未分类」而非删除。
+- **KnowledgePage.tsx**：左侧无限层级文件夹树 + 文档列表 + 搜索；`useSearchParams` 管理 `?doc=<id>&read=1&new=<folderId>`；≤900px 手机端抽屉式侧栏 + 遮罩；文件夹更多菜单（新建文档/上传本地文件/新建子文件夹/重命名/删除）；删除文件夹时文档移入「未分类」而非删除。**文件文档平铺**：打开 `kind==='file'` 且有 `fileData` 的文档时给 `.fw-main` 挂 `flat-file` 类，右侧整页平铺；文件类不渲染底部状态栏（避免「0 个内容块」误导）。
 - **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；全屏沉浸模式（`?read=1`，Esc 退出）；文件类文档内嵌阅读；文档信息面板；下载/删除。
+  - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）保持 720px 舒适写作宽度不变；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
 - **BlockEditor.tsx**（1080 行，核心）：
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`- `→bullet、`[] `→todo、``` →code 等）。
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 可缩放 10~300% + 灯箱、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。

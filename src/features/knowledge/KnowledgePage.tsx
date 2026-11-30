@@ -479,7 +479,7 @@ export default function KnowledgePage() {
         <button className="fw-side-restore" onClick={toggleSidebar} title="展开文件栏"><Icon name="chevron" size={14} /></button>
       )}
 
-      <main className="fw-main">
+      <main className={`fw-main${activeDoc?.kind === 'file' && activeDoc.fileData ? ' flat-file' : ''}`}>
         <div className="fw-mobile-bar">
           <button className="fw-mobile-list-btn" onClick={toggleSidebar} aria-label="打开文档列表">
             <Icon name="book" size={16} /> 文档列表 <span className="fw-mobile-count">{docs.length}</span>
@@ -498,7 +498,7 @@ export default function KnowledgePage() {
           onOpenDoc={openDoc}
           onNewDoc={() => void openNewDoc()}
         />
-        {activeDoc && (
+        {activeDoc && activeDoc.kind !== 'file' && (
           <div className="fw-statusbar">
             <span>{activeDoc.blocks?.length ?? 0} 个内容块</span>
             <span className="fw-meta-dot" />
