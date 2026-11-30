@@ -875,6 +875,8 @@ PORT=5173 npm run dev
 - 旧应用 `wbapp_jw6026ZNcqYFzU3nV4V2iA` / 旧链接 `https://xingce-workbench-53921.app.workbuddy.host/?sharecode=42GZLX32U2` 保留但**不再发布**（无 AI 能力）。
 - 通过 `workbuddy_sites_deploy` 复用同一 `applicationId` 更新，域名与分享码不变。
 - **发布约定**（项目长期约定）：任何功能改动完成后默认推送 GitHub Pages + 重新发布 WorkBuddy 分享链接，无需每次询问。
+- **当前发布状态（2026-12-01）**：GitHub Pages（`dolphkon/xingce-workbench`，Actions 构建 success）已确认上线，主 chunk 含「同步官方题库」入口、officialBank chunk 含 2 张 base64 图。**WorkBuddy 分享链接重发布受阻**：`workbuddy_sites_deploy` 返回 `SITES_ACCOUNT_MISMATCH`——应用 `wbapp_6G3nteaUKurmlxHnjcgVk3` 属于另一个账号，当前登录账号无权发布；原链接 `https://xingce-workbench-ai.app.workbuddy.host/?sharecode=QEQEGZR6PN` 不受影响（仍是旧内容），需切换回当初发布该应用的账号后手动重发。工具明确不可重试，切勿改用其他应用/账号绕过。
+- **Obsidian 题库自动同步（2026-12-01）**：已建 WorkBuddy automation「Obsidian 题库自动同步上线」（ID `c6fceaf8-ad4d-407d-86ce-1c1e2f1ea189`，每天 09:00）。流程：跑 `scripts/sync-obsidian-bank.mjs` → 读 `changed` 报告，无变更直接结束；有变更则按「题库矫正闭环」沉淀规则 → `test:refine` + `build` → 更新本文档 → commit + push 触发 GitHub Pages → 同步到发布目录 → 尝试重发 WorkBuddy（遇账号不匹配则仅提示、不重试）。注意：Share 链接要真正拿到新内容，仍需用户切换账号后手动重发一次。
 
 > 关键坑：`workbuddy_sites_deploy` 把 sandbox 与发布目录按路径深度绑定（`workspaceKey` = 目录 hash）。在同一目录内换 `appId` 无效，仍会发布到旧应用。要使用新应用必须从**新目录**发布，且该目录只放新应用的 `.genie` 标记。
 
