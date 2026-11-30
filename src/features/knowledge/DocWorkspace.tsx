@@ -1,5 +1,5 @@
 /** 单页工作台右侧的文档编辑区：块编辑器核心，保留自动保存、沉浸/全屏、腾讯文档与删除。 */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon, Modal } from '../../components/ui'
 import { put, readCachedById, remove } from '../../lib/db'
 import { folderPath } from '../../lib/folders'
@@ -7,6 +7,7 @@ import { blocksToMarkdown, markdownToBlocks } from '../../lib/blocks'
 import { formatDate } from '../../lib/utils'
 import { docFileKind, formatBytes } from '../../lib/docFile'
 import BlockEditor from './BlockEditor'
+import DocOutline from './DocOutline'
 import { FileReader } from './FileViewer'
 import type { DocBlock, KnowledgeDoc, KnowledgeFolder } from '../../types'
 
@@ -41,6 +42,7 @@ export default function DocWorkspace({
   const [tencentInput, setTencentInput] = useState('')
   const [tencentError, setTencentError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const isFileDoc = doc?.kind === 'file' && Boolean(doc.fileData)
   const fileKind = useMemo(() => docFileKind(doc?.fileName, doc?.fileType), [doc?.fileName, doc?.fileType])
@@ -264,21 +266,24 @@ export default function DocWorkspace({
         </div>
       )}
 
-      <div className="fw-doc-scroll">
-        {isFileDoc ? (
-          <div className="fw-doc-canvas fw-doc-canvas-file">
-            <FileReader
-              variant="embedded"
-              fileData={doc.fileData ?? ''}
-              fileName={doc.fileName || doc.title || '文件'}
-              fileType={doc.fileType}
-              sketchKey={doc.id}
-              onFullscreen={() => setImmersive(true)}
-            />
-          </div>
-        ) : (
-          <div className="fw-doc-canvas">{editor}</div>
-        )}
+      <div className="fw-doc-body">
+        <div className="fw-doc-scroll" ref={scrollRef}>
+          {isFileDoc ? (
+            <div className="fw-doc-canvas fw-doc-canvas-file">
+              <FileReader
+                variant="embedded"
+                fileData={doc.fileData ?? ''}
+                fileName={doc.fileName || doc.title || '文件'}
+                fileType={doc.fileType}
+                sketchKey={doc.id}
+                onFullscreen={() => setImmersive(true)}
+              />
+            </div>
+          ) : (
+            <div className="fw-doc-canvas">{editor}</div>
+          )}
+        </div>
+        {!isFileDoc && <DocOutline blocks={blocks} scrollRootRef={scrollRef} />}
       </div>
 
       {confirmDelete && (

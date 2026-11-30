@@ -113,7 +113,61 @@ const SLASH_ITEMS: SlashItem[] = [
 const CODE_LANGUAGES = ['javascript', 'typescript', 'python', 'html', 'css', 'json', 'bash', 'java', 'go', 'sql']
 
 function getBlockEl(container: HTMLElement | null, id: string): HTMLElement | null {
-  return container?.querySelector<HTMLElement>(`[data-block-id="${id}"] .kb-be-content`) ?? null
+  const host = container?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)
+  // 图片块的说明区也用 .kb-be-content 标记（kb-be-caption），这样斜杠/@ 等输入逻辑对所有块一致
+  return host?.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? null
+}
+
+/** 给正文里内嵌的 <img> 套上统一控件：缩略图、±缩放、复位、查看大图、拖拽手柄。
+ *  仅作用于渲染层 DOM，不写回 block.html；保存前由 cleanDecoratedHtml 剥掉。 */
+function decorateInlineImages(root: HTMLElement) {
+  root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
+    if (img.parentElement?.classList.contains('kb-inline-img')) return
+    const wrap = document.createElement('span')
+    wrap.className = 'kb-inline-img'
+    wrap.contentEditable = 'false'
+    const width = Math.max(10, Math.min(300, Number(img.dataset.w || 100)))
+    wrap.dataset.w = String(width)
+    img.style.width = `${width}%`
+    img.removeAttribute('width')
+    img.removeAttribute('height')
+    const bar = document.createElement('span')
+    bar.className = 'kb-inline-img-bar kb-inline-img-tool'
+    bar.innerHTML = '<button data-act="minus" title="缩小">−</button><span class="kb-inline-img-pct"></span>'
+      + '<button data-act="plus" title="放大">+</button><button data-act="reset" title="复位">复位</button>'
+      + '<button data-act="open" class="primary" title="查看大图">大图</button>'
+    const pct = bar.querySelector('.kb-inline-img-pct')
+    if (pct) pct.textContent = `${width}%`
+    const grip = document.createElement('span')
+    grip.className = 'kb-inline-img-grip kb-inline-img-tool'
+    grip.title = '拖拽调整图片大小'
+    img.parentNode?.insertBefore(wrap, img)
+    wrap.append(img, bar, grip)
+  })
+}
+
+/** 更新内嵌图片装饰层的显示宽度（10%~300%），同时同步百分比标签 */
+function applyInlineImageWidth(wrap: HTMLElement, width: number) {
+  const w = Math.max(10, Math.min(300, Math.round(width)))
+  wrap.dataset.w = String(w)
+  const img = wrap.querySelector('img')
+  if (img) img.style.width = `${w}%`
+  const pct = wrap.querySelector('.kb-inline-img-pct')
+  if (pct) pct.textContent = `${w}%`
+}
+
+/** 保存前剥掉渲染层装饰，只保留带 data-w / 样式的 img，避免污染 Markdown 导出与再次载入 */
+function cleanDecoratedHtml(root: HTMLElement): string {
+  const clone = root.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('.kb-inline-img').forEach((wrap) => {
+    const img = wrap.querySelector('img')
+    if (!img) { wrap.remove(); return }
+    const width = (wrap as HTMLElement).dataset.w || '100'
+    img.setAttribute('data-w', width)
+    img.setAttribute('style', `width:${width}%`)
+    wrap.replaceWith(img)
+  })
+  return clone.innerHTML
 }
 
 function setCaret(el: HTMLElement, offset: number) {
@@ -336,17 +390,27 @@ function BlockItem({
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    if (block.type === 'image') {
+      // 图片说明区由 block.text 驱动；正在输入时不覆盖 DOM，避免光标丢失
+      if (!mounted.current || (document.activeElement !== el && el.innerText !== (block.text ?? ''))) {
+        el.innerHTML = escapeHtml(block.text ?? '')
+        mounted.current = true
+      }
+      lastHtml.current = block.html
+      return
+    }
     // 类型切换（如附件取消后回到文本块）时强制同步 DOM，避免残留上一次的输入
-    if (!mounted.current || block.html !== lastHtml.current || el.innerHTML !== block.html) {
+    if (!mounted.current || block.html !== lastHtml.current) {
       el.innerHTML = block.html
       lastHtml.current = block.html
       mounted.current = true
     }
-  }, [block.html, block.type])
+    // 正文内嵌图片统一加缩略图/缩放/大图控件（渲染层，不写回数据）
+    decorateInlineImages(el)
+  }, [block.html, block.type, block.text])
 
-  const handleInput = () => {
-    const el = ref.current
-    if (!el) return
+  /** 所有可编辑区（正文块 + 图片说明区）共用的输入处理 */
+  const processInput = (el: HTMLElement) => {
     const text = el.innerText.replace(/\n$/, '')
     const rules: Array<[RegExp, BlockType]> = [
       [/^#\s+(.*)$/, 'h1'],
@@ -357,8 +421,8 @@ function BlockItem({
       [/^\[\]\s*(.*)$/, 'todo'],
       [/^```$/, 'code'],
     ]
-    // 附件块内的文字是附件说明，不参与 markdown 快捷转换（否则输入「# 」会把附件块变成标题、丢失文件）
-    if (block.type !== 'attachment') {
+    // 附件说明与图片说明不参与 markdown 快捷转换（否则输入「# 」会误转块类型、丢失内容）
+    if (block.type !== 'attachment' && block.type !== 'image') {
       for (const [pattern, type] of rules) {
         const match = pattern.exec(text)
         if (!match) continue
@@ -374,9 +438,10 @@ function BlockItem({
         return
       }
     }
-    const html = el.innerHTML
+    const html = block.type === 'image' ? block.html : cleanDecoratedHtml(el)
     lastHtml.current = html
-    onUpdate({ html, text })
+    if (block.type === 'image') onUpdate({ text })
+    else onUpdate({ html, text })
 
     const before = textBeforeCaret(el)
     const slashIdx = before.lastIndexOf('/')
@@ -410,6 +475,10 @@ function BlockItem({
         onMention(null)
       }
     }
+  }
+
+  const handleInput = () => {
+    if (ref.current) processInput(ref.current)
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -517,8 +586,10 @@ function BlockItem({
             </div>
             <span className="kb-be-image-resize" title="拖拽调整图片大小" onMouseDown={startResize} />
           </div>
-          <figcaption contentEditable suppressContentEditableWarning
-            onBlur={(e) => onUpdate({ text: e.currentTarget.innerText })}>{block.text}</figcaption>
+          {/* 图片说明区纳入统一输入链路：可直接输入 / 唤出斜杠菜单、@ 引用、选中格式工具栏 */}
+          <div ref={ref} className="kb-be-content kb-be-caption" contentEditable suppressContentEditableWarning
+            spellCheck={false} data-placeholder="图片说明，输入 / 唤出命令"
+            onInput={handleInput} onKeyDown={handleKeyDown} />
         </figure>
       ) : (
         <div className="kb-be-media-empty">
@@ -599,7 +670,6 @@ function BlockItem({
           )}
           {/* 附件说明文字：与文件共存的可编辑区，支持选中文字呼出格式工具栏 */}
           <div
-            key={`content-${block.type}`}
             ref={ref}
             className="kb-be-content kb-be-content-attachment"
             style={block.align ? { textAlign: block.align } : undefined}
@@ -717,7 +787,7 @@ function BlockItem({
         {block.type === 'number' && <span className="kb-be-marker">{numberIndex || 1}.</span>}
         {block.type === 'quote' && <span className="kb-be-quote-marker" />}
         {isRich ? (
-          <div key={`content-${block.type}`} ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
+          <div ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
             style={block.align ? { textAlign: block.align } : undefined}
             suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
             onInput={handleInput} onKeyDown={handleKeyDown} />
@@ -1257,11 +1327,60 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (selection && !selection.isCollapsed && containerRef.current?.contains(selection.anchorNode)) event.preventDefault()
       }}
       onClick={(event) => {
+        // 正文内嵌图片的缩放/大图按钮走事件委托（装饰 DOM 不进 React 树）
+        const tool = (event.target as HTMLElement).closest?.('.kb-inline-img-bar [data-act]') as HTMLElement | null
+        if (tool) {
+          event.preventDefault()
+          event.stopPropagation()
+          const wrap = tool.closest('.kb-inline-img') as HTMLElement | null
+          const img = wrap?.querySelector('img')
+          if (wrap && img) {
+            const act = tool.dataset.act
+            if (act === 'open') {
+              setViewingImage({ src: img.src, alt: img.alt || '图片' })
+            } else if (act === 'minus' || act === 'plus' || act === 'reset') {
+              const base = Number(wrap.dataset.w || 100)
+              const next = act === 'reset' ? 100 : base + (act === 'plus' ? 10 : -10)
+              applyInlineImageWidth(wrap, next)
+              const host = wrap.closest('[data-block-id]') as HTMLElement | null
+              const content = host?.querySelector<HTMLElement>('.kb-be-content')
+              if (host?.dataset.blockId && content) updateBlock(host.dataset.blockId, { html: cleanDecoratedHtml(content) })
+            }
+          }
+          return
+        }
+        // 点击正文内嵌图片 → 打开大图灯箱（修复此前点击无反应）
+        const inlineImg = (event.target as HTMLElement).closest?.('.kb-inline-img img') as HTMLImageElement | null
+        if (inlineImg) {
+          event.preventDefault()
+          setViewingImage({ src: inlineImg.src, alt: inlineImg.alt || '图片' })
+          return
+        }
         if (slash) setSlash(null)
         if (mention) setMention(null)
         // @ 提及 chip 点击 → 打开目标文档（进入新页面）
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
         if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
+      }}
+      onMouseDown={(event) => {
+        // 拖拽内嵌图片右下角手柄缩放
+        const grip = (event.target as HTMLElement).closest?.('.kb-inline-img-grip') as HTMLElement | null
+        if (!grip) return
+        event.preventDefault()
+        const wrap = grip.closest('.kb-inline-img') as HTMLElement | null
+        if (!wrap) return
+        const startX = event.clientX
+        const startW = Number(wrap.dataset.w || 100)
+        const host = wrap.closest('[data-block-id]') as HTMLElement | null
+        const content = host?.querySelector<HTMLElement>('.kb-be-content')
+        const onMove = (ev: MouseEvent) => applyInlineImageWidth(wrap, startW + (ev.clientX - startX) / 5)
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove)
+          window.removeEventListener('mouseup', onUp)
+          if (host?.dataset.blockId && content) updateBlock(host.dataset.blockId, { html: cleanDecoratedHtml(content) })
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
       }}>
       {numberedBlocks.map(({ block, numberIndex }) => (
         <BlockItem key={block.id} block={block} numberIndex={numberIndex} total={blocks.length} docs={docs} fileDocs={fileDocs}

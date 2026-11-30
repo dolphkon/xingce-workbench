@@ -54,6 +54,12 @@ export function htmlToMarkdown(html: string): string {
       case 'S': case 'STRIKE': case 'DEL': return `~~${inner}~~`
       case 'CODE': return '`' + (el.textContent ?? '').replace(/`/g, '\\`') + '`'
       case 'A': return `[${inner}](${el.getAttribute('href') ?? ''})`
+      // 正文内嵌图片导出为 Markdown 图片语法（此前会静默丢失）
+      case 'IMG': {
+        const src = el.getAttribute('src') ?? ''
+        if (!src) return ''
+        return `![${el.getAttribute('alt') ?? ''}](${src})`
+      }
       case 'BR': return '\n'
       default: return inner
     }
