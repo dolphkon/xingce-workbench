@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ensureCategories } from './lib/categories'
+import { autoSyncOfficialBank } from './lib/bankSeed'
 import Layout from './components/Layout'
 import Dashboard from './features/dashboard/Dashboard'
 import MistakesPage from './features/mistakes/MistakesPage'
@@ -18,6 +19,8 @@ import PlansPage from './features/plans/PlansPage'
 export default function App() {
   useEffect(() => {
     void ensureCategories()
+    // 官方题库种子版本变化时自动增量合并（补齐 Obsidian 侧补图/修题后的内容）
+    void autoSyncOfficialBank().catch(() => undefined)
   }, [])
   return (
     <Routes>

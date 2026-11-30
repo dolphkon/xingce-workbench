@@ -18,6 +18,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -25,6 +26,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PROJECT = path.resolve(HERE, '..')
 const VAULT = process.env.OBSIDIAN_VAULT || '/Users/kondolph/WorkBuddy/xingce-vault'
 const OUT_FILE = path.join(PROJECT, 'src', 'data', 'officialBank.json')
+const META_FILE = path.join(PROJECT, 'src', 'data', 'officialBankMeta.json')
 const BUILD_SCRIPT = path.join(VAULT, 'build.js')
 const BANK_DIR = path.join(VAULT, '01-题库')
 const VAULT_Q_JSON = path.join(VAULT, 'data', 'questions.json')
@@ -91,6 +93,33 @@ function contentChanged(a, b) {
   if (JSON.stringify(a.options) !== JSON.stringify(b.options)) return true
   if (JSON.stringify(a.images ?? []) !== JSON.stringify(b.images ?? [])) return true
   return false
+}
+
+/**
+ * 种子签名：题库内容（含 base64 图片）的指纹。
+ * 前端启动时只读 officialBankMeta.json（几十字节）比对签名，不一致才去加载 670KB 的题库 chunk，
+ * 因此签名必须完全跟随内容变化——图片内容变更也要能被检测到。
+ */
+function seedSignature(list) {
+  const hash = crypto.createHash('sha1')
+  for (const q of list) {
+    hash.update(
+      [
+        q.id,
+        q.stem ?? '',
+        q.material ?? '',
+        q.analysis ?? '',
+        q.answer ?? '',
+        q.module ?? '',
+        String(q.no ?? ''),
+        q.subModule ?? '',
+        (q.options ?? []).join('\u0001'),
+        (q.images ?? []).join('\u0002'),
+      ].join('\u0003'),
+    )
+    hash.update('\u0004')
+  }
+  return hash.digest('hex').slice(0, 16)
 }
 
 // ---- 主流程 ----
@@ -174,13 +203,23 @@ const afterRaw = JSON.stringify(finalList, null, 2) + '\n'
 const changed = afterRaw !== beforeRaw
 if (changed) fs.writeFileSync(OUT_FILE, afterRaw, 'utf8')
 
+// 种子版本元数据：供前端启动时做增量合并判断（内容不变则不重写，保持 git 干净）
+const imageCount = finalList.reduce((n, q) => n + (q.images?.length || 0), 0)
+const sig = seedSignature(finalList)
+const metaRaw = JSON.stringify({ sig, total: finalList.length, imageCount }, null, 2) + '\n'
+const metaBefore = fs.existsSync(META_FILE) ? fs.readFileSync(META_FILE, 'utf8') : ''
+const metaChanged = metaRaw !== metaBefore
+if (metaChanged) fs.writeFileSync(META_FILE, metaRaw, 'utf8')
+
 const report = {
   changed,
   total: finalList.length,
   updated: updated.filter((u) => byId.has(u.id.replace(/^ob-/, ''))).map((u) => u.id),
   added: added.map((id) => `ob-${id}`),
   removedFromVault: removed,
-  imageCount: finalList.reduce((n, q) => n + (q.images?.length || 0), 0),
+  imageCount,
+  seedSig: sig,
+  metaChanged,
   outFile: OUT_FILE,
 }
 console.log(JSON.stringify(report, null, 2))
