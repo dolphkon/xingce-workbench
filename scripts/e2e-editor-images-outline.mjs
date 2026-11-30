@@ -114,27 +114,59 @@ r.linkHtml = await linkBlock.innerHTML()
 r.linkOk = /<a[^>]+href="https:\/\/example\.com"/.test(r.linkHtml)
   && /target="_blank"/.test(r.linkHtml) && /rel="noreferrer"/.test(r.linkHtml)
 
-// 8) 斜杠插入超链接块：填地址后点「插入链接」生成链接（此前无按钮、只靠回车看似失效）
+// 8) 斜杠插入超链接：必须内联在当前光标行，不新建块、不换行
+const beforeSlashCount = await page.locator('.kb-be-block').count()
 await page.locator('.kb-be-add').last().click({ force: true })
 await page.waitForTimeout(120)
-await page.locator('.kb-be-content').last().click()
-await page.keyboard.type('/超链接')
+const slashLinkBlock = blocks.last().locator('.kb-be-content')
+await slashLinkBlock.click()
+await page.keyboard.type('前置/超链接')
 await page.waitForTimeout(150)
 await page.locator('.kb-be-slash-item', { hasText: '超链接' }).click()
 await page.waitForTimeout(150)
-await page.locator('.kb-be-media-empty [data-field="label"]').last().fill('哈哈')
-await page.locator('.kb-be-media-empty [data-field="href"]').last().fill('https://example.org/path')
-await page.locator('.kb-be-file-btn', { hasText: '插入链接' }).last().click()
+r.slashPopover = await page.locator('.kb-be-popover input').count()
+await page.locator('.kb-be-popover input').first().fill('https://example.org/path')
+await page.locator('.kb-be-popover input').nth(1).fill('哈哈')
+await page.locator('.kb-be-popover input').first().press('Enter')
 await page.waitForTimeout(200)
-r.slashLinkHtml = await page.locator('.kb-be-link a').last().evaluate((el) => el.outerHTML).catch(() => '')
-r.slashLinkOk = /href="https:\/\/example\.org\/path"/.test(r.slashLinkHtml) && />哈哈<\//.test(r.slashLinkHtml)
+r.slashLinkHtml = await slashLinkBlock.innerHTML()
+r.slashLinkOk = /^前置<a[^>]+href="https:\/\/example\.org\/path"[^>]*>哈哈<\/a>/.test(r.slashLinkHtml)
+  && !/<br|<\/p>/.test(r.slashLinkHtml)
+r.slashNoExtraBlock = (await page.locator('.kb-be-block').count()) === beforeSlashCount + 1
+
+// 9) 颜色面板：复刻深色色板，文字色/背景色均写入块 HTML
+await page.locator('.kb-be-add').last().click({ force: true })
+await page.waitForTimeout(120)
+const colorBlock = blocks.last().locator('.kb-be-content')
+await colorBlock.click()
+await page.keyboard.type('颜色测试')
+await page.waitForTimeout(100)
+const colorBox = await colorBlock.boundingBox()
+await page.mouse.move(colorBox.x + 2, colorBox.y + colorBox.height / 2)
+await page.mouse.down()
+await page.mouse.move(colorBox.x + 70, colorBox.y + colorBox.height / 2, { steps: 6 })
+await page.mouse.up()
+await page.waitForTimeout(150)
+await page.locator('.kb-be-toolbar button[title="文字颜色"]').click()
+await page.waitForTimeout(100)
+r.colorPanelVisible = await page.locator('.kb-be-color-panel').count()
+r.colorSwatches = await page.locator('.kb-be-color-panel .kb-be-color-swatch').count()
+await page.locator('.kb-be-color-panel .kb-be-color-swatch').nth(5).click()
+await page.waitForTimeout(150)
+r.colorHtml = await colorBlock.innerHTML()
+r.colorApplied = /color:/i.test(r.colorHtml) || /<font[^>]+color=/i.test(r.colorHtml)
+await page.locator('.kb-be-color-panel .kb-be-bg-swatch').nth(5).click()
+await page.waitForTimeout(150)
+r.bgHtml = await colorBlock.innerHTML()
+r.bgApplied = /background-color:/i.test(r.bgHtml) || /<font[^>]+bgcolor=/i.test(r.bgHtml)
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
   && ['正文', '一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashNames.includes(name))
   && r.h4Count === 1 && r.h4InOutline
-  && r.linkOk && r.slashLinkOk
+  && r.linkOk && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2
+  && r.colorPanelVisible === 1 && r.colorSwatches === 30 && r.colorApplied && r.bgApplied
   && r.imageBlockCount >= 1 && r.imageTools === 0 && r.imageCaption.trim() === ''
   && r.captionSlashMenu === 1
   && r.inlineImgCount === 1 && r.inlineImgTools === 0

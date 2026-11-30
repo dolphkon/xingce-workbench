@@ -16,7 +16,7 @@ type ToolbarState = { blockId: string; left: number; top: number }
 type SlashItem = { id: string; name: string; icon: string; hint: string; type: BlockType; contexts: SlashContext[] }
 
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
-const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'link', 'docref']
+const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'docref']
 /** 斜杠菜单里「就地转换当前块」的类型（正文与标题），文字后输入时也转换而不是往下插新块 */
 const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4']
 
@@ -124,6 +124,22 @@ const SLASH_ITEMS: SlashItem[] = [
 
 const CODE_LANGUAGES = ['javascript', 'typescript', 'python', 'html', 'css', 'json', 'bash', 'java', 'go', 'sql']
 
+/** 颜色面板色板：参考 Obsidian 的 Text / Background Color 选择器，null 表示恢复默认（斜杠圆圈） */
+const TEXT_COLOR_SWATCHES: Array<string | null> = [
+  null, '#7f7f7f', '#b2b2b2', '#b5a33a', '#e69133',
+  '#c678dd', '#e5c229', '#61afef', '#8b7ce0', '#e06c75',
+]
+const BG_COLOR_SWATCHES: Array<string | null> = [
+  null, '#4f4f4f', '#494633', '#5a3d20', '#4a2b3c',
+  '#5c4d1c', '#21483e', '#21445f', '#3a2d66', '#5d2f30',
+  '#6b5a1d', '#216e63', '#1f6b9c', '#5b2ca8', '#a33a3a',
+  '#495a49', '#235c5c', '#254e70', '#4a346a', '#6b3636',
+]
+
+/** 选区快照：存块 id + 块内纯文本偏移，而非裸 Range。
+ *  弹层输入框聚焦会让原 Range 的 DOM 节点失效；按偏移重建 Range 才能稳定恢复选区。 */
+type SelectionSnapshot = { blockId: string; start: number; end: number; range: Range | null }
+
 function getBlockEl(container: HTMLElement | null, id: string): HTMLElement | null {
   const host = container?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)
   // 图片块的说明区也用 .kb-be-content 标记（kb-be-caption），这样斜杠/@ 等输入逻辑对所有块一致
@@ -196,6 +212,46 @@ function findTextPosition(root: HTMLElement, offset: number): { node: Node; offs
     remaining -= len
   }
   return null
+}
+
+/** 按「纯文本偏移」设置光标（setCaret 用的是 childNodes 索引，多节点时会错位） */
+function setCaretAtTextOffset(el: HTMLElement, offset: number) {
+  const point = findTextPosition(el, offset)
+  if (!point) { setCaret(el, el.childNodes.length); return }
+  const range = document.createRange()
+  range.setStart(point.node, point.offset)
+  range.collapse(true)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
+/** 计算 root 内指定文本位置对应的纯文本偏移 */
+function textOffsetIn(root: HTMLElement, node: Node, offset: number): number {
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  try { range.setEnd(node, offset) } catch { return 0 }
+  return range.toString().length
+}
+
+/** 偏移 → DOM 位置；空块或越界时退回到 root 末尾 */
+function pointAtOffset(root: HTMLElement, offset: number): { node: Node; offset: number } {
+  return findTextPosition(root, offset) ?? { node: root, offset: root.childNodes.length }
+}
+
+/** 按快照偏移在最新 DOM 上重建 Range；失败时用快照里保存的原始 Range 兜底 */
+function rangeFromSnapshot(root: HTMLElement, snap: SelectionSnapshot): Range | null {
+  if (root.isContentEditable) {
+    const start = pointAtOffset(root, snap.start)
+    const end = pointAtOffset(root, snap.end)
+    try {
+      const range = document.createRange()
+      range.setStart(start.node, start.offset)
+      range.setEnd(end.node, end.offset)
+      return range
+    } catch { /* 继续用原始 Range */ }
+  }
+  return snap.range
 }
 
 function caretRect(): { left: number; bottom: number } {
@@ -840,14 +896,39 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [mentionIndex, setMentionIndex] = useState(0)
   const [autoOpenAttachId, setAutoOpenAttachId] = useState<string | null>(null)
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null)
-  /** 选区快照：工具栏/弹层点击后浏览器可能丢失选区，执行格式命令前先恢复 */
-  const selectionRangeRef = useRef<Range | null>(null)
+  /** 选区快照：工具栏/弹层点击后浏览器可能丢失选区，执行格式命令前按偏移重建 */
+  const selectionRef = useRef<SelectionSnapshot | null>(null)
+  /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
+  const linkTargetRef = useRef<SelectionSnapshot | null>(null)
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
   const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
+  const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
+  const [lastTextColor, setLastTextColor] = useState<string | null>(null)
+  const [lastBgColor, setLastBgColor] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [viewingFile, setViewingFile] = useState<DocAttachment | null>(null)
   const [viewingImage, setViewingImage] = useState<{ src: string; alt: string } | null>(null)
+
+  /** 从当前 DOM 选区生成快照：块 id + 块内文本偏移 + 原始 Range（跨块时兜底） */
+  const readSelectionSnapshot = (): SelectionSnapshot | null => {
+    const selection = window.getSelection()
+    if (!selection?.rangeCount) return null
+    const range = selection.getRangeAt(0)
+    let node: Node | null = range.startContainer
+    let blockEl: HTMLElement | null = null
+    while (node) {
+      if (node instanceof HTMLElement && node.dataset.blockId) { blockEl = node; break }
+      node = node.parentNode
+    }
+    if (!blockEl?.dataset.blockId) return null
+    const root = blockEl.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? blockEl
+    const start = textOffsetIn(root, range.startContainer, range.startOffset)
+    const end = root.contains(range.endContainer)
+      ? textOffsetIn(root, range.endContainer, range.endOffset)
+      : start
+    return { blockId: blockEl.dataset.blockId, start, end, range: range.cloneRange() }
+  }
 
   // @ 提及候选：整个知识库的所有文档（含文件类），按标题/文件夹过滤
   const mentionDocs = useMemo(() => [...docs, ...fileDocs].filter((d, i, arr) => arr.findIndex((x) => x.id === d.id) === i), [docs, fileDocs])
@@ -879,8 +960,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (!mod || slash || mention) return
         const target = event.target as HTMLElement | null
         if (!target?.isContentEditable || !containerRef.current?.contains(target)) return
-        const current = window.getSelection()
-        if (current?.rangeCount) selectionRangeRef.current = current.getRangeAt(0).cloneRange()
+        const snapshot = readSelectionSnapshot()
+        if (snapshot) selectionRef.current = snapshot
         const digit = /^Digit([0-4])$/.exec(event.code)?.[1]
         let handled = true
         if (event.altKey && digit !== undefined) {
@@ -894,10 +975,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         else if (key === 'e' && !event.shiftKey) insertInlineCode()
         else if (key === 'k' && !event.shiftKey) {
           const rect = caretRect()
-          setLinkPopover({
-            left: Math.max(160, Math.min(rect.left, window.innerWidth - 160)),
-            top: Math.max(120, rect.bottom + 8), href: '', label: '',
-          })
+          openLinkPopover(rect.left, rect.bottom + 8)
         } else handled = false
         if (handled) { event.preventDefault(); event.stopPropagation() }
         return
@@ -966,7 +1044,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       while (node && !(node instanceof HTMLElement && node.dataset.blockId)) node = node.parentNode
       const blockId = node instanceof HTMLElement ? node.dataset.blockId : undefined
       if (!blockId) return
-      selectionRangeRef.current = range.cloneRange()
+      const snapshot = readSelectionSnapshot()
+      if (snapshot) selectionRef.current = snapshot
       const rect = range.getBoundingClientRect()
       setToolbar({
         blockId,
@@ -977,6 +1056,20 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     document.addEventListener('selectionchange', handler)
     return () => document.removeEventListener('selectionchange', handler)
   }, [])
+
+  // 颜色面板：点面板/工具栏之外或按 Esc 收起；面板内 mousedown 已阻止默认，选区不会丢失
+  useEffect(() => {
+    if (!colorPanel) return
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement
+      if (target.closest('.kb-be-color-panel') || target.closest('.kb-be-toolbar')) return
+      setColorPanel(null)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setColorPanel(null) }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
+  }, [colorPanel])
 
   const updateBlock = (id: string, patch: Partial<DocBlock>, mergeKey?: string) => {
     // 仅改 html/text 视为文字编辑，连续输入合并为一条历史；其余（类型/附件/表格等）为结构操作，单独记录
@@ -1104,6 +1197,33 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!slash) return
     const el = getBlockEl(containerRef.current, slash.blockId)
 
+    // 超链接属于行内格式，不是独立块：移除「/query」后在当前光标处打开链接输入框，
+    // 提交时把 <a> 插回当前块，保证链接留在当前行，不换行、不跳到下一块。
+    if (item.type === 'link') {
+      if (el) {
+        if (slash.context === 'text') {
+          const start = findTextPosition(el, slash.slashOffset)
+          const end = findTextPosition(el, slash.slashOffset + 1 + slash.query.length)
+          if (start && end) {
+            const range = document.createRange()
+            range.setStart(start.node, start.offset)
+            range.setEnd(end.node, end.offset)
+            range.deleteContents()
+            setCaretAtTextOffset(el, slash.slashOffset)
+          }
+          updateBlock(slash.blockId, { html: el.innerHTML, text: (el.innerText ?? '').replace(/\n$/, '') })
+        } else {
+          el.innerHTML = ''
+          setCaret(el, 0)
+          updateBlock(slash.blockId, { html: '', text: '' })
+        }
+      }
+      const rect = caretRect()
+      openLinkPopover(rect.left, rect.bottom + 8)
+      setSlash(null)
+      return
+    }
+
     // 文字后输入斜杠：保留原文字，只移除「/query」，再把所选基础块插到当前块下方
     if (slash.context === 'text') {
       if (el) {
@@ -1134,7 +1254,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       const newBlock = makeBlock(item.type)
       if (item.type === 'table') newBlock.rows = [['', ''], ['', '']]
       if (item.type === 'image') newBlock.src = ''
-      if (item.type === 'link') newBlock.href = ''
       if (item.type === 'docref') newBlock.docId = docs[0]?.id
       const index = blocksRef.current.findIndex((block) => block.id === slash.blockId)
       if (index >= 0) {
@@ -1156,7 +1275,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (item.type === 'code') patch.language = 'javascript'
     if (item.type === 'table') patch.rows = [['', ''], ['', '']]
     if (item.type === 'image' || item.type === 'video') patch.src = ''
-    if (item.type === 'link') patch.href = ''
     if (item.type === 'docref') patch.docId = docs[0]?.id
     if (item.type === 'attachment') {
       patch.attachments = []
@@ -1166,7 +1284,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const index = blocksRef.current.findIndex((block) => block.id === slash.blockId)
     const next = blocksRef.current.map((block) => block.id === slash.blockId ? { ...block, ...patch } : block)
     let focusId = slash.blockId
-    // 需求2：代码块/表格/分割线/图片/超链接完成后自动在下方加文本行，光标移过去即可输入
+    // 需求2：代码块/表格/分割线/图片完成后自动在下方加文本行，光标移过去即可输入
     // 附件块自身已带说明文字区，无需再加
     if (index >= 0 && TEXT_AFTER_TYPES.includes(item.type)) {
       const textBlock = makeBlock('text')
@@ -1231,25 +1349,40 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return node instanceof HTMLElement ? node.dataset.blockId : undefined
   }
 
-  /** 点击工具栏/弹层后恢复选区：必须先让编辑器获得焦点，再放回 Range，
-   *  否则 execCommand 会作用在弹层输入框上（这是「选中文字插链接失效」的真实原因）。 */
+  /** 点击工具栏/弹层后恢复选区：先 focus 编辑器，再按「块内文本偏移」重建 Range。
+   *  只保存裸 Range 会在弹层输入框聚焦、React 重渲染后指向失效节点——这是「选中文字插链接失效」的根因。 */
   const restoreSelection = (focusEditor = false): string | null => {
-    const range = selectionRangeRef.current
+    const snap = selectionRef.current
+    if (!snap) return null
+    const el = getBlockEl(containerRef.current, snap.blockId)
+    if (!el) return null
+    if (focusEditor && document.activeElement !== el) el.focus({ preventScroll: true })
     const selection = window.getSelection()
-    if (!range || !selection) return null
-    let node: Node | null = range.startContainer
-    let blockId: string | null = null
-    while (node) {
-      if (node instanceof HTMLElement && node.dataset.blockId) { blockId = node.dataset.blockId; break }
-      node = node.parentNode
-    }
-    if (focusEditor) {
-      const editable = blockId
-        ? containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${blockId}"] .kb-be-content, [data-block-id="${blockId}"] .kb-be-caption`)
-        : null
-      if (editable && document.activeElement !== editable) editable.focus({ preventScroll: true })
-    }
-    try { selection.removeAllRanges(); selection.addRange(range); return blockId } catch { return null }
+    if (!selection) return null
+    const range = rangeFromSnapshot(el, snap)
+    if (!range) return null
+    try {
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return snap.blockId
+    } catch { return null }
+  }
+
+  const rememberSelection = () => {
+    const snapshot = readSelectionSnapshot()
+    if (snapshot) selectionRef.current = snapshot
+  }
+
+  /** 打开链接弹层：锁住当前选区快照，输入 URL / 显示文字期间不再被其他 selectionchange 覆盖 */
+  const openLinkPopover = (left: number, top: number) => {
+    const snapshot = readSelectionSnapshot()
+    if (snapshot) selectionRef.current = snapshot
+    linkTargetRef.current = selectionRef.current
+    setLinkPopover({
+      left: Math.max(160, Math.min(left, window.innerWidth - 160)),
+      top: Math.max(80, Math.min(top, window.innerHeight - 180)),
+      href: '', label: '',
+    })
   }
 
   const syncSelectionBlock = (blockId?: string) => {
@@ -1264,8 +1397,22 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!blockId) return
     document.execCommand(command, false, value)
     syncSelectionBlock(blockId)
-    const selection = window.getSelection()
-    if (selection?.rangeCount) selectionRangeRef.current = selection.getRangeAt(0).cloneRange()
+    rememberSelection()
+  }
+
+  /** 颜色面板：null 为「无颜色」，文字色回到编辑器默认色，背景色设为透明 */
+  const applyColor = (command: 'foreColor' | 'hiliteColor', color: string | null) => {
+    const blockId = restoreSelection(true)
+    if (!blockId) return
+    const el = getBlockEl(containerRef.current, blockId)
+    const fallback = command === 'foreColor'
+      ? (el ? getComputedStyle(el).color : '#191919')
+      : 'transparent'
+    document.execCommand(command, false, color ?? fallback)
+    syncSelectionBlock(blockId)
+    rememberSelection()
+    if (command === 'foreColor') setLastTextColor(color)
+    else setLastBgColor(color)
   }
 
   const insertAtSelection = (html: string) => {
@@ -1287,15 +1434,31 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const href = linkPopover?.href.trim()
     if (!href) { setLinkPopover(null); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
+    // 优先使用弹层打开时的快照，确保「选中的文字」在输入 URL 后仍然存在
+    if (linkTargetRef.current) selectionRef.current = linkTargetRef.current
     const blockId = restoreSelection(true)
     if (!blockId) return
     const selection = window.getSelection()
+    // 光标落在已有链接内部时，把整个链接文字作为替换范围，避免嵌套 <a>
+    if (selection?.isCollapsed && selection.anchorNode) {
+      const anchorBase = selection.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? selection.anchorNode as Element
+        : selection.anchorNode.parentElement
+      const anchor = anchorBase?.closest('a')
+      if (anchor?.closest(`[data-block-id="${blockId}"]`)) {
+        const range = document.createRange()
+        range.selectNodeContents(anchor)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
     // 选中文字时优先用选区文字作显示文本；「显示文字」输入可覆盖它。
     // 统一走 insertHTML，避免 createLink 丢失 target/rel、且忽略自定义显示文字。
     const selected = selection?.toString() ?? ''
     const label = linkPopover?.label.trim() || selected || safe
     document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`)
     syncSelectionBlock(blockId)
+    linkTargetRef.current = null
     setLinkPopover(null)
   }
 
@@ -1443,11 +1606,11 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           <button title="右对齐" onClick={() => setAlignment('right')}><span className="kb-be-align-glyph" data-align="right">≡</span></button>
           <button title="两端对齐" onClick={() => setAlignment('justify')}><span className="kb-be-align-glyph" data-align="justify">≡</span></button>
           <span className="kb-be-tool-sep" />
-          <button title="超链接 (⌘K)" onClick={() => setLinkPopover({ left: toolbar.left, top: toolbar.top + 10, href: '', label: '' })}>↗</button>
-          <label className="kb-be-color" title="文字颜色">A<input type="color" defaultValue="#191919"
-            onChange={(e) => execFormat('foreColor', e.target.value)} /></label>
-          <label className="kb-be-color kb-be-mark" title="文字背景色">H<input type="color" defaultValue="#FFF3A3"
-            onChange={(e) => execFormat('hiliteColor', e.target.value)} /></label>
+          <button title="超链接 (⌘K)" onClick={() => openLinkPopover(toolbar.left, toolbar.top + 10)}>↗</button>
+          <button title="文字颜色" className={colorPanel ? 'active' : ''}
+            onClick={() => setColorPanel({ left: toolbar.left, top: Math.max(12, Math.min(toolbar.top + 10, window.innerHeight - 430)) })}><span className="kb-be-color-glyph">A</span></button>
+          <button title="文字背景色" className={colorPanel ? 'active' : ''}
+            onClick={() => setColorPanel({ left: toolbar.left + 24, top: Math.max(12, Math.min(toolbar.top + 10, window.innerHeight - 430)) })}><span className="kb-be-bg-glyph">A</span></button>
           <span className="kb-be-tool-sep" />
           <button title="行内公式" onClick={() => setFormulaPopover({ left: toolbar.left, top: toolbar.top + 10, value: '' })}>∑</button>
           <SymbolPicker title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
@@ -1487,6 +1650,32 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           <div className="kb-be-popover-actions">
             <button className="btn btn-sm" onClick={() => setFormulaPopover(null)}>取消</button>
             <button className="btn btn-primary btn-sm" onClick={insertFormula}>插入</button>
+          </div>
+        </div>
+      )}
+
+      {colorPanel && (
+        <div className="kb-be-color-panel" style={{ left: colorPanel.left, top: colorPanel.top }}
+          onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
+          <div className="kb-be-color-title">Text Color</div>
+          <div className="kb-be-color-grid">
+            {TEXT_COLOR_SWATCHES.map((color, index) => (
+              <button key={index} title={color ? color : '默认颜色'}
+                className={`kb-be-color-swatch${lastTextColor === color ? ' selected' : ''}`}
+                onClick={() => applyColor('foreColor', color)}>
+                {color ? <span style={{ color }}>A</span> : <span className="kb-be-color-none" />}
+              </button>
+            ))}
+          </div>
+          <div className="kb-be-color-title">Background Color</div>
+          <div className="kb-be-color-grid">
+            {BG_COLOR_SWATCHES.map((color, index) => (
+              <button key={index} title={color ? color : '无背景色'}
+                className={`kb-be-color-swatch kb-be-bg-swatch${lastBgColor === color ? ' selected' : ''}`}
+                onClick={() => applyColor('hiliteColor', color)}>
+                {color ? <span style={{ backgroundColor: color }} /> : <span className="kb-be-color-none" />}
+              </button>
+            ))}
           </div>
         </div>
       )}
