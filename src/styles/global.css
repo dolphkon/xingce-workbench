@@ -2077,6 +2077,10 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 /* 预览字号同样对齐错题详情（16px / 1.75），让题库预览与最终显示观感一致 */
 .bank-item-material-rich { max-height: 210px; overflow: hidden; font-size: calc(16px * var(--font-scale)); color: var(--text); line-height: 1.75; margin-bottom: 4px; padding: 8px 10px; background: var(--surface-muted); border-radius: 6px; }
 .bank-item-material-rich p { margin: 0 0 6px; }
+/* 题库列表/校对弹窗里的 Obsidian 题目原图：缩略图固定高度，避免整页被大图撑长 */
+.bank-item-images { margin: 6px 0 8px; }
+.question-images-thumb.bank-item-images, .question-images-thumb.bank-form-images { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.bank-form-images { margin-top: 2px; }
 .bank-item-material-rich ul, .bank-item-material-rich ol { margin: 4px 0 8px; padding-left: 24px; }
 /* 预览不带固定宽高，避免「固定 width + max-height」把图片压扁；等比缩到容器内 */
 .bank-item-material-rich img { display: block; width: auto; max-width: 100%; height: auto; max-height: 96px; object-fit: contain; margin: 4px 0; border-radius: 4px; }

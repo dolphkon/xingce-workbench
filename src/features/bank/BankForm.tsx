@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
 import { Icon } from '../../components/ui'
+import QuestionImages from '../../components/QuestionImages'
 import RichTextEditor from '../../components/RichTextEditor'
 import { cleanBankSource } from '../../lib/bankImport'
 import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
@@ -104,6 +105,16 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
         <label className="form-label">材料（资料分析图表/言语文段等，可选）</label>
         <RichTextEditor value={materialHtml} onChange={setMaterialHtml} placeholder="可粘贴文字、插入图表并拖拽调整大小" showOrderedList={false} />
       </div>
+
+      {/* 题目原图（Obsidian 同步 / OCR 入库）：只读展示，校对保存时原样回写，不提供上传入口 */}
+      {images.length > 0 && (
+        <div className="form-field">
+          <label className="form-label">
+            题目原图 <span className="small light">（{images.length} 张，来自题库/Obsidian 同步；保存时原样保留，点击可看大图）</span>
+          </label>
+          <QuestionImages images={images} altPrefix={`第 ${initial?.no ?? ''} 题`} variant="thumb" className="bank-form-images" />
+        </div>
+      )}
 
       <div className="form-field">
         <label className="form-label">题干 <span className="req">*</span></label>

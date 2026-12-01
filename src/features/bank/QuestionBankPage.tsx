@@ -10,7 +10,7 @@ import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText, pluralDays } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { cleanBankSource, normalizeBankImport } from '../../lib/bankImport'
-import { bankSetToPaper, groupBankIntoSets, type BankSet } from '../../lib/bankSets'
+import { bankSetToPaper, groupBankIntoSets, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
 import { canPickVault, clearVaultHandle, downloadVaultMarkdown, loadVaultHandle, pickVault, syncQuestionToVault, type SyncResult } from '../../lib/obsidianSync'
 import BankForm from './BankForm'
 import AnswerManager from './AnswerManager'
@@ -84,7 +84,10 @@ export default function QuestionBankPage() {
   // 检测是否已授权 Obsidian 目录（刷新页面后浏览器仍保留句柄）
   useEffect(() => {
     void loadVaultHandle().then((handle) => setVaultConnected(Boolean(handle)))
-  }, [])
+    // 历史遗留：种子签名已一致但本地 paper 仍是旧快照（缺题/顺序错位）。
+    // 每次进题库页按当前题库重建一次已发布套卷，保证刷题顺序与这里一致（幂等，无变化不写库）。
+    void rebuildPublishedPapers().then((changed) => { if (changed) refreshPapers() })
+  }, [refreshPapers])
 
   const connectVault = async () => {
     try {
@@ -217,6 +220,12 @@ export default function QuestionBankPage() {
     refreshPapers()
   }
 
+  /** 从当前题库重建所有已发布套卷：校对/补题/种子合并后，保证刷题顺序与题库管理一致 */
+  const syncPublishedPapers = async () => {
+    const changed = await rebuildPublishedPapers()
+    if (changed) refreshPapers()
+  }
+
   /** 下架套卷：只从在线刷题移除，题库题目保留，状态还原为未推送 */
   const unpublishSet = async (set: BankSet) => {
     const paper = papers.find((p) => p.title === set.name) as Paper | undefined
@@ -224,10 +233,12 @@ export default function QuestionBankPage() {
     refreshPapers()
   }
 
-  /** 点击套卷进入刷题：确保已推送，带上 activePaperId 直达在线刷题 */
+  /** 点击套卷进入刷题：先按当前题库顺序重建，确保已推送，带上 activePaperId 直达在线刷题 */
   const practiceSet = async (set: BankSet) => {
-    if (!set.published) await pushToFront(set)
-    const paper = readCachedAll('papers').find((p) => p.title === set.name)
+    await syncPublishedPapers()
+    const freshSet = groupBankIntoSets(readCachedAll('bank')).find((s) => s.id === set.id) ?? set
+    if (!freshSet.published) await pushToFront(freshSet)
+    const paper = readCachedAll('papers').find((p) => p.title === freshSet.name)
     navigate('/online-practice', { state: { activePaperId: paper?.id, autoStart: true } })
   }
 
@@ -293,6 +304,7 @@ export default function QuestionBankPage() {
       for (let i = 0; i < result.questions.length; i += 20) {
         await Promise.all(result.questions.slice(i, i + 20).map((q) => put('bank', q)))
       }
+      await syncPublishedPapers()
       refresh()
       setJsonImportOpen(false)
       setJsonText('')
@@ -445,6 +457,15 @@ export default function QuestionBankPage() {
                     ) : item.material ? (
                       <div className="bank-item-material">{formatQuestionText(item.material).replace(/\n/g, ' ').slice(0, 160)}</div>
                     ) : null}
+                    {/* Obsidian 同步过来的题目原图：此前只显示数量 chip，这里把缩略图真正渲染出来（点击可看大图） */}
+                    {item.images.length > 0 && (
+                      <QuestionImages
+                        images={item.images}
+                        altPrefix={`第 ${item.no ?? ''} 题`}
+                        variant="thumb"
+                        className="bank-item-images"
+                      />
+                    )}
                     <div className="bank-item-stem">{formatQuestionText(item.stem).replace(/\n/g, ' ')}</div>
                     <div className="bank-item-options">
                       {item.options.map((opt, i) => opt ? <span key={i}>{String.fromCharCode(65 + i)}. {opt}</span> : null)}
@@ -561,6 +582,8 @@ export default function QuestionBankPage() {
             initial={editing === 'new' ? undefined : editing}
             onSaved={async (q) => {
               await put('bank', q)
+              // 已发布套卷的 questions 是快照，校对后必须重建，否则刷题页还是旧内容
+              await syncPublishedPapers()
               setSyncing(true)
               setSyncResult(null)
               try {
@@ -663,6 +686,7 @@ export default function QuestionBankPage() {
             await Promise.all(items.map((item) => answers[item.id] === undefined
               ? Promise.resolve()
               : put('bank', { ...item, answer: answers[item.id], updatedAt: now })))
+            await syncPublishedPapers()
             refresh()
           }}
         />

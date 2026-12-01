@@ -1,6 +1,7 @@
 import { put, readCachedAll } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
 import { planBankSeedMerge } from './bankSeedPlan'
+import { rebuildPublishedPapers } from './bankSets'
 import type { BankQuestion } from '../types'
 
 /** 已合并到的种子版本（存 localStorage，跨会话有效） */
@@ -62,6 +63,11 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   for (let i = 0; i < plan.toWrite.length; i += 20) {
     await Promise.all(plan.toWrite.slice(i, i + 20).map((item) => put('bank', item)))
   }
+  // 题库变了，已推送到前台的套卷是旧的 questions 快照——必须同步重建，
+  // 否则在线刷题题号/题目与题库管理对不上（本次修复的线上问题）。
+  // put 会同步写缓存，所以重建时读缓存拿到的已是合并后的最新题库。
+  if (plan.toWrite.length) await rebuildPublishedPapers()
+
   // 已挂载的题库页/刷题页监听该事件，重新读取缓存即可看到新数据
   if (plan.toWrite.length) emitSyncApplied()
 

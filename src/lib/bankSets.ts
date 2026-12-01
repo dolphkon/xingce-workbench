@@ -2,6 +2,7 @@
  * 题库套卷分组：把散落在 bank 集合里的题目按来源聚合成「套卷」，
  * 供题库管理页左侧列表展示、一键推送到前台（在线刷题）使用。
  */
+import { put, readCachedAll } from './db'
 import type { BankQuestion, Paper, QuizQuestion } from '../types'
 import { bankQuestionToQuiz } from './bankSync'
 
@@ -76,4 +77,44 @@ export function bankSetToPaper(set: BankSet, existing?: Paper): Paper {
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   }
+}
+
+/** 题库套卷的判定标记：与 bankSetToPaper 写入的 fileType/parseMethod 对齐 */
+export const BANK_PAPER_FILE_TYPE = '题库套卷'
+
+/**
+ * 按当前题库重建已发布的「题库套卷」Paper，修复刷题顺序与题库管理不一致。
+ *
+ * 根因：Paper 是推送那一刻的 questions 快照。题库侧补题/种子合并/校对后，
+ * 题库管理按 no 排序展示的是新数据，但在线刷题仍读旧快照——表现就是同一题号
+ * 在两页对应的题目对不上（如管理页第 76 题是判断推理、刷题页第 76 题是数量关系）。
+ *
+ * 只处理 fileType === '题库套卷' 的卷子，文档拆题生成的卷子保持原样。
+ * 已有 Paper 按 title 匹配套卷，沿用其 id/createdAt，保证答题记录、会话 ID 不变。
+ *
+ * @returns 实际发生变化的 Paper 数量
+ */
+export async function rebuildPublishedPapers(bank?: BankQuestion[]): Promise<number> {
+  const allBank = bank ?? readCachedAll('bank')
+  const papers = readCachedAll('papers')
+  const targets = papers.filter((p) => p.fileType === BANK_PAPER_FILE_TYPE)
+  if (!targets.length) return 0
+
+  const sets = groupBankIntoSets(allBank)
+  let changed = 0
+  for (const paper of targets) {
+    const set = sets.find((s) => s.name === paper.title)
+    // 题库里该套卷已不存在（被清空）时不重建，避免把空卷推给前台
+    if (!set || !set.questions.length) continue
+    const rebuilt = bankSetToPaper(set, paper)
+    // 题号顺序、题目内容、题数任一变化都写回；用 id 序列 + 更新时间快速判定
+    const same = rebuilt.questionCount === paper.questionCount
+      && rebuilt.questions.every((q, i) => q.id === paper.questions[i]?.id
+        && q.title === paper.questions[i]?.title
+        && (q.images?.length ?? 0) === (paper.questions[i]?.images?.length ?? 0))
+    if (same) continue
+    await put('papers', rebuilt)
+    changed += 1
+  }
+  return changed
 }

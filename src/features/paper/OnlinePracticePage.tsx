@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { EmptyState, Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
+import { rebuildPublishedPapers } from '../../lib/bankSets'
 import { put, readCachedAll } from '../../lib/db'
 import { dateKey, formatClock, uid } from '../../lib/utils'
 import type { Mistake, Paper, PracticeRecord } from '../../types'
@@ -24,7 +25,13 @@ export default function OnlinePracticePage() {
   const activePaperId = (location.state as { activePaperId?: string } | null)?.activePaperId ?? null
   const autoStartConsumedRef = useRef<unknown>(null)
 
-  useEffect(() => { refreshPapers(); refreshRecords() }, [])
+  useEffect(() => {
+    // 前台进入也按当前题库重建已发布套卷：避免直接打开刷题页时读到缺题/错序的旧快照
+    void rebuildPublishedPapers().then(() => {
+      refreshPapers()
+      refreshRecords()
+    })
+  }, [refreshPapers, refreshRecords])
   useEffect(() => {
     if (!autoStart || !activePaperId || papers.length === 0) return
     if (autoStartConsumedRef.current === location.state) return
