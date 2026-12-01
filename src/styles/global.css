@@ -1695,15 +1695,16 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 }
 .ds-layer.active { pointer-events: auto; cursor: crosshair; }
 .ds-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-/* 手写态：画布覆盖整张纸（含 PDF 正文），此时临时禁用 iframe 指针，否则正文会吞掉笔迹事件；
-   阅读态不挂载画布，iframe 正常可滚动可点击。工具栏固定在视口右侧中部。
-   草稿笔记框已移除，纸张全部留给正文：PDF iframe 用 flex 撑满，避免只显示 480px、
-   下方留一大块空白被误认为「正文被草稿遮住」。 */
-.fr-paper-sketching { display: flex; flex-direction: column; }
-.fr-paper-sketching .fr-frame { flex: 1 1 auto; height: auto; min-height: 480px; pointer-events: none; }
-/* 手写态切到「浏览」：画布让出指针事件，PDF iframe / Word 正文恢复原生滚轮与滚动条拖动 */
-.fr-paper-browsing .ds-layer { pointer-events: none; }
-.fr-paper-browsing .fr-frame { pointer-events: auto !important; }
+/* PDF 逐页渲染为普通 canvas：页面本身参与文档流，滚动容器天然拥有完整高度。
+   手写态画布覆盖整张纸，滚轮仍滚动外层容器，落笔仍落在同一坐标系，互不干扰。 */
+.fr-pdf-pages { position: relative; width: 100%; }
+.fr-pdf-pages.loading { min-height: 480px; }
+.fr-pdf-canvas-host { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.fr-pdf-page { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 12px rgba(15, 23, 42, .1); }
+.fr-pdf-pages.loading .fr-frame-loading,
+.fr-pdf-pages.error .fr-error { position: absolute; inset: 0; z-index: 2; background: var(--surface); }
+/* 手写态：纸张保持正常流布局，画布 absolute 覆盖；不再需要禁用正文指针事件 */
+.fr-paper-sketching { display: block; }
 /* 工具栏固定在文档区右上角：不随页面滚动、不压正文；fr-scroll-sketching 预留右侧空间 */
 .ds-tools {
   position: fixed; right: 18px; top: 118px; z-index: 60;

@@ -1,28 +1,31 @@
-# 本轮改动概览（2026-12-01 深夜 · 文档页仿 Typora 排版）
+# 本轮改动概览（2026-12-01 深夜 · PDF 书写态直接滚动 + 仅保留红色）
 
 ## 需求与症状
-按截图优化文档编辑页：标题需要居中显示；红框中的面包屑「项目更新」、保存状态与「输入 / 唤出块命令」提示属于不必要显示；正文排版要仿 Typora，文字开头与段落之间保持合理间距。
+按截图修复 PDF 书写/批注模式下无法滑动文档的问题，要求书写状态下仍能顺畅滚动浏览，并把右侧工具栏的红/黑/蓝三种颜色精简为只有红色；书写、滚动浏览和颜色选择需互不影响。
+
+## 根因定位
+- 上一版靠「浏览 / 书写」切换滚动：手写态为让画布接收落笔，把 PDF iframe 设为 `pointer-events:none`。
+- Playwright 探针实测：此时外层 `.fr-scroll` 的 `scrollHeight === clientHeight`（786px），iframe 内部被禁用、外层又没有可滚内容，两边都滚不动。
+- 尝试把 iframe 撑高到 3200px 后外层可滚，但 Chrome PDF viewer 只在顶部渲染一块，下方全空白，方案不可用。
 
 ## 实现要点
 
-### 1. 标题居中、冗余信息清零
-- 移除文本文档顶部 `.fw-doc-header` 整块（面包屑、左对齐标题、保存状态、快捷键提示）和 KnowledgePage 底部 `.fw-statusbar`（内容块数 / 更新时间 / 快捷键提示）。
-- 标题输入移入 `.fw-doc-canvas` 首行，`text-align:center`，自动保存与 Ctrl/Cmd+S 不变。
-- 删除文档与腾讯文档入口移到标题行右侧，仅悬停/聚焦时显现；删除确认框与左侧右键菜单删除保持可用。
+### 1. PDF 改 pdf.js 逐页渲染
+- 新增 `src/features/knowledge/PdfPages.tsx`：用 pdf.js 把每页渲染为普通 `<canvas>`，页面本身参与文档流，滚动容器天然拥有完整高度（6 页实测 8708px / 视口 786px）。
+- 按需 `import('pdfjs-dist')` + worker `?url`，首屏主包从 1.42MB 回落到 1.06MB。
+- 手写画布 absolute 覆盖整张纸：滚轮直接滚动外层容器，落笔仍在同一坐标系；阅读态与手写态共用同一套渲染，缩放仍由 `.fr-paper` 的 `zoom` 控制。
 
-### 2. 正文仿 Typora 排版
-- `.fw-doc-scroll` 上下左右 56px 页边距；`.fw-doc-canvas` 最大宽度 720px → 760px；编辑器左右 18px 内边距。
-- 基准字号 15px → 16px（继续乘全局 `--font-scale`），正文行距 1.85 → 1.9。
-- 普通文字段落首行缩进 2em，块之间 3~4px 留白，h1~h6 按级别增加上方留白；列表、代码块、图片、大纲与手写 PDF 阅读器不受影响。
+### 2. 移除浏览模式与多余颜色
+- 删除 `browsing` 状态、`onBrowsingChange`、`.fr-paper-browsing` / `.fr-scroll-browsing` 及工具栏「浏览」按钮。
+- `COLORS` 只保留红色 `#e54545`；历史笔迹中的黑/蓝颜色仍可正常渲染。
+- 撤销、手写、擦除、清空、退出能力与右上角固定位置保持不变。
 
 ## 验证结果
-- 新增 `scripts/e2e-editor-typora.mjs`：标题居中且在画布内、冗余元素计数为 0、字号/行距/缩进/块间距符合预期、标题与正文编辑重载持久化、悬停删除入口与确认框可用。
-- 修正 `e2e-editor-outline-context.mjs`、`e2e-sidebar-collapse.mjs`：首行缩进后拖拽选字的起点改为按实际 `text-indent` 计算。
+- 重写 `scripts/e2e-doc-sketch.mjs`：6 页 PDF 逐页渲染、阅读态零画布、书写态滚轮前后 scrollTop（0 → 600）、滚动后仍可落笔、工具栏仅 1 个红色色块且无浏览按钮、固定位置滚动不动、切换文档与刷新后笔迹持久、Word 落笔与持久化。
 - `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **15/15**。
 
 ## 改动文件
-- `src/features/knowledge/DocWorkspace.tsx`
-- `src/features/knowledge/KnowledgePage.tsx`
-- `src/styles/global.css`
-- `scripts/e2e-editor-typora.mjs`（新增）、`scripts/e2e-editor-outline-context.mjs`、`scripts/e2e-sidebar-collapse.mjs`、`scripts/e2e-runner.mjs`
+- `src/features/knowledge/PdfPages.tsx`（新增）
+- `src/features/knowledge/FileViewer.tsx`、`src/features/knowledge/DocSketch.tsx`、`src/styles/global.css`
+- `scripts/e2e-doc-sketch.mjs`
 - `project_spec.md`、`overview.md`

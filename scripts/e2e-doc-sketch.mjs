@@ -1,4 +1,4 @@
-// 文档手写草稿：阅读态零画布 / 手写态无草稿框且 PDF 正文撑满纸张 / 正文可批注 /
+// 文档手写草稿：PDF/pdf.js 逐页渲染 + 手写态直接滚动 + 单色工具栏 +
 // Word 笔迹即时显示与持久化 / 切换无残留 / 工具栏固定
 import { chromium } from 'playwright-core'
 import JSZip from 'jszip'
@@ -6,15 +6,19 @@ import JSZip from 'jszip'
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
-/** 生成最小单页 PDF（白底 + 一行文字），避免依赖外部 fixture */
-function makePdf() {
+/** 生成 6 页 PDF（白底 + 页码），用于验证手写态滚动多页 */
+function makePdf(pages = 6) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
-    '<< /Length 44 >>\nstream\nBT /F1 24 Tf 72 760 Td (HELLO) Tj ET\nendstream',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count ${pages} >>`,
   ]
+  for (let i = 0; i < pages; i += 1) {
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${2 * pages + 3} 0 R >> >> /Contents ${i + 3 + pages} 0 R >>`)
+  }
+  for (let i = 0; i < pages; i += 1) {
+    objects.push(`<< /Length 40 >>\nstream\nBT /F1 24 Tf 40 760 Td (PAGE ${i + 1}) Tj ET\nendstream`)
+  }
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   let pdf = '%PDF-1.4\n'
   const offsets = []
   objects.forEach((body, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${body}\nendobj\n` })
@@ -44,13 +48,11 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true }
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const errors = []
 page.on('pageerror', (e) => {
-  // PDF data URL 的 iframe 内访问 localStorage 会被浏览器拒绝，与业务无关
   const text = String(e)
   if (!text.includes('localStorage') && !text.includes('data:')) errors.push(text)
 })
 await page.addInitScript(({ fileData, docxData }) => {
   // 只注入一次：reload 后要保留刚写入的笔迹，不能被种子数据覆盖。
-  // PDF data URL 的 iframe 内访问 sessionStorage 会抛 SecurityError，直接跳过。
   try {
     if (sessionStorage.getItem('e2e-sketch-seeded')) return
     sessionStorage.setItem('e2e-sketch-seeded', '1')
@@ -88,118 +90,102 @@ const exitSketch = async () => {
   await page.locator('.fr-tool-text', { hasText: '退出手写' }).first().click()
   await page.waitForTimeout(150)
 }
-const drawAt = async (box, fromX, fromY, toX, toY, wait = 120) => {
-  await page.mouse.move(box.x + fromX, box.y + fromY)
+/** 在视口坐标落笔：滚动后不能用页面内 boundingBox（可能已滚出视口） */
+const drawAtViewport = async (x, y, dx, dy, wait = 120) => {
+  await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + toX, box.y + toY, { steps: 10 })
+  await page.mouse.move(x + dx, y + dy, { steps: 10 })
   await page.mouse.up()
   if (wait) await page.waitForTimeout(wait)
 }
+const scrollTop = () => page.locator('.fr-scroll').evaluate((el) => Math.round(el.scrollTop))
 
 await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
-await page.waitForSelector('.fr-embedded .fr-frame', { timeout: 12000 })
+await page.waitForSelector('.fr-embedded .fr-pdf-page', { timeout: 20000 })
 await page.waitForTimeout(300)
 
-// 1) 普通阅读：无草稿画布/工具栏，正文 iframe 可立即操作
-r.readMode = await page.evaluate(() => ({
-  note: document.querySelectorAll('.fr-draft-note').length,
-  layer: document.querySelectorAll('.ds-layer').length,
-  tools: document.querySelectorAll('.ds-tools').length,
-  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
-  // 防回退：父级 height:auto 会让 iframe height:100% 塔缩成默认 150px，PDF 只露出一条
-  frameH: Math.round(document.querySelector('.fr-frame').getBoundingClientRect().height),
-}))
-
-// 2) 进入手写：草稿笔记框不再渲染，画布挂 .fr-paper 覆盖整张纸，PDF iframe 撑满纸张
-await enterSketch()
-r.note = await page.evaluate(() => {
-  const paper = document.querySelector('.fr-paper')
+// 1) 普通阅读：无画布/工具栏，PDF 逐页渲染且滚动容器有完整高度
+r.readMode = await page.evaluate(() => {
   const scroll = document.querySelector('.fr-scroll')
-  const frame = document.querySelector('.fr-frame')
+  return {
+    note: document.querySelectorAll('.fr-draft-note').length,
+    layer: document.querySelectorAll('.ds-layer').length,
+    tools: document.querySelectorAll('.ds-tools').length,
+    pages: document.querySelectorAll('.fr-pdf-page').length,
+    scrollable: scroll.scrollHeight > scroll.clientHeight + 200,
+  }
+})
+
+// 2) 进入手写：草稿框不渲染、画布挂在 .fr-paper 上、工具栏固定右上角
+await enterSketch()
+r.sketch = await page.evaluate(() => {
+  const paper = document.querySelector('.fr-paper')
   const layer = paper.querySelector(':scope > .ds-layer')
   const lr = layer.getBoundingClientRect()
   const pr = paper.getBoundingClientRect()
-  const fr = frame.getBoundingClientRect()
-  const hit = document.elementFromPoint(fr.x + fr.width / 2, fr.y + Math.min(60, fr.height / 2))
-  return {
-    note: document.querySelectorAll('.fr-draft-note').length,
-    scrollBg: getComputedStyle(scroll).backgroundColor,
-    layerOnPaper: layer.parentElement === paper,
-    layerMatchesPaper: Math.abs(lr.width - pr.width) < 4 && Math.abs(lr.height - pr.height) < 4,
-    frameFillsPaper: fr.height >= pr.height - 4,
-    framePe: getComputedStyle(frame).pointerEvents,
-    hitAtFrame: hit ? `${hit.tagName}.${hit.className}`.slice(0, 60) : null,
-  }
-})
-r.tools = await page.evaluate(() => {
   const tools = document.querySelector('.ds-tools')
-  const paper = document.querySelector('.fr-paper')
   const bar = document.querySelector('.fr-bar')
   const box = tools.getBoundingClientRect()
   return {
-    position: getComputedStyle(tools).position,
-    box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width) },
+    note: document.querySelectorAll('.fr-draft-note').length,
+    layerOnPaper: layer.parentElement === paper,
+    layerMatchesPaper: Math.abs(lr.width - pr.width) < 4 && Math.abs(lr.height - pr.height) < 4,
+    paperPointerEvents: getComputedStyle(document.querySelector('.fr-pdf-pages')).pointerEvents,
+    toolsPosition: getComputedStyle(tools).position,
+    toolsY: Math.round(box.y),
     barBottom: Math.round(bar.getBoundingClientRect().bottom),
-    paperRight: Math.round(paper.getBoundingClientRect().right),
     rightGap: Math.round(window.innerWidth - box.right),
-    viewportWidth: window.innerWidth,
   }
 })
-await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 260 })
-await page.waitForTimeout(120)
 r.toolsAfterScrollY = await page.locator('.ds-tools').evaluate((el) => Math.round(el.getBoundingClientRect().y))
 
-// 2b) 手写态「浏览」：画布让出指针事件，PDF 正文可滚轮滚动；再点「书写」恢复落笔
-await page.locator('.ds-tools button[aria-label="浏览 / 滚动文档"]').click()
-await page.waitForTimeout(180)
-r.browsing = await page.evaluate(() => {
-  const frame = document.querySelector('.fr-frame')
-  const r = frame.getBoundingClientRect()
-  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(80, r.height / 2))
+// 2b) 工具栏只保留红色一种；浏览/书写切换按钮已移除
+r.colors = await page.evaluate(() => {
+  const swatches = [...document.querySelectorAll('.qs-color-row .qs-swatch')]
   return {
-    framePe: getComputedStyle(frame).pointerEvents,
-    layerPe: getComputedStyle(document.querySelector('.ds-layer')).pointerEvents,
-    hitAtFrame: hit ? `${hit.tagName}.${hit.className}`.slice(0, 60) : null,
+    count: swatches.length,
+    labels: swatches.map((el) => el.getAttribute('aria-label')),
+    backgrounds: swatches.map((el) => getComputedStyle(el).backgroundColor),
+    browseButtons: document.querySelectorAll('.ds-tools button[aria-label*="浏览"]').length,
   }
 })
-const shotBefore = (await page.locator('.fr-scroll').screenshot()).toString('base64')
-await page.mouse.move(700, 420)
-await page.mouse.wheel(0, 500)
-await page.waitForTimeout(400)
-const shotAfter = (await page.locator('.fr-scroll').screenshot()).toString('base64')
-r.wheelChanged = shotBefore !== shotAfter
-await page.locator('.ds-tools button[aria-label="返回书写"]').click()
-await page.waitForTimeout(180)
-r.backToPen = await page.evaluate(() => ({
-  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
-  layerPe: getComputedStyle(document.querySelector('.ds-layer')).pointerEvents,
-}))
 
-// 3) 核心回归：在 PDF 正文区域画一笔必须落盘且即时显示
-await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 0 })
-await page.waitForTimeout(120)
-const frameBox = await page.locator('.fr-frame').boundingBox()
+// 3) 核心回归：书写态直接滚轮滚动（不需要切换浏览模式），滚动后仍可落笔
+r.scrollBefore = await scrollTop()
+await page.mouse.move(700, 420)
+await page.mouse.wheel(0, 600)
+await page.waitForTimeout(400)
+r.scrollAfter = await scrollTop()
+r.scrollWorks = r.scrollAfter > r.scrollBefore + 100
+r.hitAfterScroll = await page.evaluate(() => {
+  const hit = document.elementFromPoint(480, 300)
+  return hit ? `${hit.tagName}.${String(hit.className).slice(0, 20)}` : ''
+})
+
 r.strokesBefore = await strokeCount('e2e-draft-doc')
-await drawAt(frameBox, 120, 50, 260, 80)
-r.strokesAfterFrame = await strokeCount('e2e-draft-doc')
+await drawAtViewport(480, 300, 140, 25)
+r.strokesAfterScrollDraw = await strokeCount('e2e-draft-doc')
 r.drawnImmediately = (await canvasStats()).nonEmpty
 
-// 3b) 窗口 resize 后继续落笔
+// 3b) 滚回顶部继续落笔 + 窗口 resize 后落笔
+await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 0 })
+await page.waitForTimeout(150)
+await drawAtViewport(480, 300, 130, 20)
+r.strokesAfterTop = await strokeCount('e2e-draft-doc')
 await page.setViewportSize({ width: 1050, height: 695 })
 await page.waitForTimeout(300)
-const frameBox2 = await page.locator('.fr-frame').boundingBox()
-await drawAt(frameBox2, 200, 60, 320, 90)
+await drawAtViewport(380, 280, 120, 25)
 r.strokesAfterResize = await strokeCount('e2e-draft-doc')
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForTimeout(300)
 
 // 4) 切换文档：自动退出手写、无画布/工具栏残留，新文档笔迹独立
 await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc2')
-await page.waitForTimeout(500)
+await page.waitForSelector('.fr-embedded .fr-pdf-page', { timeout: 20000 })
+await page.waitForTimeout(400)
 r.switched = await page.evaluate(() => ({
   layer: document.querySelectorAll('.ds-layer').length,
   tools: document.querySelectorAll('.ds-tools').length,
-  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
 }))
 await enterSketch()
 r.switchedBlank = await canvasStats()
@@ -207,8 +193,8 @@ r.switchedBlank = await canvasStats()
 // 5) 回到原文档 + 刷新：默认不进手写；再进手写后笔迹仍在
 await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
 await page.reload()
-await page.waitForSelector('.fr-embedded .fr-frame', { timeout: 12000 })
-await page.waitForTimeout(300)
+await page.waitForSelector('.fr-embedded .fr-pdf-page', { timeout: 20000 })
+await page.waitForTimeout(400)
 r.afterReloadIdle = await page.evaluate(() => ({
   note: document.querySelectorAll('.fr-draft-note').length,
   layer: document.querySelectorAll('.ds-layer').length,
@@ -223,10 +209,10 @@ await page.waitForTimeout(600)
 await enterSketch()
 const wordPaper = await page.locator('.fr-paper').boundingBox()
 r.wordBefore = await strokeCount('e2e-word-doc')
-await drawAt(wordPaper, 120, 80, 260, 95)
+await drawAtViewport(wordPaper.x + 120, wordPaper.y + 80, 140, 15)
 r.wordAfterFirst = await strokeCount('e2e-word-doc')
 r.wordDrawnImmediately = (await canvasStats()).nonEmpty
-await drawAt(wordPaper, 120, 120, 260, 135)
+await drawAtViewport(wordPaper.x + 120, wordPaper.y + 120, 140, 15)
 r.wordAfterSecond = await strokeCount('e2e-word-doc')
 // 指针在画布外释放：window 级兜底必须收笔落盘
 await page.mouse.move(wordPaper.x + 120, wordPaper.y + 170)
@@ -248,22 +234,19 @@ r.wordAfterReload = await canvasStats()
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
-  && r.readMode.note === 0 && r.readMode.layer === 0 && r.readMode.tools === 0 && r.readMode.framePe === 'auto'
-  && r.readMode.frameH >= 400
-  && r.note.note === 0 && r.note.layerOnPaper && r.note.layerMatchesPaper && r.note.frameFillsPaper
-  && r.note.framePe === 'none' && String(r.note.hitAtFrame).startsWith('CANVAS')
-  && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom
-  && r.tools.rightGap <= 30 && r.tools.box.x > r.tools.paperRight
-  && r.toolsAfterScrollY === r.tools.box.y
-  && r.browsing.framePe === 'auto' && r.browsing.layerPe === 'none' && String(r.browsing.hitAtFrame).startsWith('IFRAME')
-  && r.wheelChanged === true
-  && r.backToPen.framePe === 'none' && r.backToPen.layerPe === 'auto'
-  && r.strokesBefore === 0 && r.strokesAfterFrame === 1 && r.strokesAfterResize === 2 && r.drawnImmediately > 0
-  && r.switched.layer === 0 && r.switched.tools === 0 && r.switched.framePe === 'auto'
-  && r.switchedBlank.nonEmpty === 0
-  && r.afterReloadIdle.note === 0 && r.afterReloadIdle.layer === 0
-  && r.reloaded.cw > 300 && r.reloaded.nonEmpty > 0
+  && r.readMode.note === 0 && r.readMode.layer === 0 && r.readMode.tools === 0
+  && r.readMode.pages === 6 && r.readMode.scrollable === true
+  && r.sketch.note === 0 && r.sketch.layerOnPaper && r.sketch.layerMatchesPaper
+  && r.sketch.paperPointerEvents === 'auto'
+  && r.sketch.toolsPosition === 'fixed' && r.sketch.toolsY >= r.sketch.barBottom
+  && r.sketch.rightGap <= 30 && r.toolsAfterScrollY === r.sketch.toolsY
+  && r.colors.count === 1 && r.colors.labels[0] === '红色画笔' && r.colors.browseButtons === 0
+  && r.scrollWorks === true && String(r.hitAfterScroll).startsWith('CANVAS')
+  && r.strokesBefore === 0 && r.strokesAfterScrollDraw === 1 && r.drawnImmediately > 0
+  && r.strokesAfterTop === 2 && r.strokesAfterResize === 3
+  && r.switched.layer === 0 && r.switched.tools === 0 && r.switchedBlank.nonEmpty === 0
+  && r.afterReloadIdle.note === 0 && r.afterReloadIdle.layer === 0 && r.reloaded.cw > 300 && r.reloaded.nonEmpty > 0
   && r.wordBefore === 0 && r.wordAfterFirst === 1 && r.wordAfterSecond === 2 && r.wordAfterOutsideUp === 3
   && r.wordDrawnImmediately > 0 && r.wordReentered.nonEmpty > 0 && r.wordAfterReload.nonEmpty > 0
-console.log(ok ? '\nE2E PASS: 阅读态零画布/无草稿框正文撑满/正文可批注/Word笔迹即时持久化 验证通过' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: PDF逐页渲染/手写态直接滚动/单色工具栏/落笔与持久化 验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

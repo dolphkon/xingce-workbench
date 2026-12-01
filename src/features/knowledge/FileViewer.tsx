@@ -9,6 +9,7 @@ import { renderMarkdown } from '../../lib/markdown'
 import { formatBytes } from '../../lib/docFile'
 import { parsePptxDeck, type PptxDeck, type PptxPara, type PptxRun, type PptxShape } from '../../lib/pptxSlide'
 import DocSketch from './DocSketch'
+import PdfPages from './PdfPages'
 
 type PreviewKind = 'pdf' | 'image' | 'text' | 'markdown' | 'csv' | 'docx' | 'xlsx' | 'pptx' | 'unknown'
 
@@ -503,17 +504,12 @@ export function FileReader({
   const { content, native, loading, error } = useParsedFile(fileData, kind)
   const [zoom, setZoom] = useState(1)
   const [sketching, setSketching] = useState(false)
-  /** 手写时切到浏览：把指针事件交还正文，PDF 可正常滚轮滚动 / 拖动滚动条 */
-  const [browsing, setBrowsing] = useState(false)
-  const [frameLoading, setFrameLoading] = useState(kind === 'pdf')
   const canSketch = Boolean(sketchKey) && (kind === 'pdf' || kind === 'docx')
 
   // 切换文档必须退出手写态并复位缩放/加载标记，避免上一份文档的画布、工具栏残留
   useEffect(() => {
     setZoom(1)
     setSketching(false)
-    setBrowsing(false)
-    setFrameLoading(kind === 'pdf')
   }, [fileData, fileName, kind, sketchKey])
 
   useEffect(() => {
@@ -560,32 +556,23 @@ export function FileReader({
   )
 
   const body = (
-    <div className={`fr-scroll${sketching ? ' fr-scroll-sketching' : ''}${sketching && browsing ? ' fr-scroll-browsing' : ''}`}>
+    <div className={`fr-scroll${sketching ? ' fr-scroll-sketching' : ''}`}>
       {loading && <div className="fr-loading">正在解析文档…</div>}
       {error && <div className="fr-error">解析失败：{error}</div>}
       {!loading && !error && (
-        <div className={`fr-paper${native ? ' fr-paper-office' : ''}${sketching ? ' fr-paper-sketching' : ''}${sketching && browsing ? ' fr-paper-browsing' : ''}`} style={{ '--fr-zoom': zoom } as CSSProperties}>
+        <div className={`fr-paper${native ? ' fr-paper-office' : ''}${sketching ? ' fr-paper-sketching' : ''}`} style={{ '--fr-zoom': zoom } as CSSProperties}>
           {kind === 'pdf' ? (
-            <>
-              {frameLoading && <div className="fr-frame-loading"><span className="fr-spinner" /> 正在加载 PDF…</div>}
-              <iframe
-                src={`${fileData}#toolbar=0&navpanes=0&view=FitH`}
-                title={title}
-                className={`fr-frame${frameLoading ? ' loading' : ''}`}
-                onLoad={() => setFrameLoading(false)}
-              />
-            </>
+            <PdfPages fileData={fileData} />
           ) : kind === 'image' ? (
             <img src={fileData} alt={title} className="fr-image" />
           ) : native ? (
             <OfficeRenderer request={native} />
           ) : content}
-          {/* 手写态不再渲染独立的草稿笔记框：用户反馈该白框占用正文空间，
-              表现为「PDF 书写被草稿笔记遮挡」。现在整张纸都是书写区，PDF iframe
-              在手写态撑满纸张，Word 正文也保持原排版，画布覆盖其上直接批注。
-              阅读态不渲染画布：PDF iframe 立即可交互，不阻塞加载。 */}
+          {/* 手写态不再渲染独立的草稿笔记框：整张纸都是书写区，画布覆盖页面直接批注。
+              PDF 已改为逐页渲染的普通 canvas，外层滚动容器拥有完整高度，
+              因此书写态下滚轮/滚动条仍可顺畅浏览多页，无需切换浏览模式。 */}
           {canSketch && sketchKey && sketching && (
-            <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} onBrowsingChange={setBrowsing} />
+            <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
           )}
         </div>
       )}

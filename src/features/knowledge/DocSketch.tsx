@@ -3,10 +3,9 @@ import { Icon } from '../../components/ui'
 
 const PREFIX = 'xingce-docsketch-v2-'
 const LEGACY_PREFIX = 'xingce-docsketch-v1-'
+/** 批注只保留红色一种，避免多色切换分散注意力；旧笔迹里的黑/蓝颜色仍可正常显示 */
 const COLORS = [
   { label: '红', value: '#e54545' },
-  { label: '黑', value: '#1f2937' },
-  { label: '蓝', value: '#1c7cff' },
 ]
 type Tool = 'pen' | 'eraser'
 type Point = [number, number] // 归一化坐标 0-1，保证缩放/尺寸变化时笔迹跟随
@@ -57,13 +56,10 @@ export default function DocSketch({
   sketchKey,
   active,
   onExit,
-  onBrowsingChange,
 }: {
   sketchKey: string
   active: boolean
   onExit: () => void
-  /** 浏览模式切换：通知阅读器把 PDF/Word 正文的指针事件交还给文档，便于滚动 */
-  onBrowsingChange?: (browsing: boolean) => void
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -77,8 +73,6 @@ export default function DocSketch({
   const toolRef = useRef<Tool>(tool)
   const [color, setColor] = useState(COLORS[0].value)
   const colorRef = useRef(color)
-  /** 浏览模式：画布让出指针事件，PDF iframe / Word 正文可正常滚轮滚动与拖动滚动条 */
-  const [browsing, setBrowsing] = useState(false)
   const activeRef = useRef(active)
 
   const key = `${PREFIX}${sketchKey}`
@@ -86,10 +80,7 @@ export default function DocSketch({
 
   useEffect(() => { toolRef.current = tool }, [tool])
   useEffect(() => { colorRef.current = color }, [color])
-  useEffect(() => { activeRef.current = active && !browsing }, [active, browsing])
-  useEffect(() => { onBrowsingChange?.(browsing) }, [browsing, onBrowsingChange])
-  // 切换文档/退出手写后回到书写模式，避免下一份文档默认无法落笔
-  useEffect(() => { setBrowsing(false) }, [sketchKey, active])
+  useEffect(() => { activeRef.current = active }, [active])
 
   const save = () => {
     try {
@@ -284,8 +275,8 @@ export default function DocSketch({
     redraw()
   }
 
-  const pickColor = (value: string) => { setColor(value); setTool('pen'); setBrowsing(false) }
-  const selectTool = (next: Tool) => { setTool(next); setBrowsing(false) }
+  const pickColor = (value: string) => { setColor(value); setTool('pen') }
+  const selectTool = (next: Tool) => { setTool(next) }
 
   return (
     <>
@@ -301,12 +292,9 @@ export default function DocSketch({
       </div>
       {active && (
         <div className="ds-tools" onPointerDown={(event) => event.stopPropagation()}>
-          <button className={browsing ? 'active' : ''} onClick={() => setBrowsing((value) => !value)} title={browsing ? '返回书写' : '浏览 / 滚动文档'} aria-label={browsing ? '返回书写' : '浏览 / 滚动文档'}>
-            <Icon name="eye" size={17} /><span>{browsing ? '书写' : '浏览'}</span>
-          </button>
           <button onClick={undo} title="撤销" aria-label="撤销"><Icon name="undo" size={17} /><span>撤销</span></button>
-          <button className={!browsing && tool === 'pen' ? 'active' : ''} onClick={() => selectTool('pen')} title="手写" aria-label="手写"><Icon name="edit" size={17} /><span>手写</span></button>
-          <button className={!browsing && tool === 'eraser' ? 'active' : ''} onClick={() => selectTool('eraser')} title="擦除" aria-label="擦除"><Icon name="eraser" size={17} /><span>擦除</span></button>
+          <button className={tool === 'pen' ? 'active' : ''} onClick={() => selectTool('pen')} title="手写" aria-label="手写"><Icon name="edit" size={17} /><span>手写</span></button>
+          <button className={tool === 'eraser' ? 'active' : ''} onClick={() => selectTool('eraser')} title="擦除" aria-label="擦除"><Icon name="eraser" size={17} /><span>擦除</span></button>
           <div className="qs-color-row" role="group" aria-label="画笔颜色">
             {COLORS.map((item) => (
               <button
