@@ -56,6 +56,11 @@ export default function DocWorkspace({
     onDocSaved?.()
   }, [doc, docId, blocks, onDocSaved])
 
+  // 手机端从正文切回列表时可能不足 800ms，切换前用上一次渲染的 saveNow 立即落盘。
+  const saveNowRef = useRef(saveNow)
+  useEffect(() => { saveNowRef.current = saveNow }, [saveNow])
+  useEffect(() => () => { void saveNowRef.current() }, [docId])
+
   useEffect(() => {
     if (!docId || !doc || isFileDoc) return
     const timer = setTimeout(() => { void saveNow() }, 800)

@@ -26,6 +26,7 @@ const SCRIPTS = [
   'e2e-editor-attach.mjs',
   'e2e-sidebar-collapse.mjs',
   'e2e-sidebar-tree.mjs',
+  'e2e-mobile-knowledge.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {

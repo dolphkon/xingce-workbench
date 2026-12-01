@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Icon, Modal } from '../../components/ui'
+import { useAuth } from '../../lib/auth'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import {
@@ -26,6 +27,33 @@ import type { KnowledgeDoc, KnowledgeFolder } from '../../types'
 const KB_SIDEBAR_KEY = 'xingce-kb-sidebar'
 const KB_EXPANDED_KEY = 'xingce-kb-expanded'
 const KB_SELECTED_KEY = 'xingce-kb-selected'
+const KB_PINNED_KEY = 'xingce-kb-pinned'
+
+type MobileDocGroup = { key: string; label: string; docs: KnowledgeDoc[] }
+
+/** 监听移动端断点；JS 侧同步渲染对应侧栏，避免桌面树与移动分组同时进入 DOM。 */
+function useIsMobile(query = '(max-width: 900px)') {
+  const [mobile, setMobile] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const onChange = (event: MediaQueryListEvent) => setMobile(event.matches)
+    setMobile(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [query])
+  return mobile
+}
+
+/** 手机端「置顶」分组：本地持久化，不改动文档自身的 tags。 */
+function readPinnedState(): string[] {
+  try {
+    const raw = window.localStorage.getItem(KB_PINNED_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 /** 目录折叠状态与选中项本地持久化；区分「从未保存」与「用户把所有目录都收起了」。 */
 function readExpandedState(): { ids: string[]; restored: boolean } {
@@ -48,6 +76,8 @@ export default function KnowledgePage() {
   const { items: folders, refresh: refreshFolders } = useCollection('folders')
   const [searchParams, setSearchParams] = useSearchParams()
   const activeDocId = searchParams.get('doc') || undefined
+  const isMobile = useIsMobile()
+  const { user } = useAuth()
 
   const initialExpanded = useRef(readExpandedState()).current
   const [keyword, setKeyword] = useState('')
@@ -56,8 +86,8 @@ export default function KnowledgePage() {
   })
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initialExpanded.ids))
   const [sidebarOpen, setSidebarOpen] = useState(() => {
-    // 手机端每次进入默认展开文档列表（列表是唯一入口，收起后用户看不到文档）
-    if (window.innerWidth <= 900) return true
+    // 手机端：未打开文档时展示列表作为入口；已打开文档则正文全屏
+    if (isMobile) return !activeDocId
     try {
       const saved = window.localStorage.getItem(KB_SIDEBAR_KEY)
       return saved === null ? true : saved === '1'
@@ -78,6 +108,8 @@ export default function KnowledgePage() {
   const [moveFolderTarget, setMoveFolderTarget] = useState('')
   const [renamingDoc, setRenamingDoc] = useState<KnowledgeDoc | null>(null)
   const [renameValue, setRenameValue] = useState('')
+  const [pinnedIds, setPinnedIds] = useState<string[]>(readPinnedState)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [moveTarget, setMoveTarget] = useState<string>(UNCATEGORIZED_ID)
   const [deletingDoc, setDeletingDoc] = useState<KnowledgeDoc | null>(null)
   // 有保存过的折叠状态就跳过「首次全展开」，true 表示已初始化/无需再展开
@@ -113,6 +145,33 @@ export default function KnowledgePage() {
       `${doc.title} ${folderPath(doc.folderId, folders)} ${doc.content} ${doc.fileName ?? ''} ${doc.tags.join(' ')}`.toLowerCase().includes(q)
     ).sort((a, b) => b.updatedAt - a.updatedAt)
   }, [docs, folders, keyword])
+
+  /** 手机端文档管理：置顶 / 7 天内 / 历史月份，视觉对齐参考截图。 */
+  const mobileGroups = useMemo<MobileDocGroup[]>(() => {
+    const now = Date.now()
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000
+    const sorted = [...docs].sort((a, b) => b.updatedAt - a.updatedAt)
+    const pinned = sorted.filter((doc) => pinnedIds.includes(doc.id))
+    const rest = sorted.filter((doc) => !pinnedIds.includes(doc.id))
+    const recent = rest.filter((doc) => doc.updatedAt >= weekAgo)
+    const older = rest.filter((doc) => doc.updatedAt < weekAgo)
+    const byMonth = new Map<string, KnowledgeDoc[]>()
+    older.forEach((doc) => {
+      const date = new Date(doc.updatedAt)
+      const label = `${date.getFullYear()}年${date.getMonth() + 1}月`
+      const bucket = byMonth.get(label) ?? []
+      bucket.push(doc)
+      byMonth.set(label, bucket)
+    })
+    const groups: MobileDocGroup[] = []
+    if (pinned.length) groups.push({ key: 'pinned', label: '置顶', docs: pinned })
+    if (recent.length) groups.push({ key: 'recent', label: '7 天内', docs: recent })
+    Array.from(byMonth.entries())
+      .sort(([a], [b]) => b.localeCompare(a, 'zh-CN', { numeric: true }))
+      .forEach(([label, list]) => groups.push({ key: label, label, docs: list }))
+    if (!groups.length) groups.push({ key: 'empty', label: '全部文档', docs: [] })
+    return groups
+  }, [docs, pinnedIds])
 
   /** 顶部排序按钮：名称（中文友好 collator）/ 最近更新 */
   const sortDocs = useCallback((list: KnowledgeDoc[]) => {
@@ -190,37 +249,38 @@ export default function KnowledgePage() {
     setSidebarOpen((prev) => {
       const next = !prev
       // 手机端状态不持久化，避免与桌面偏好互相锁死
-      if (window.innerWidth > 900) {
+      if (!isMobile) {
         try { window.localStorage.setItem(KB_SIDEBAR_KEY, next ? '1' : '0') } catch { /* 忽略写失败 */ }
       }
       return next
     })
+    if (!sidebarOpen) setMobileMenuOpen(false)
   }
 
   // 手机端：Esc 收起文档列表；跨断点切换时自动适配
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && window.innerWidth <= 900) setSidebarOpen(false)
-    }
-    let wasMobile = window.innerWidth <= 900
-    const onResize = () => {
-      const mobile = window.innerWidth <= 900
-      if (mobile === wasMobile) return
-      wasMobile = mobile
-      if (mobile) setSidebarOpen(true)
-      else {
-        let saved: string | null = null
-        try { saved = window.localStorage.getItem(KB_SIDEBAR_KEY) } catch { /* 忽略 */ }
-        setSidebarOpen(saved !== '0')
+      if (event.key === 'Escape' && isMobile) {
+        setSidebarOpen(false)
+        setMobileMenuOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', onResize)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isMobile])
+
+  const wasMobile = useRef(isMobile)
+  useEffect(() => {
+    if (wasMobile.current === isMobile) return
+    wasMobile.current = isMobile
+    setMobileMenuOpen(false)
+    if (isMobile) setSidebarOpen(!activeDocId)
+    else {
+      let saved: string | null = null
+      try { saved = window.localStorage.getItem(KB_SIDEBAR_KEY) } catch { /* 忽略 */ }
+      setSidebarOpen(saved !== '0')
     }
-  }, [])
+  }, [isMobile, activeDocId])
 
   const toggleFolder = (id: string) => {
     setExpanded((prev) => {
@@ -297,14 +357,15 @@ export default function KnowledgePage() {
 
   const openDoc = useCallback((id: string) => {
     withParams((next) => { next.set('doc', id); next.delete('read') })
-    if (window.innerWidth <= 900) setSidebarOpen(false)
-  }, [withParams])
+    // 手机端打开文档后收起抽屉，正文占满视口
+    if (isMobile) { setSidebarOpen(false); setMobileMenuOpen(false) }
+  }, [withParams, isMobile])
 
   const closeDoc = useCallback(() => {
     withParams((next) => { next.delete('doc'); next.delete('read') })
     // 手机端关闭文档后回到文档列表，避免落到没有入口的空状态
-    if (window.innerWidth <= 900) setSidebarOpen(true)
-  }, [withParams])
+    if (isMobile) setSidebarOpen(true)
+  }, [withParams, isMobile])
 
   const onDocSaved = useCallback(() => { refresh() }, [refresh])
   const onDocDeleted = useCallback(() => { closeDoc(); refresh() }, [closeDoc, refresh])
@@ -495,6 +556,36 @@ export default function KnowledgePage() {
     )
   }
 
+  /** 手机端「置顶」状态：只写本地偏好，不污染文档 tags。 */
+  const togglePin = (doc: KnowledgeDoc) => {
+    const willPin = !pinnedIds.includes(doc.id)
+    const next = willPin ? [...pinnedIds, doc.id] : pinnedIds.filter((id) => id !== doc.id)
+    setPinnedIds(next)
+    try { window.localStorage.setItem(KB_PINNED_KEY, JSON.stringify(next)) } catch { /* 忽略写失败 */ }
+    setToast(willPin ? '已置顶' : '已取消置顶')
+  }
+
+  const renderMobileDocRow = (doc: KnowledgeDoc): ReactNode => {
+    const label = doc.title || doc.fileName || '未命名文档'
+    const pinned = pinnedIds.includes(doc.id)
+    return (
+      <div className={`fw-mobile-doc-row${activeDocId === doc.id ? ' active' : ''}`} key={`mobile-${doc.id}`}
+        data-doc-id={doc.id}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          openTreeMenu('doc', doc.id, event.clientX, event.clientY)
+        }}>
+        <button className="fw-mobile-doc-main" onClick={() => openDoc(doc.id)} title={label}>
+          <span>{label}</span>
+        </button>
+        <button className={`fw-mobile-pin${pinned ? ' active' : ''}`} title={pinned ? '取消置顶' : '置顶'}
+          aria-label={pinned ? '取消置顶' : '置顶'} onClick={() => togglePin(doc)}>
+          <Icon name="bookmark" size={15} />
+        </button>
+      </div>
+    )
+  }
+
   const renderFolder = (folder: TreeFolder, depth: number): ReactNode => {
     const docsHere = sortDocs(docs.filter((doc) => doc.folderId === folder.id))
     const children = [...folder.children].sort((a, b) => byName(a.name, b.name))
@@ -543,69 +634,123 @@ export default function KnowledgePage() {
       <input ref={uploadInputRef} type="file" multiple style={{ display: 'none' }}
         onChange={(event) => { void handleFolderUpload(event) }} aria-label="上传本地文件到文件夹" />
       <aside className={`fw-sidebar${sidebarOpen ? '' : ' collapsed'}`}>
-        <div className="fw-side-head">
-          {/* Obsidian 文件资源管理器顶部工具条：新建笔记 / 新建文件夹 / 排序 / 文档节点显隐 / 折叠全部 */}
-          <div className="fw-side-tools">
-            <button className="fw-new-doc" title="新建笔记" onClick={() => void openNewDoc()}><Icon name="notepad" size={16} /></button>
-            <button className="fw-new-folder" title="新建文件夹" onClick={() => openCreateFolder(isFolderSelected ? selected : null)}><Icon name="folderplus" size={16} /></button>
-            <button title={sortMode === 'name' ? '当前按名称排序，点按改为按更新时间' : '当前按更新时间排序，点按改为按名称'}
-              onClick={() => setSortMode((prev) => prev === 'name' ? 'updated' : 'name')}><Icon name="sort" size={16} /></button>
-            <button className={showDocNodes ? 'active' : ''} title={showDocNodes ? '隐藏文档节点' : '显示文档节点'}
-              onClick={() => setShowDocNodes((prev) => !prev)}><Icon name="panels" size={16} /></button>
-            <button title="折叠全部文件夹" onClick={() => setExpanded(new Set())}><Icon name="collapse" size={16} /></button>
-          </div>
-          <button className="fw-side-toggle" onClick={toggleSidebar} title={sidebarOpen ? '收起文件栏' : '展开文件栏'}>
-            <Icon name={sidebarOpen ? 'back' : 'chevron'} size={15} />
-          </button>
-          <button className="fw-side-mobile-close" onClick={toggleSidebar} aria-label="关闭文档列表" title="关闭文档列表">
-            <Icon name="x" size={16} />
-          </button>
-        </div>
-        <div className="fw-side-search">
-          <Icon name="search" size={14} />
-          <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档…" aria-label="搜索文档" />
-          {keyword && <button title="清空" onClick={() => setKeyword('')}><Icon name="x" size={13} /></button>}
-        </div>
-        <Link className="fw-side-online-practice" to="/question-bank" title="进入在线题库">
-          <Icon name="play" size={15} /> 在线题库 <Icon name="chevron" size={13} />
-        </Link>
-        <div className="fw-tree">
-          {keyword.trim() ? (
-            <>
-              <div className="fw-tree-section">搜索结果 · {searchResults.length}</div>
-              {searchResults.length === 0
-                ? <div className="fw-tree-empty">没有匹配的文档</div>
-                : searchResults.map((doc) => renderDocRow(doc, 0))}
-            </>
-          ) : (
-            <>
-              <div className={`fw-root-row${selected === ALL_DOCS_ID ? ' active' : ''}`}>
-                <button onClick={() => setSelected(ALL_DOCS_ID)}><Icon name="book" size={14} /> <span>全部文档</span></button>
-                <span className="fw-count">{docs.length}</span>
+        {isMobile ? (
+          <>
+            <div className="fw-mobile-side-head">
+              <div className="fw-mobile-side-top">
+                <div className="fw-side-search">
+                  <Icon name="search" size={16} />
+                  <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档内容…" aria-label="搜索文档" />
+                  {keyword && <button title="清空" onClick={() => setKeyword('')}><Icon name="x" size={13} /></button>}
+                </div>
+                <button className="fw-mobile-side-close" onClick={toggleSidebar} aria-label="关闭文档列表" title="关闭文档列表">
+                  <Icon name="x" size={17} />
+                </button>
               </div>
-              <div className={`fw-root-row${selected === UNCATEGORIZED_ID ? ' active' : ''}`}>
-                <button onClick={() => setSelected(UNCATEGORIZED_ID)}><Icon name="folder" size={14} /> <span>未分类</span></button>
-                <span className="fw-count">{uncategorizedCount}</span>
-                <span className="fw-row-ops">
-                  <button title="在未分类中新建文档" onClick={() => void openNewDoc(null)}><Icon name="file" size={12} /></button>
-                </span>
+              <div className="fw-mobile-actions">
+                <button onClick={() => void openNewDoc()}><Icon name="notepad" size={15} /> 新建文档</button>
+                <button onClick={() => openCreateFolder()}><Icon name="folderplus" size={15} /> 新建文件夹</button>
               </div>
-              {selected === UNCATEGORIZED_ID && showDocNodes && <div className="fw-tree-section">未分类文档</div>}
-              {selected === UNCATEGORIZED_ID
-                ? (showDocNodes ? sortDocs(docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId))).map((doc) => renderDocRow(doc, 0)) : null)
-                : (
-                  <>
-                    <div className="fw-tree-section">文件夹</div>
-                    {tree.map((folder) => renderFolder(folder, 0))}
-                    {!loading && tree.length === 0 && <div className="fw-tree-empty">还没有文件夹，点击上方 + 新建</div>}
-                  </>
-                )}
-            </>
-          )}
-        </div>
-        <div className="fw-side-foot">
-          <span className="small light">{docs.length} 篇文档 · {folders.length} 个文件夹</span>
-        </div>
+            </div>
+            <div className="fw-tree fw-mobile-tree">
+              {keyword.trim() ? (
+                <>
+                  <div className="fw-mobile-group-label"><span>搜索结果 · {searchResults.length}</span></div>
+                  {searchResults.length === 0
+                    ? <div className="fw-tree-empty">没有匹配的文档</div>
+                    : searchResults.map((doc) => renderMobileDocRow(doc))}
+                </>
+              ) : mobileGroups.map((group) => (
+                <section className="fw-mobile-group" key={group.key}>
+                  <div className="fw-mobile-group-label">
+                    <span>{group.label}</span>
+                    {group.key === 'pinned' && <Icon name="bookmark" size={14} />}
+                  </div>
+                  {group.docs.length === 0
+                    ? <div className="fw-tree-empty">还没有文档，点击上方「新建文档」</div>
+                    : group.docs.map((doc) => renderMobileDocRow(doc))}
+                </section>
+              ))}
+            </div>
+            <div className="fw-mobile-side-foot">
+              <span className="fw-mobile-avatar">{user?.name?.slice(0, 1) ?? '行'}</span>
+              <span className="fw-mobile-user">{user?.name ?? '本地知识库'}</span>
+              <button className="fw-mobile-more" onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-label="更多操作" title="更多操作"><Icon name="more" size={18} /></button>
+              {mobileMenuOpen && (
+                <div className="fw-mobile-menu" onClick={(event) => event.stopPropagation()}>
+                  <button onClick={() => { setMobileMenuOpen(false); void openNewDoc() }}><Icon name="notepad" size={15} /> 新建文档</button>
+                  <button onClick={() => { setMobileMenuOpen(false); openCreateFolder() }}><Icon name="folderplus" size={15} /> 新建文件夹</button>
+                  <Link to="/" onClick={() => { setMobileMenuOpen(false); setSidebarOpen(false) }}><Icon name="home" size={15} /> 返回总览</Link>
+                  <Link to="/question-bank" onClick={() => { setMobileMenuOpen(false); setSidebarOpen(false) }}><Icon name="play" size={15} /> 在线题库</Link>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="fw-side-head">
+              {/* Obsidian 文件资源管理器顶部工具条：新建笔记 / 新建文件夹 / 排序 / 文档节点显隐 / 折叠全部 */}
+              <div className="fw-side-tools">
+                <button className="fw-new-doc" title="新建笔记" onClick={() => void openNewDoc()}><Icon name="notepad" size={16} /></button>
+                <button className="fw-new-folder" title="新建文件夹" onClick={() => openCreateFolder(isFolderSelected ? selected : null)}><Icon name="folderplus" size={16} /></button>
+                <button title={sortMode === 'name' ? '当前按名称排序，点按改为按更新时间' : '当前按更新时间排序，点按改为按名称'}
+                  onClick={() => setSortMode((prev) => prev === 'name' ? 'updated' : 'name')}><Icon name="sort" size={16} /></button>
+                <button className={showDocNodes ? 'active' : ''} title={showDocNodes ? '隐藏文档节点' : '显示文档节点'}
+                  onClick={() => setShowDocNodes((prev) => !prev)}><Icon name="panels" size={16} /></button>
+                <button title="折叠全部文件夹" onClick={() => setExpanded(new Set())}><Icon name="collapse" size={16} /></button>
+              </div>
+              <button className="fw-side-toggle" onClick={toggleSidebar} title={sidebarOpen ? '收起文件栏' : '展开文件栏'}>
+                <Icon name={sidebarOpen ? 'back' : 'chevron'} size={15} />
+              </button>
+            </div>
+            <div className="fw-side-search">
+              <Icon name="search" size={14} />
+              <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档…" aria-label="搜索文档" />
+              {keyword && <button title="清空" onClick={() => setKeyword('')}><Icon name="x" size={13} /></button>}
+            </div>
+            <Link className="fw-side-online-practice" to="/question-bank" title="进入在线题库">
+              <Icon name="play" size={15} /> 在线题库 <Icon name="chevron" size={13} />
+            </Link>
+            <div className="fw-tree">
+              {keyword.trim() ? (
+                <>
+                  <div className="fw-tree-section">搜索结果 · {searchResults.length}</div>
+                  {searchResults.length === 0
+                    ? <div className="fw-tree-empty">没有匹配的文档</div>
+                    : searchResults.map((doc) => renderDocRow(doc, 0))}
+                </>
+              ) : (
+                <>
+                  <div className={`fw-root-row${selected === ALL_DOCS_ID ? ' active' : ''}`}>
+                    <button onClick={() => setSelected(ALL_DOCS_ID)}><Icon name="book" size={14} /> <span>全部文档</span></button>
+                    <span className="fw-count">{docs.length}</span>
+                  </div>
+                  <div className={`fw-root-row${selected === UNCATEGORIZED_ID ? ' active' : ''}`}>
+                    <button onClick={() => setSelected(UNCATEGORIZED_ID)}><Icon name="folder" size={14} /> <span>未分类</span></button>
+                    <span className="fw-count">{uncategorizedCount}</span>
+                    <span className="fw-row-ops">
+                      <button title="在未分类中新建文档" onClick={() => void openNewDoc(null)}><Icon name="file" size={12} /></button>
+                    </span>
+                  </div>
+                  {selected === UNCATEGORIZED_ID && showDocNodes && <div className="fw-tree-section">未分类文档</div>}
+                  {selected === UNCATEGORIZED_ID
+                    ? (showDocNodes ? sortDocs(docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId))).map((doc) => renderDocRow(doc, 0)) : null)
+                    : (
+                      <>
+                        <div className="fw-tree-section">文件夹</div>
+                        {tree.map((folder) => renderFolder(folder, 0))}
+                        {!loading && tree.length === 0 && <div className="fw-tree-empty">还没有文件夹，点击上方 + 新建</div>}
+                      </>
+                    )}
+                </>
+              )}
+            </div>
+            <div className="fw-side-foot">
+              <span className="small light">{docs.length} 篇文档 · {folders.length} 个文件夹</span>
+            </div>
+          </>
+        )}
       </aside>
 
       {sidebarOpen && <div className="fw-side-backdrop" onClick={toggleSidebar} aria-hidden="true" />}
@@ -614,12 +759,13 @@ export default function KnowledgePage() {
       )}
 
       <main className={`fw-main${activeDoc?.kind === 'file' && activeDoc.fileData ? ' flat-file' : ''}`}>
-        <div className="fw-mobile-bar">
-          <button className="fw-mobile-list-btn" onClick={toggleSidebar} aria-label="打开文档列表">
-            <Icon name="book" size={16} /> 文档列表 <span className="fw-mobile-count">{docs.length}</span>
-          </button>
-          <span className="fw-mobile-bar-title">知识库</span>
-        </div>
+        {isMobile && (
+          <div className="fw-mobile-bar">
+            <button className="fw-mobile-list-btn" onClick={toggleSidebar} aria-label="打开文档列表" title="打开文档列表">
+              <Icon name="list" size={19} />
+            </button>
+          </div>
+        )}
         {error && <div className="error-banner">{error}</div>}
         <DocWorkspace
           docId={activeDocId}
