@@ -40,18 +40,37 @@ r.lastFocused = await blocks.last().locator('.kb-be-content').evaluate((el) => d
 r.emptyPlaceholders = await page.locator('.kb-be-content:empty').evaluateAll((els) =>
   els.map((el) => getComputedStyle(el, '::before').content))
 
-// 空文本行只保留光标：hover 时块操作 gutter 仍隐藏（拖拽手柄 / + 不干扰）
+// 空文本行只保留光标：红框标记的手柄 / + / × 一律不渲染
 const lastBlock = blocks.last()
 await lastBlock.locator('.kb-be-content').hover()
 await page.waitForTimeout(150)
-r.emptyGutterOpacity = await lastBlock.locator('.kb-be-gutter').evaluate((el) => getComputedStyle(el).opacity)
+r.blockOpsIdle = await page.locator('.kb-be-gutter, .kb-be-handle, .kb-be-add, .kb-be-delete').count()
 r.emptyLineClass = await lastBlock.evaluate((el) => el.classList.contains('kb-be-empty-line'))
 
-// 空块输入 / 仍能唤出基础块菜单（唯一调起入口）
+// 空块输入 / 仍能唤出工具列表，且继续输入不丢字、不打断光标
 await lastBlock.locator('.kb-be-content').click()
 await page.keyboard.type('/')
 await page.waitForTimeout(150)
 r.slashMenuOnEmpty = await page.locator('.kb-be-slash').count()
+r.blockOpsWithSlash = await page.locator('.kb-be-gutter, .kb-be-handle, .kb-be-add, .kb-be-delete').count()
+await page.keyboard.type('标题')
+await page.waitForTimeout(150)
+r.slashMenuFiltered = await page.locator('.kb-be-slash').count()
+r.slashFilterNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
+r.textWithSlash = await lastBlock.locator('.kb-be-content').innerText()
+await page.keyboard.press('Escape')
+await page.waitForTimeout(100)
+r.textAfterSlashEscape = await lastBlock.locator('.kb-be-content').innerText()
+
+// 无悬浮控件后，排序/删除改由不占用打字键位的快捷键保留
+await page.locator('.kb-be-content').first().click()
+await page.keyboard.press('ControlOrMeta+Alt+ArrowDown')
+await page.waitForTimeout(150)
+r.orderAfterMove = await page.locator('.kb-be-content').allInnerTexts()
+r.movedDown = r.orderAfterMove[1] === '第一行内容'
+await page.keyboard.press('ControlOrMeta+Shift+Backspace')
+await page.waitForTimeout(150)
+r.blocksAfterDelete = await blocks.count()
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
@@ -62,8 +81,11 @@ const ok = errors.length === 0
   && noHints
   && r.afterEmptyEnters === 6
   && r.lastFocused === true
-  && r.emptyGutterOpacity === '0'
+  && r.blockOpsIdle === 0 && r.blockOpsWithSlash === 0
   && r.emptyLineClass === true
-  && r.slashMenuOnEmpty === 1
+  && r.slashMenuOnEmpty === 1 && r.slashMenuFiltered === 1
+  && r.textWithSlash === '/标题' && r.textAfterSlashEscape === '/标题'
+  && ['一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashFilterNames.includes(name))
+  && r.movedDown === true && r.blocksAfterDelete === 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

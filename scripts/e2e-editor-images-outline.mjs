@@ -18,6 +18,15 @@ await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
 
 const r = {}
 const blocks = page.locator('.kb-be-editor .kb-be-block')
+// 悬浮块控件已移除：新增块走 Enter，排序/删除走快捷键
+const appendTextBlock = async () => {
+  const last = page.locator('.kb-be-content, .kb-be-caption').last()
+  await last.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(120)
+}
+r.blockControls = await page.locator('.kb-be-gutter, .kb-be-handle, .kb-be-add, .kb-be-delete').count()
 // 文档信息功能已移除：入口与面板都不应再渲染
 r.noDocInfo = await page.locator('[title="文档信息"], .fw-info-panel').count() === 0
 
@@ -42,7 +51,7 @@ r.h4Count = await page.locator('.kb-be-content-h4').count()
 r.h4InOutline = (await page.locator('.fw-outline-item').allInnerTexts()).includes('四级标题测试')
 
 // 3) 斜杠菜单插入图片块，填 URL 显示图片；删除按钮 + 拖拽手柄可见，文件名说明不出现
-await page.locator('.kb-be-add').last().click({ force: true })
+await appendTextBlock()
 await page.waitForTimeout(120)
 await page.locator('.kb-be-content').last().click()
 await page.keyboard.type('/插入图片')
@@ -108,7 +117,7 @@ r.inlineAfterDelete = await page.locator('.kb-inline-img').count()
 r.htmlClean = !/kb-inline-img-bar|kb-inline-img-grip|kb-be-image-grip/.test(await page.locator('.kb-be-content').first().innerHTML())
 
 // 6) markdown 快捷输入标题 → 右侧大纲生成、点击跳转高亮
-await page.locator('.kb-be-add').last().click({ force: true })
+await appendTextBlock()
 await page.waitForTimeout(150)
 await blocks.last().locator('.kb-be-content').click()
 await page.keyboard.type('# 测试章节标题')
@@ -120,7 +129,7 @@ await page.waitForTimeout(200)
 r.outlineActive = await page.locator('.fw-outline-item.active').count()
 
 // 7) 选中文字插入超链接：弹层回车路径要生成带 target/rel 的 a 标签
-await page.locator('.kb-be-add').last().click({ force: true })
+await appendTextBlock()
 await page.waitForTimeout(120)
 const linkBlock = blocks.last().locator('.kb-be-content')
 await linkBlock.click()
@@ -144,7 +153,7 @@ r.linkOk = /<a[^>]+href="https:\/\/example\.com"/.test(r.linkHtml)
 
 // 8) 斜杠插入超链接：必须内联在当前光标行，不新建块、不换行
 const beforeSlashCount = await page.locator('.kb-be-block').count()
-await page.locator('.kb-be-add').last().click({ force: true })
+await appendTextBlock()
 await page.waitForTimeout(120)
 const slashLinkBlock = blocks.last().locator('.kb-be-content')
 await slashLinkBlock.click()
@@ -163,7 +172,7 @@ r.slashLinkOk = /^前置<a[^>]+href="https:\/\/example\.org\/path"[^>]*>哈哈<\
 r.slashNoExtraBlock = (await page.locator('.kb-be-block').count()) === beforeSlashCount + 1
 
 // 9) 统一颜色入口：一个按钮打开双分区色板 + 两个自定义拾色器，文字色/背景色均写入块 HTML
-await page.locator('.kb-be-add').last().click({ force: true })
+await appendTextBlock()
 await page.waitForTimeout(120)
 const colorBlock = blocks.last().locator('.kb-be-content')
 await colorBlock.click()
@@ -204,7 +213,7 @@ r.htmlCleanAfterReload = !/kb-inline-img-bar|kb-inline-img-grip|kb-be-image-grip
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
-const ok = errors.length === 0 && r.noDocInfo
+const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && ['正文', '一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashNames.includes(name))
   && r.h4Count === 1 && r.h4InOutline
   && r.linkOk && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2

@@ -367,20 +367,16 @@ interface BlockItemProps {
   /** 可作为附件引用的文件类文档 */
   fileDocs: KnowledgeDoc[]
   slashActive: boolean
-  dragOver: boolean
   onUpdate: (patch: Partial<DocBlock>) => void
   onDelete: () => void
   /** 无内容时按空格：还原为普通文本块 */
   onRestoreToText: () => void
   /** 光标在列表项正文起点按退格：取消列表块类型但保留正文 */
   onExitList: () => void
-  onInsertAfter: (type?: BlockType) => void
+  /** Ctrl/Cmd+Alt+↑/↓ 调整块顺序，替代悬浮拖拽手柄 */
+  onMove: (delta: -1 | 1) => void
   onEnter: () => void
   onSlash: (state: SlashState | null) => void
-  onDragStart: (id: string) => void
-  onDragEnd: () => void
-  onDragOver: (id: string) => void
-  onDrop: (fromId: string, toId: string) => void
   onNavigateDoc: (id: string) => void
   /** 斜杠插入附件后自动展开上传面板 */
   autoOpenAttach: boolean
@@ -399,8 +395,8 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, numberLabel, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onExitList, onInsertAfter, onEnter,
-  onSlash, onDragStart, onDragEnd, onDragOver, onDrop, onNavigateDoc,
+  block, total, numberLabel, docs, fileDocs, slashActive, onUpdate, onDelete, onRestoreToText, onExitList, onMove, onEnter,
+  onSlash, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
   const ref = useRef<HTMLDivElement>(null)
@@ -677,6 +673,19 @@ function BlockItem({
     // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
     const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
     if (onWrapper && event.target !== event.currentTarget) return
+    // 无悬浮块控件后，用不占用打字键位的快捷键保留排序与删除能力。
+    if (event.altKey && (event.metaKey || event.ctrlKey) && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault()
+      event.stopPropagation()
+      onMove(event.key === 'ArrowUp' ? -1 : 1)
+      return
+    }
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Backspace') {
+      event.preventDefault()
+      event.stopPropagation()
+      onDelete()
+      return
+    }
     // 光标位于列表正文起点（视觉上紧跟序号）时按退格：取消列表块类型，正文原样保留。
     // 序号不在 contentEditable 内，浏览器默认行为在这里无字符可删，需要显式接管。
     if (event.key === 'Backspace' && ['number', 'bullet', 'todo'].includes(block.type)) {
@@ -972,18 +981,10 @@ function BlockItem({
   }
 
   return (
-    <div className={`kb-be-block kb-be-${block.type}${dragOver ? ' drag-over' : ''}${block.type === 'text' && !(block.text ?? '').trim() ? ' kb-be-empty-line' : ''}`}
+    <div className={`kb-be-block kb-be-${block.type}${block.type === 'text' && !(block.text ?? '').trim() ? ' kb-be-empty-line' : ''}`}
       data-block-id={block.id}
       tabIndex={!isRich && block.type !== 'attachment' ? 0 : undefined}
-      onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}
-      onDragOver={(e) => { e.preventDefault(); onDragOver(block.id) }}
-      onDrop={(e) => { e.preventDefault(); onDrop(e.dataTransfer.getData('text/plain'), block.id) }}>
-      <div className="kb-be-gutter">
-        <button className="kb-be-handle" draggable title="拖拽排序"
-          onDragStart={(e) => { e.dataTransfer.setData('text/plain', block.id); e.dataTransfer.effectAllowed = 'move'; onDragStart(block.id) }}
-          onDragEnd={onDragEnd}>⠿</button>
-        <button className="kb-be-add" title="在下方插入文本块" onClick={() => onInsertAfter()}>+</button>
-      </div>
+      onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}>
       <div className="kb-be-main">
         {block.type === 'todo' && (
           <input type="checkbox" className="kb-be-check" checked={Boolean(block.checked)}
@@ -1023,7 +1024,6 @@ function BlockItem({
             onInput={handleInput} onKeyDown={handleKeyDown} />
         ) : renderSpecial()}
       </div>
-      <button className="kb-be-delete" title="删除块" onClick={onDelete}>×</button>
     </div>
   )
 }
@@ -1097,8 +1097,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
   const [lastTextColor, setLastTextColor] = useState<string | null>(null)
   const [lastBgColor, setLastBgColor] = useState<string | null>(null)
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [viewingFile, setViewingFile] = useState<DocAttachment | null>(null)
   const [viewingImage, setViewingImage] = useState<{ src: string; alt: string } | null>(null)
 
@@ -1288,16 +1286,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     })
   }
 
-  const insertAfter = (id: string, type: BlockType = 'text') => {
-    const index = blocksRef.current.findIndex((block) => block.id === id)
-    if (index < 0) return
-    const block = makeBlock(type)
-    const next = [...blocksRef.current]
-    next.splice(index + 1, 0, block)
-    commit(next)
-    focusBlock(block.id)
-  }
-
   const deleteBlock = (id: string) => {
     const index = blocksRef.current.findIndex((block) => block.id === id)
     if (index < 0) return
@@ -1395,17 +1383,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(newBlock.id)
   }
 
-  const moveBlock = (fromId: string, toId: string) => {
-    if (!fromId || fromId === toId) return
+  /** 块排序：无悬浮手柄后由 Ctrl/Cmd+Alt+↑/↓ 触发，保持撤销栈一致 */
+  const reorderBlock = (id: string, delta: -1 | 1) => {
+    const index = blocksRef.current.findIndex((block) => block.id === id)
+    const target = index + delta
+    if (index < 0 || target < 0 || target >= blocksRef.current.length) return
     const next = [...blocksRef.current]
-    const from = next.findIndex((block) => block.id === fromId)
-    const to = next.findIndex((block) => block.id === toId)
-    if (from < 0 || to < 0) return
-    const [item] = next.splice(from, 1)
-    next.splice(to, 0, item)
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
     commit(next)
-    setDragId(null)
-    setDragOverId(null)
+    focusBlock(id)
   }
 
   const applySlashItem = (item: SlashItem) => {
@@ -1773,18 +1760,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           onMention={setMention}
           onOpenFile={(att) => setViewingFile(att)}
           onOpenImage={(src, alt) => setViewingImage({ src, alt })}
-          dragOver={dragOverId === block.id && dragId !== block.id}
           onUpdate={(patch) => updateBlock(block.id, patch)}
           onDelete={() => deleteBlock(block.id)}
           onRestoreToText={() => restoreToText(block.id)}
           onExitList={() => exitList(block.id)}
-          onInsertAfter={(type) => insertAfter(block.id, type)}
+          onMove={(delta) => reorderBlock(block.id, delta)}
           onEnter={() => handleEnter(block)}
           onSlash={setSlash}
-          onDragStart={setDragId}
-          onDragEnd={() => { setDragId(null); setDragOverId(null) }}
-          onDragOver={setDragOverId}
-          onDrop={moveBlock}
           onNavigateDoc={(docId) => onNavigateDoc?.(docId)}
           updateCell={(row, col, value) => {
             const rows = (block.rows ?? []).map((cells, r) => cells.map((cell, c) => r === row && c === col ? value : cell))
@@ -1798,7 +1780,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       {slash && (
         <div className="kb-be-slash" style={{ left: slash.left, top: slash.top }}
           onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-          <div className="kb-be-slash-head">{slash.context === 'text' ? '文字后插入' : '基础块与插入'}</div>
+          <div className="kb-be-slash-head">工具列表</div>
           {filteredSlash.length === 0 ? <div className="kb-be-slash-empty">没有匹配的块类型</div> : filteredSlash.map((item, index) => (
             <button key={item.id} className={`kb-be-slash-item${index === slashIndex ? ' active' : ''}`}
               onMouseEnter={() => setSlashIndex(index)} onClick={() => applySlashItem(item)}>

@@ -813,19 +813,8 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 /* ---------- FlowUs 式块编辑器（作用域隔离） ---------- */
 .kb-be-editor { width: 100%; max-width: 720px; margin: 0 auto; font-size: calc(15px * var(--font-scale)); color: var(--text); }
 .kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 2px 0; }
-.kb-be-block.drag-over { box-shadow: 0 -2px 0 var(--primary); }
-.kb-be-gutter { position: absolute; left: -52px; top: 2px; display: flex; opacity: 0; transition: opacity .12s; }
-.kb-be-block:hover .kb-be-gutter { opacity: 1; }
-/* 空文本行只保留正文光标：不显示拖拽手柄与「+」块操作，基础块仅由斜杠 / 唤出。 */
-.kb-be-block.kb-be-empty-line:hover .kb-be-gutter,
-.kb-be-block.kb-be-empty-line .kb-be-gutter { opacity: 0; pointer-events: none; }
-.kb-be-handle, .kb-be-add { border: 0; background: transparent; color: #b5b5b3; font-size: calc(16px * var(--font-scale)); width: 20px; height: 26px; padding: 0; border-radius: 5px; cursor: pointer; }
-.kb-be-handle:hover, .kb-be-add:hover { background: var(--surface-muted); color: var(--text); }
-.kb-be-handle { cursor: grab; }
+/* 块操作控件已移除：排序/删除走快捷键，正文区域保持纯输入，不再出现悬浮手柄或 ×。 */
 .kb-be-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
-.kb-be-delete { position: absolute; right: -28px; top: 4px; border: 0; background: transparent; color: #c4c4c2; font-size: calc(17px * var(--font-scale)); opacity: 0; cursor: pointer; }
-.kb-be-block:hover .kb-be-delete { opacity: 1; }
-.kb-be-delete:hover { color: var(--danger); }
 .kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.85; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
 /* 空块只保留一行光标，不显示任何占位提示；回车留白时不会再出现满屏灰字干扰。 */
 .kb-be-content:empty::before { content: ''; pointer-events: none; }
@@ -1008,9 +997,6 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-doc .card-body { padding: 24px 72px; }
 .kb-immersive-paper .kb-be-editor { max-width: 720px; }
 @media (max-width: 900px) {
-  .kb-be-gutter { left: -26px; }
-  .kb-be-handle { display: none; }
-  .kb-be-delete { right: -20px; }
   .kb-be-doc .card-body { padding: 20px 40px; }
 }
 @media (max-width: 600px) {
