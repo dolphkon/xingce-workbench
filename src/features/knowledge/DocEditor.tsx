@@ -1,6 +1,6 @@
 /**
  * 兼容旧链接：知识库已改为单页工作台，这里只把旧的文档路由重定向过去。
- * /knowledge/:id?read=1  ->  /knowledge?doc=:id&read=1
+ * /knowledge/:id  ->  /knowledge?doc=:id（旧 read=1 全屏参数已忽略）
  * /knowledge/new?folder=x ->  /knowledge?new=x
  */
 import { useEffect } from 'react'
@@ -21,7 +21,6 @@ export default function DocEditor() {
     }
     const next = new URLSearchParams()
     next.set('doc', id)
-    if (params.get('read') === '1') next.set('read', '1')
     navigate(`/knowledge?${next.toString()}`, { replace: true })
     // query 已覆盖全部用到的参数
     // eslint-disable-next-line react-hooks/exhaustive-deps

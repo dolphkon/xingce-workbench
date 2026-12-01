@@ -290,7 +290,7 @@ src/
     │   └── DraftPad.tsx              # 独立草稿纸抽屉
     ├── knowledge/
     │   ├── KnowledgePage.tsx         # 知识库单页工作台：Obsidian 风格文件树 + 文档列表 + 搜索
-    │   ├── DocEditor.tsx             # 旧路由重定向组件
+    │   ├── DocEditor.tsx             # 旧路由重定向组件（旧 read=1 全屏参数已忽略）
     │   ├── DocWorkspace.tsx          # 右侧编辑区 / 正文与大纲分栏（全屏沉浸模式已于 2026-12-01 晚移除，改侧栏折叠）
     │   ├── BlockEditor.tsx           # FlowUs 式块编辑器（约 1400 行），含正文内嵌图片装饰层
     │   ├── DocOutline.tsx            # 文档右侧大纲：h1~h6 层级树（父级加粗/子级常规）+ 三角折叠 + ···菜单 + 点击跳转/滚动高亮（主界面使用）
@@ -1087,6 +1087,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+fc10a59 docs: 同步手写PDF精简改动提交记录
 050289d feat: 手写PDF可滚动并精简阅读器与文件菜单
 420ea76 fix: 富文本清除格式与图片/文档引用/代码块删除一致性
 cb21ed8 fix: PDF手写去掉草稿框并撑满正文，Word笔迹同步绘制与收笔兜底防丢失
