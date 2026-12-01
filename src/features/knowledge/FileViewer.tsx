@@ -1,4 +1,4 @@
-/** 应用内文件阅读器：统一用于知识库文件文档、全屏阅读与附件预览。
+/** 应用内文件阅读器：统一用于知识库文件文档、侧栏折叠后的占满视图与附件预览。
  *  采用「文档页」式版面（纸张、页边距、缩放、工具栏），支持 PDF / 图片 /
  *  DOCX / XLSX / PPTX / Markdown / TXT / CSV / JSON 等常见格式。 */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -489,8 +489,6 @@ export interface FileReaderProps {
   /** embedded：作为知识库文档页内嵌；overlay：独立阅读弹层 */
   variant?: 'embedded' | 'overlay'
   onClose?: () => void
-  onFullscreen?: () => void
-  fullscreenLabel?: string
   className?: string
   /** 文档 ID：传入后 PDF/Word 支持手写批注，笔迹按此 ID 独立保存 */
   sketchKey?: string
@@ -499,12 +497,14 @@ export interface FileReaderProps {
 /** 文档式文件阅读器：工作区内嵌与独立弹层共用同一套版面与解析逻辑。 */
 export function FileReader({
   fileData, fileName, fileType = '', variant = 'overlay',
-  onClose, onFullscreen, fullscreenLabel = '全屏阅读', className = '', sketchKey,
+  onClose, className = '', sketchKey,
 }: FileReaderProps) {
   const kind = useMemo(() => detectKind(fileName, fileType), [fileName, fileType])
   const { content, native, loading, error } = useParsedFile(fileData, kind)
   const [zoom, setZoom] = useState(1)
   const [sketching, setSketching] = useState(false)
+  /** 手写时切到浏览：把指针事件交还正文，PDF 可正常滚轮滚动 / 拖动滚动条 */
+  const [browsing, setBrowsing] = useState(false)
   const [frameLoading, setFrameLoading] = useState(kind === 'pdf')
   const canSketch = Boolean(sketchKey) && (kind === 'pdf' || kind === 'docx')
 
@@ -512,6 +512,7 @@ export function FileReader({
   useEffect(() => {
     setZoom(1)
     setSketching(false)
+    setBrowsing(false)
     setFrameLoading(kind === 'pdf')
   }, [fileData, fileName, kind, sketchKey])
 
@@ -548,11 +549,6 @@ export function FileReader({
             <Icon name="edit" size={15} /> {sketching ? '退出手写' : '手写草稿'}
           </button>
         )}
-        {onFullscreen && (
-          <button className="fr-tool fr-tool-text" onClick={onFullscreen} title={fullscreenLabel}>
-            <Icon name="expand" size={15} /> {fullscreenLabel}
-          </button>
-        )}
         {fileData && (
           <a className="fr-tool" href={fileData} download={fileName} title="下载文件"><Icon name="download" size={16} /></a>
         )}
@@ -564,11 +560,11 @@ export function FileReader({
   )
 
   const body = (
-    <div className={`fr-scroll${sketching ? ' fr-scroll-sketching' : ''}`}>
+    <div className={`fr-scroll${sketching ? ' fr-scroll-sketching' : ''}${sketching && browsing ? ' fr-scroll-browsing' : ''}`}>
       {loading && <div className="fr-loading">正在解析文档…</div>}
       {error && <div className="fr-error">解析失败：{error}</div>}
       {!loading && !error && (
-        <div className={`fr-paper${native ? ' fr-paper-office' : ''}${sketching ? ' fr-paper-sketching' : ''}`} style={{ '--fr-zoom': zoom } as CSSProperties}>
+        <div className={`fr-paper${native ? ' fr-paper-office' : ''}${sketching ? ' fr-paper-sketching' : ''}${sketching && browsing ? ' fr-paper-browsing' : ''}`} style={{ '--fr-zoom': zoom } as CSSProperties}>
           {kind === 'pdf' ? (
             <>
               {frameLoading && <div className="fr-frame-loading"><span className="fr-spinner" /> 正在加载 PDF…</div>}
@@ -589,7 +585,7 @@ export function FileReader({
               在手写态撑满纸张，Word 正文也保持原排版，画布覆盖其上直接批注。
               阅读态不渲染画布：PDF iframe 立即可交互，不阻塞加载。 */}
           {canSketch && sketchKey && sketching && (
-            <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} />
+            <DocSketch sketchKey={sketchKey} active onExit={() => setSketching(false)} onBrowsingChange={setBrowsing} />
           )}
         </div>
       )}

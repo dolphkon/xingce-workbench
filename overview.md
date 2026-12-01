@@ -1,33 +1,35 @@
-# 本轮改动概览（2026-12-01 晚 · 富文本编辑一致性修复）
+# 本轮改动概览（2026-12-01 晚 · 手写 PDF 与阅读器交互精简）
 
 ## 需求与症状
-按截图排查并修复正文/富文本模块六项缺陷：点击「清除格式」应立即生效；插入图片应正常显示；无图片时不应出现可点的图片删除图标；文档引用（插入文档）与已加载代码块应可删除；选中图片后按删除键或点删除控件应移除图片；同时不破坏现有编辑/插入/删除能力。
+按截图优化手写 PDF：手写态正文无法滚动；右侧笔工具框位于视口中部遮挡书写；独立全屏入口多余；页面仍有面包屑/删除等冗余 UI；文件右键菜单含白板/副本/查找/收藏与「在访达中显示」；文档行悬停显示重命名与三点按钮。要求保持原有书写与浏览能力不受影响。
 
 ## 实现要点
 
-### 1. 清除格式改为确定性 DOM 操作
-- 不再依赖 WebView 下时灵时不灵的 `execCommand('removeFormat')`。
-- 流程：按快照恢复选区 → `Range.extractContents()` 抽出选区片段 → `stripInlineFormat()` 拆解 `b/strong/i/em/u/s/strike/del/font/code/mark/sup/sub` 与纯样式 `span` → 移除抽取后留下的空格式壳 → 插回纯文本 → 按偏移恢复选区 → 同步写回块 HTML。
-- 保留 `<a>`、`.kb-be-mention`、`.kb-be-formula`；选区被格式命令折叠时退化为清理整个块。
+### 1. 手写态可滚动、工具箱固定右上角
+- `DocSketch` 工具箱首位新增「浏览 / 书写」切换。`browsing=true` 时画布 `pointer-events:none`、PDF iframe `pointer-events:auto`，滚轮与滚动条拖动恢复正常；点「书写」或任意画笔/颜色立刻回到落笔，笔迹继续写入。
+- `.ds-tools` 改为 `position:fixed; right:18px; top:118px`，低于阅读器工具栏底边、右间距 18px，滚动时不动；窄屏改为 `top:72px`。
 
-### 2. 图片显示与控件状态一致
-- `blocks.ts` 的 `safeUrl` 保留 `attachments/pic.png` 一类相对路径（此前变 `#` 破图）；`inlineToHtml` 支持行内 Markdown `![](src)`。
-- 正文 `contentEditable` 新增 `onPaste`，剪贴板图片转 DataURL 后插入，避免 WebView 粘贴空白/刷新失效。
-- 独立图片块与正文内嵌图片都只在 `<img>` 真正加载成功后才显示删除/缩放控件；破图切回「重新选择本地图片 / 粘贴地址」面板，不再留下无效 ×。
+### 2. 取消全屏，左侧面板折叠占满
+- 移除 `DocWorkspace` 的沉浸 state、`?read=1` 深链、顶部「全屏阅读」按钮、整块 `.kb-immersive` DOM 与 Esc/body overflow 处理；`FileReader` 移除 `onFullscreen/fullscreenLabel`。
+- 复用左侧面板开合（`.fw-side-toggle` / `.fw-side-restore`，状态写 `xingce-kb-sidebar`）：折叠后侧栏宽度 0、正文宽度从 1192px 增至 1456px，刷新保持；重新展开恢复 264px。
 
-### 3. 删除能力补全
-- 内嵌图片包装层与独立图片 `<img>` 都可聚焦，Backspace / Delete 直接删除对应图片；点删除控件保持原行为。
-- docref / code 块新增块内 `×` 删除按钮；特殊块容器、`select`、代码 `textarea`、图片 `img` 上的 Backspace / Delete 也会删除整个块，已加载内容的代码块与文档引用都能删。
-- 原有空块 Backspace、`Ctrl/Cmd+Shift+Backspace`、斜杠插入、回车拆块、拖拽缩放与导出清洗不受影响。
+### 3. 清理 UI 与文件菜单
+- 文件类文档不再渲染 `.fw-doc-header`（面包屑 + 删除），仅保留阅读器工具栏：缩放、手写切换、下载。
+- 右键菜单移除「新建白板 / 创建副本 / 在文件夹中查找 / 收藏」；「在访达中显示」改为「下载」，文件类直接下载原始 `fileData`，文本文档导出 Markdown。
+- 文档行移除悬停「重命名 / 更多操作」按钮；重命名/删除仍可右键调用。相关收藏/范围查找状态与 UI 一并清理。
 
 ## 验证结果
-- 新增 `scripts/e2e-editor-format-delete.mjs` 覆盖全部六项缺陷：清除格式混排样式、破图无控件、有效图/粘贴图显示、docref/code 按钮与键盘删除、图片两种删除路径、Markdown 相对路径保留。
-- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **14/14**（原有 13 组无回归）。
+- `e2e-doc-sketch.mjs` 新增浏览模式 hit-test、滚轮滚动与工具箱右上角断言，原有笔迹/Word/切换/重载回归保持。
+- `e2e-editor-immersive.mjs` 由 `e2e-sidebar-collapse.mjs` 取代：验证全屏入口清零、侧栏折叠占满与持久化、折叠态单编辑器 + 大纲 + 超链接持久化。
+- `e2e-sidebar-tree.mjs` 更新菜单项集合与文档行无操作按钮断言。
+- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **14/14**。
 
 ## 改动文件
-- `src/features/knowledge/BlockEditor.tsx`
-- `src/lib/blocks.ts`
+- `src/features/knowledge/FileViewer.tsx`
+- `src/features/knowledge/DocSketch.tsx`
+- `src/features/knowledge/DocWorkspace.tsx`
+- `src/features/knowledge/KnowledgePage.tsx`
 - `src/styles/global.css`
-- `scripts/e2e-editor-format-delete.mjs`（新增）
-- `scripts/e2e-runner.mjs`
+- `scripts/e2e-doc-sketch.mjs`、`scripts/e2e-sidebar-tree.mjs`
+- `scripts/e2e-sidebar-collapse.mjs`（新增）、`scripts/e2e-runner.mjs`
 - `project_spec.md`、`overview.md`

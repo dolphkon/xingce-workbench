@@ -135,16 +135,45 @@ r.tools = await page.evaluate(() => {
   const tools = document.querySelector('.ds-tools')
   const paper = document.querySelector('.fr-paper')
   const bar = document.querySelector('.fr-bar')
+  const box = tools.getBoundingClientRect()
   return {
     position: getComputedStyle(tools).position,
-    box: { x: Math.round(tools.getBoundingClientRect().x), y: Math.round(tools.getBoundingClientRect().y) },
+    box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width) },
     barBottom: Math.round(bar.getBoundingClientRect().bottom),
     paperRight: Math.round(paper.getBoundingClientRect().right),
+    rightGap: Math.round(window.innerWidth - box.right),
+    viewportWidth: window.innerWidth,
   }
 })
 await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 260 })
 await page.waitForTimeout(120)
 r.toolsAfterScrollY = await page.locator('.ds-tools').evaluate((el) => Math.round(el.getBoundingClientRect().y))
+
+// 2b) 手写态「浏览」：画布让出指针事件，PDF 正文可滚轮滚动；再点「书写」恢复落笔
+await page.locator('.ds-tools button[aria-label="浏览 / 滚动文档"]').click()
+await page.waitForTimeout(180)
+r.browsing = await page.evaluate(() => {
+  const frame = document.querySelector('.fr-frame')
+  const r = frame.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(80, r.height / 2))
+  return {
+    framePe: getComputedStyle(frame).pointerEvents,
+    layerPe: getComputedStyle(document.querySelector('.ds-layer')).pointerEvents,
+    hitAtFrame: hit ? `${hit.tagName}.${hit.className}`.slice(0, 60) : null,
+  }
+})
+const shotBefore = (await page.locator('.fr-scroll').screenshot()).toString('base64')
+await page.mouse.move(700, 420)
+await page.mouse.wheel(0, 500)
+await page.waitForTimeout(400)
+const shotAfter = (await page.locator('.fr-scroll').screenshot()).toString('base64')
+r.wheelChanged = shotBefore !== shotAfter
+await page.locator('.ds-tools button[aria-label="返回书写"]').click()
+await page.waitForTimeout(180)
+r.backToPen = await page.evaluate(() => ({
+  framePe: getComputedStyle(document.querySelector('.fr-frame')).pointerEvents,
+  layerPe: getComputedStyle(document.querySelector('.ds-layer')).pointerEvents,
+}))
 
 // 3) 核心回归：在 PDF 正文区域画一笔必须落盘且即时显示
 await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = 0 })
@@ -223,8 +252,12 @@ const ok = errors.length === 0
   && r.readMode.frameH >= 400
   && r.note.note === 0 && r.note.layerOnPaper && r.note.layerMatchesPaper && r.note.frameFillsPaper
   && r.note.framePe === 'none' && String(r.note.hitAtFrame).startsWith('CANVAS')
-  && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom && r.tools.box.x >= r.tools.paperRight
+  && r.tools.position === 'fixed' && r.tools.box.y >= r.tools.barBottom
+  && r.tools.rightGap <= 30 && r.tools.box.x > r.tools.paperRight
   && r.toolsAfterScrollY === r.tools.box.y
+  && r.browsing.framePe === 'auto' && r.browsing.layerPe === 'none' && String(r.browsing.hitAtFrame).startsWith('IFRAME')
+  && r.wheelChanged === true
+  && r.backToPen.framePe === 'none' && r.backToPen.layerPe === 'auto'
   && r.strokesBefore === 0 && r.strokesAfterFrame === 1 && r.strokesAfterResize === 2 && r.drawnImmediately > 0
   && r.switched.layer === 0 && r.switched.tools === 0 && r.switched.framePe === 'auto'
   && r.switchedBlank.nonEmpty === 0

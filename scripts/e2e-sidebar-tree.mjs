@@ -23,24 +23,15 @@ const folderId = await folderRow.getAttribute('data-folder-id')
 r.folderCreated = Boolean(folderId)
 r.folderSelected = await folderRow.evaluate((el) => el.classList.contains('active'))
 
-// 1b) Obsidian 风格右键菜单：分组项齐全，且不出现数据库相关项
+// 1b) 右键菜单精简：只保留浏览/文档操作，白板/副本/范围查找/收藏等入口全部移除
 await folderRow.click({ button: 'right' })
 await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
 r.menuItems = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((els) => els.map((el) => el.dataset.menuItem))
 r.menuHasDatabase = await page.locator('.fw-tree-menu', { hasText: '数据库' }).count()
+r.menuRemoved = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((els) =>
+  els.filter((el) => ['new-board', 'duplicate', 'find', 'favorite', 'reveal'].includes(el.dataset.menuItem || '')).map((el) => el.dataset.menuItem))
 await page.keyboard.press('Escape')
 await page.waitForTimeout(80)
-
-// 收藏 / 在文件夹中查找：菜单项要真正生效
-await folderRow.click({ button: 'right' })
-await page.locator('.fw-tree-menu [data-menu-item="favorite"]').click()
-await page.waitForTimeout(100)
-r.favoriteStar = await folderRow.locator('.fw-fav-star').count()
-await folderRow.click({ button: 'right' })
-await page.locator('.fw-tree-menu [data-menu-item="find"]').click()
-await page.waitForTimeout(100)
-r.scopeVisible = await page.locator('.fw-search-scope').count()
-await page.locator('.fw-search-scope button').click()
 
 // 2) 在文件夹里新建文档，验证文档行出现在展开的层级里
 await folderRow.locator('.fw-row-ops button[title*="新建文档"]').click({ force: true })
@@ -73,8 +64,15 @@ await docRow2.locator('.fw-doc-row-main').click()
 await page.waitForTimeout(200)
 r.docActive = await page.locator('.fw-doc-row.active[data-doc-id]').count()
 r.docUrlAfterClick = page.url()
+// 文档行不再显示「重命名 / 三个点」，右键菜单仍保留重命名/删除，并新增「下载」
+r.docRowOps = await page.locator('.fw-doc-row.active .fw-row-ops').count()
+await docRow2.click({ button: 'right' })
+await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
+r.docMenu = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((els) => els.map((el) => el.dataset.menuItem))
+r.downloadLabel = await page.locator('.fw-tree-menu [data-menu-item="download"]').innerText()
+await page.keyboard.press('Escape')
 
-// 5) 悬停行应出现操作按钮
+// 5) 悬停未分类行仍出现「新建文档」按钮（文件夹/根行操作保留）
 const uncategorizedRow = page.locator('.fw-root-row', { hasText: '未分类' }).first()
 await uncategorizedRow.hover()
 await page.waitForTimeout(250)
@@ -104,9 +102,13 @@ const ok = errors.length === 0
   && r.docActive === 1 && /[?&]doc=/.test(r.docUrlAfterClick)
   && r.hoverOps === '1'
   && r.toolButtons === 5 && r.menuHasDatabase === 0
-  && ['new-note', 'new-folder', 'new-board', 'duplicate', 'find', 'favorite', 'copy-path', 'copy-link', 'rename', 'delete']
+  && r.menuRemoved.length === 0
+  && ['new-note', 'new-folder', 'upload', 'move-folder', 'copy-path', 'copy-link', 'rename', 'delete']
     .every((item) => r.menuItems.includes(item))
-  && r.favoriteStar === 1 && r.scopeVisible === 1
+  && r.docRowOps === 0
+  && ['new-note', 'new-folder', 'copy-path', 'copy-link', 'download', 'rename', 'delete']
+    .every((item) => r.docMenu.includes(item))
+  && r.downloadLabel.trim() === '下载'
   && r.sortToggled && r.docsHidden && r.collapseAllDocs === 0
 console.log(ok ? '\nE2E PASS: Obsidian 风格文件树验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
