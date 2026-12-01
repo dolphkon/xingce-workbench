@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
@@ -168,6 +168,7 @@ function decorateInlineImages(root: HTMLElement, onChange?: () => void) {
     const wrap = document.createElement('span')
     wrap.className = 'kb-inline-img'
     wrap.contentEditable = 'false'
+    wrap.tabIndex = 0
     const width = Math.max(10, Math.min(300, Number(img.dataset.w || 100)))
     wrap.dataset.w = String(width)
     img.style.width = `${width}%`
@@ -176,45 +177,108 @@ function decorateInlineImages(root: HTMLElement, onChange?: () => void) {
     img.parentNode?.insertBefore(wrap, img)
     wrap.append(img)
 
-    const bar = document.createElement('span')
-    bar.className = 'kb-inline-img-bar'
-    const remove = document.createElement('button')
-    remove.type = 'button'
-    remove.title = '删除图片'
-    remove.textContent = '×'
-    remove.addEventListener('pointerdown', (event) => event.stopPropagation())
-    remove.addEventListener('click', (event) => {
+    // 选中图片后 Backspace / Delete 直接移除；contenteditable=false 的 span 本身可聚焦
+    wrap.addEventListener('keydown', (event) => {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') return
       event.preventDefault()
       event.stopPropagation()
       wrap.remove()
       onChange?.()
     })
-    bar.append(remove)
 
-    const grip = document.createElement('span')
-    grip.className = 'kb-inline-img-grip'
-    grip.title = '拖拽缩放'
-    grip.addEventListener('pointerdown', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      const startX = event.clientX
-      const startW = Number(wrap.dataset.w || 100)
-      const base = root.getBoundingClientRect().width || 600
-      const move = (ev: PointerEvent) => {
-        const next = Math.max(10, Math.min(300, startW + (ev.clientX - startX) / base * 100))
-        wrap.dataset.w = String(Math.round(next))
-        img.style.width = `${next}%`
-      }
-      const up = () => {
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', up)
+    // 控件只在图片真正加载成功后出现：破图 / 空 src 不再留下一个无效可点的 ×
+    const attachControls = () => {
+      if (wrap.classList.contains('kb-inline-img-broken') || wrap.querySelector('.kb-inline-img-bar')) return
+      const bar = document.createElement('span')
+      bar.className = 'kb-inline-img-bar'
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.title = '删除图片'
+      remove.textContent = '×'
+      remove.addEventListener('pointerdown', (event) => event.stopPropagation())
+      remove.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        wrap.remove()
         onChange?.()
-      }
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', up)
-    })
+      })
+      bar.append(remove)
 
-    wrap.append(bar, grip)
+      const grip = document.createElement('span')
+      grip.className = 'kb-inline-img-grip'
+      grip.title = '拖拽缩放'
+      grip.addEventListener('pointerdown', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const startX = event.clientX
+        const startW = Number(wrap.dataset.w || 100)
+        const base = root.getBoundingClientRect().width || 600
+        const move = (ev: PointerEvent) => {
+          const next = Math.max(10, Math.min(300, startW + (ev.clientX - startX) / base * 100))
+          wrap.dataset.w = String(Math.round(next))
+          img.style.width = `${next}%`
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          onChange?.()
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      })
+
+      wrap.append(bar, grip)
+    }
+    const markBroken = () => {
+      wrap.classList.add('kb-inline-img-broken')
+      wrap.querySelector('.kb-inline-img-bar')?.remove()
+      wrap.querySelector('.kb-inline-img-grip')?.remove()
+    }
+    if (img.complete) {
+      if (img.naturalWidth > 0) attachControls()
+      else markBroken()
+    } else {
+      img.addEventListener('load', attachControls, { once: true })
+      img.addEventListener('error', markBroken, { once: true })
+    }
+  })
+}
+
+/** 把选区中的行内格式确定性剥离：不依赖 WebView 下时灵时不灵的 execCommand('removeFormat')。
+ *  保留链接、@提及 chip 与公式节点，只拆掉 b/strong/i/em/u/s/font/code 与 span 的行内样式。 */
+function stripInlineFormat(root: HTMLElement) {
+  const FORMAT_TAGS = /^(B|STRONG|I|EM|U|S|STRIKE|DEL|FONT|CODE|MARK|SUP|SUB)$/
+  Array.from(root.querySelectorAll<HTMLElement>('*')).forEach((el) => {
+    if (el.tagName === 'A' || el.classList.contains('kb-be-mention') || el.classList.contains('kb-be-formula')) return
+    if (FORMAT_TAGS.test(el.tagName)) {
+      const parent = el.parentNode
+      if (!parent) return
+      while (el.firstChild) parent.insertBefore(el.firstChild, el)
+      el.remove()
+      return
+    }
+    if (el.tagName === 'SPAN' && !el.className && !el.hasAttribute('data-w')) {
+      // 纯样式 span 直接拆掉；带 class/data-w 的是编辑器装饰节点，只清样式
+      if (el.getAttribute('style')) {
+        const parent = el.parentNode
+        if (parent) {
+          while (el.firstChild) parent.insertBefore(el.firstChild, el)
+          el.remove()
+          return
+        }
+      }
+      el.removeAttribute('style')
+    }
+  })
+}
+
+/** 剪贴板图片转 DataURL：外链/blob 地址在保存重载后会失效，本地图片落盘才能稳定显示 */
+function readImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
   })
 }
 
@@ -417,6 +481,7 @@ function BlockItem({
   const ref = useRef<HTMLDivElement>(null)
   const videoFrameRef = useRef<HTMLDivElement>(null)
   const imageStageRef = useRef<HTMLDivElement>(null)
+  const imageRef = useRef<HTMLImageElement>(null)
   const pendingImageWidth = useRef(block.imgWidth ?? 100)
   const lastHtml = useRef(block.html)
   const mounted = useRef(false)
@@ -428,6 +493,9 @@ function BlockItem({
   const [attachUrl, setAttachUrl] = useState('')
   const [attachLabel, setAttachLabel] = useState('')
   const [attachMenu, setAttachMenu] = useState<{ id: string; left: number; top: number } | null>(null)
+  /** 独立图片块：只有加载成功时才显示删除/缩放控件；失败时切回重试面板 */
+  const [imageFailed, setImageFailed] = useState(false)
+  const [imageLoaded, setImageLoaded] = useState(false)
   // 有序列表自定义序号：点击序号进入编辑；取消时跳过 onBlur 提交
   const [numberEditing, setNumberEditing] = useState(false)
   const [numberDraft, setNumberDraft] = useState('')
@@ -580,6 +648,17 @@ function BlockItem({
     window.addEventListener('pointerup', up)
   }
 
+  useEffect(() => { setImageFailed(false); setImageLoaded(false) }, [block.src])
+
+  // 缓存图片可能在 React 挂载前就完成加载，load 事件会漏掉；挂载后补查一次 complete
+  useEffect(() => {
+    if (block.type !== 'image' || !block.src) return
+    const img = imageRef.current
+    if (!img?.complete) return
+    if (img.naturalWidth > 0) setImageLoaded(true)
+    else setImageFailed(true)
+  }, [block.type, block.src, imageFailed])
+
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -683,13 +762,71 @@ function BlockItem({
     if (ref.current) processInput(ref.current)
   }
 
+  /** 剪贴板图片：转成本地 DataURL 再插入，避免 WebView 里直接粘贴出现空白/破图或刷新后地址失效 */
+  const handlePaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    const files = Array.from(event.clipboardData?.items ?? [])
+      .filter((item) => item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file))
+    if (!files.length) return
+    event.preventDefault()
+    const el = ref.current
+    if (!el) return
+    const selection = window.getSelection()
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+    void Promise.all(files.map(readImageFile)).then((urls) => {
+      const holder = document.createElement('div')
+      holder.innerHTML = urls.map((url) => `<img src="${url}" alt="图片" data-w="100" style="width:100%">`).join('')
+      const nodes = Array.from(holder.childNodes)
+      const fragment = document.createDocumentFragment()
+      nodes.forEach((node) => fragment.append(node))
+      if (range) {
+        range.deleteContents()
+        range.insertNode(fragment)
+        const last = nodes[nodes.length - 1]
+        const caret = document.createRange()
+        if (last) caret.setStartAfter(last)
+        else caret.setStart(range.startContainer, range.startOffset)
+        caret.collapse(true)
+        selection?.removeAllRanges()
+        selection?.addRange(caret)
+      } else {
+        el.append(fragment)
+      }
+      processInput(el)
+    }).catch(() => { /* 读取失败时保留浏览器默认粘贴内容 */ })
+  }
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (slashActive || mentionActive) return
     // 中文等输入法组合输入期间不劫持按键：回车选字、空格选字不应触发新建块/退出列表
     if (event.nativeEvent.isComposing) return
     // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
     const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
-    if (onWrapper && event.target !== event.currentTarget) return
+    const deleteKey = event.key === 'Backspace' || event.key === 'Delete'
+    if (onWrapper && event.target !== event.currentTarget) {
+      const target = event.target as HTMLElement
+      // 代码块内容清空后再按退格可删除整块；有内容时保持在 textarea 内正常编辑
+      if (block.type === 'code' && target instanceof HTMLTextAreaElement && event.key === 'Backspace' && !block.text?.trim()) {
+        event.preventDefault(); event.stopPropagation(); onDelete(); return
+      }
+      // 文档引用的 select / 打开按钮拿到焦点时，删除键应删除整个引用块
+      if (block.type === 'docref' && (target instanceof HTMLSelectElement || target instanceof HTMLButtonElement) && deleteKey) {
+        event.preventDefault(); event.stopPropagation(); onDelete(); return
+      }
+      // 图片本身被选中（含点击后关闭大图）时，删除键移除该图片
+      if (block.type === 'image' && target instanceof HTMLImageElement && deleteKey) {
+        event.preventDefault(); event.stopPropagation(); onDelete(); return
+      }
+      return
+    }
+    // 块容器获得焦点时，无论特殊块是否已有内容都可以删除（此前只对空块生效）
+    if (onWrapper && !isRich && deleteKey && total > 1) {
+      event.preventDefault()
+      event.stopPropagation()
+      onDelete()
+      return
+    }
     // 无悬浮块控件后，用不占用打字键位的快捷键保留排序与删除能力。
     if (event.altKey && (event.metaKey || event.ctrlKey) && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault()
@@ -747,6 +884,7 @@ function BlockItem({
               {CODE_LANGUAGES.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
             <span className="kb-be-code-hint">语法高亮由 Prism 提供</span>
+            <button type="button" className="kb-be-special-delete" title="删除代码块" onClick={onDelete}>×</button>
           </div>
           <textarea className="kb-be-code-input" value={block.text} spellCheck={false}
             onChange={(e) => onUpdate({ text: e.target.value, html: '' })}
@@ -782,23 +920,10 @@ function BlockItem({
       const caption = isGeneratedImageCaption(block.text ?? '') ? '' : (block.text ?? '')
       const alt = caption || '图片'
       const width = Math.max(10, Math.min(300, block.imgWidth ?? 100))
-      return src ? (
-        <figure className="kb-be-media kb-be-image">
-          <div className="kb-be-image-stage" ref={imageStageRef} style={{ width: `${width}%` }}>
-            <div className="kb-be-image-tools">
-              <button type="button" title="删除图片" onClick={() => onDelete()}>×</button>
-            </div>
-            <img src={src} alt={alt} title="点击查看大图" onClick={() => onOpenImage(src, alt)} />
-            <span className="kb-be-image-grip" title="拖拽缩放" onPointerDown={startImageResize} />
-          </div>
-          {/* 图片说明区纳入统一输入链路：不自动填文件名，输入 / 仍可唤出斜杠菜单 */}
-          <div ref={ref} className="kb-be-content kb-be-caption" contentEditable suppressContentEditableWarning
-            spellCheck={false} data-placeholder=""
-            onInput={handleInput} onKeyDown={handleKeyDown} />
-        </figure>
-      ) : (
+      const retryPanel = (
         <div className="kb-be-media-empty">
-          <input className="kb-be-input" placeholder="粘贴图片 URL" onKeyDown={(e) => {
+          {imageFailed && <span className="kb-be-image-error">图片加载失败，请填写有效地址或重新选择本地图片</span>}
+          <input className="kb-be-input" placeholder="粘贴图片 URL" defaultValue={imageFailed ? src : ''} onKeyDown={(e) => {
             if (e.key === 'Enter' && e.currentTarget.value.trim()) onUpdate({ src: e.currentTarget.value.trim() })
           }} />
           <label className="kb-be-file-btn">或选择本地图片
@@ -812,6 +937,27 @@ function BlockItem({
           </label>
         </div>
       )
+      return src && !imageFailed ? (
+        <figure className="kb-be-media kb-be-image">
+          <div className="kb-be-image-stage" ref={imageStageRef} style={{ width: `${width}%` }}>
+            {/* 删除/缩放控件只在图片确实加载出来后出现，破图不再有无效的 × */}
+            {imageLoaded && (
+              <div className="kb-be-image-tools">
+                <button type="button" title="删除图片" onClick={() => onDelete()}>×</button>
+              </div>
+            )}
+            <img ref={imageRef} src={src} alt={alt} title="点击查看大图" tabIndex={0}
+              onLoad={() => setImageLoaded(true)} onError={() => setImageFailed(true)}
+              onMouseDown={(e) => e.currentTarget.focus({ preventScroll: true })}
+              onClick={() => onOpenImage(src, alt)} />
+            {imageLoaded && <span className="kb-be-image-grip" title="拖拽缩放" onPointerDown={startImageResize} />}
+          </div>
+          {/* 图片说明区纳入统一输入链路：不自动填文件名，输入 / 仍可唤出斜杠菜单 */}
+          <div ref={ref} className="kb-be-content kb-be-caption" contentEditable suppressContentEditableWarning
+            spellCheck={false} data-placeholder=""
+            onInput={handleInput} onPaste={handlePaste} onKeyDown={handleKeyDown} />
+        </figure>
+      ) : retryPanel
     }
     if (block.type === 'video') {
       const src = block.src ?? ''
@@ -887,6 +1033,7 @@ function BlockItem({
             spellCheck={false}
             data-placeholder={attachments.length ? '输入说明文字，选中可设置格式…' : placeholderOf(block.type)}
             onInput={handleInput}
+            onPaste={handlePaste}
             onKeyDown={handleKeyDown}
           />
           {/* 空块与已有附件都可继续添加；空块取消时由 closeAttachPanel 交回父级转文本 */}
@@ -993,6 +1140,7 @@ function BlockItem({
           {docs.map((doc) => <option key={doc.id} value={doc.id}>{doc.title || '无标题'}</option>)}
         </select>
         {targetDoc && <button onClick={() => onNavigateDoc(targetDoc.id)}>打开「{targetDoc.title || '无标题'}」</button>}
+        <button type="button" className="kb-be-special-delete" title="删除文档引用" onClick={onDelete}>×</button>
       </div>
     )
   }
@@ -1038,7 +1186,7 @@ function BlockItem({
           <div ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
             style={block.align ? { textAlign: block.align } : undefined}
             suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
-            onInput={handleInput} onKeyDown={handleKeyDown} />
+            onInput={handleInput} onPaste={handlePaste} onKeyDown={handleKeyDown} />
         ) : renderSpecial()}
       </div>
     </div>
@@ -1760,27 +1908,45 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   }
 
   /** 清除格式：去掉选区的加粗/斜体/下划线/颜色/字号等行内样式，保留文字与链接。
-   *  WebView 下 execCommand('removeFormat') 对 span style 不彻底，补一遍按选区剥离。 */
+   *  不再依赖 execCommand('removeFormat')——WebView 下它对 <span style>/<font> 经常不生效；
+   *  直接抽出选区片段、确定性剥离格式节点后再放回，点一次就生效。 */
   const clearFormat = () => {
-    const blockId = restoreSelection(true)
+    const snapshot = readSelectionSnapshot() ?? selectionRef.current
+    if (snapshot) selectionRef.current = snapshot
+    const blockId = restoreSelection(true) ?? toolbar?.blockId ?? selectionBlockId()
     if (!blockId) return
-    document.execCommand('removeFormat', false)
-    const selection = window.getSelection()
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null
     const el = getBlockEl(containerRef.current, blockId)
-    if (range && el) {
-      el.querySelectorAll<HTMLElement>('span[style], font').forEach((node) => {
-        if (node.classList.contains('kb-be-formula') || node.closest('a')) return
-        try { if (!range.intersectsNode(node)) return } catch { /* 跨块兜底：按整块处理 */ }
-        if (node.tagName === 'FONT') {
-          const parent = node.parentNode
-          while (node.firstChild) parent?.insertBefore(node.firstChild, node)
-          node.remove()
-          return
-        }
-        ;['font-size', 'color', 'background-color', 'font-weight', 'font-style', 'text-decoration'].forEach((prop) => node.style.removeProperty(prop))
-        if (!node.getAttribute('style')) node.removeAttribute('style')
-      })
+    const selection = window.getSelection()
+    if (!el || !selection?.rangeCount) return
+    // 选区被格式命令折叠时（如加粗/取消加粗后光标只剩一个点），退化为清理整个块的行内格式
+    const range = selection.isCollapsed
+      ? (() => { const whole = document.createRange(); whole.selectNodeContents(el); return whole })()
+      : selection.getRangeAt(0)
+    if (!el.contains(range.commonAncestorContainer)) return
+    try {
+      const holder = document.createElement('div')
+      holder.append(range.extractContents())
+      // 抽取后原格式标签会变成空壳；记录它们，把清理后的文本插到空壳之前再移除空壳，
+      // 否则 Range 的插入点仍落在空壳内部，清完格式又会被原标签包回去。
+      const shells = Array.from(el.querySelectorAll<HTMLElement>('b, strong, i, em, u, s, strike, del, font, code, span:not([class])'))
+        .filter((node) => !node.textContent?.trim() && !node.querySelector('img, .kb-inline-img'))
+      stripInlineFormat(holder)
+      const nodes = Array.from(holder.childNodes)
+      const fragment = document.createDocumentFragment()
+      nodes.forEach((node) => fragment.append(node))
+      const anchor = shells.find((node) => el.contains(node))
+      if (anchor?.parentNode) anchor.parentNode.insertBefore(fragment, anchor)
+      else range.insertNode(fragment)
+      shells.forEach((node) => node.remove())
+    } catch { return }
+    // 抽插节点会折叠选区，按清理前的文本偏移恢复，工具栏不会突然消失
+    if (snapshot) {
+      const restored = rangeFromSnapshot(el, snapshot)
+      if (restored) {
+        selection.removeAllRanges()
+        selection.addRange(restored)
+      }
+      selectionRef.current = snapshot
     }
     syncSelectionBlock(blockId)
     rememberSelection()

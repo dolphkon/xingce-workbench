@@ -1,45 +1,33 @@
-# 本轮改动概览（2026-12-01 晚 · 文字工具栏样式下拉 + 清除格式 + 1~6 级标题）
+# 本轮改动概览（2026-12-01 晚 · 富文本编辑一致性修复）
 
-## 需求
-1. 文字工具栏新增「清除格式」与「文字字号」，支持 1~6 级标题且标题级别可点击展开。
-2. 优化红框标记的「① 符号 ▸」控件，保证不影响现有功能使用。
+## 需求与症状
+按截图排查并修复正文/富文本模块六项缺陷：点击「清除格式」应立即生效；插入图片应正常显示；无图片时不应出现可点的图片删除图标；文档引用（插入文档）与已加载代码块应可删除；选中图片后按删除键或点删除控件应移除图片；同时不破坏现有编辑/插入/删除能力。
 
 ## 实现要点
 
-### 文字字号 / 标题级别下拉
-- 浮动工具条最左侧新增样式按钮，显示当前块样式（正文 / 标题1~6），点击展开 `.kb-be-style-menu`。
-- 菜单列出「正文 + 一至六级标题」共 7 项，每项按真实字号与字重预览（H1 20px 加粗 → H6 12.5px 次级色）。
-- 点选后调用 `convertBlockType(type, blockId)` 就地转换当前块，正文与链接/颜色等行内格式不变；当前级别高亮。
-- 外部点击 / Esc / 滚动收起，下拉按钮 `mousedown` 阻止默认以保住选区。
+### 1. 清除格式改为确定性 DOM 操作
+- 不再依赖 WebView 下时灵时不灵的 `execCommand('removeFormat')`。
+- 流程：按快照恢复选区 → `Range.extractContents()` 抽出选区片段 → `stripInlineFormat()` 拆解 `b/strong/i/em/u/s/strike/del/font/code/mark/sup/sub` 与纯样式 `span` → 移除抽取后留下的空格式壳 → 插回纯文本 → 按偏移恢复选区 → 同步写回块 HTML。
+- 保留 `<a>`、`.kb-be-mention`、`.kb-be-formula`；选区被格式命令折叠时退化为清理整个块。
 
-### 清除格式
-- 工具栏新增带删除线的「T」按钮：先 `execCommand('removeFormat')`，再按选区 Range 对 `span[style]` / `<font>` 剥离 font-size、color、background-color、font-weight、font-style、text-decoration。
-- 链接与行内公式保留，文字内容不丢；清除后同步写回块 HTML 并记住选区。
+### 2. 图片显示与控件状态一致
+- `blocks.ts` 的 `safeUrl` 保留 `attachments/pic.png` 一类相对路径（此前变 `#` 破图）；`inlineToHtml` 支持行内 Markdown `![](src)`。
+- 正文 `contentEditable` 新增 `onPaste`，剪贴板图片转 DataURL 后插入，避免 WebView 粘贴空白/刷新失效。
+- 独立图片块与正文内嵌图片都只在 `<img>` 真正加载成功后才显示删除/缩放控件；破图切回「重新选择本地图片 / 粘贴地址」面板，不再留下无效 ×。
 
-### 符号按钮图标化（红框项）
-- `SymbolPicker` 新增 `compact` 模式：浮动工具栏里只显示 `①` + 下拉箭头，去掉「符号」文字。
-- 按钮宽度与 Σ / A / 行内代码一致，符号面板位置与交互不变；题库表单里仍用原文字态。
-
-### 1~6 级标题全链路
-- `types.ts` 的 `BlockType` 扩展 `h5` / `h6`。
-- `blocks.ts`：Markdown 导入识别 `#####` / `######`，导出写回对应井号，HTML 导出 `<h5>` / `<h6>` 并补字号样式。
-- `DocOutline.tsx`：标题识别改为 `h1~h6`，新增 level-5 / level-6 缩进样式；编辑区 `.kb-be-content-h5/h6` 样式。
-- 斜杠菜单补「五级标题 / 六级标题」，Ctrl/Cmd+Alt+0~6 快捷键与 Markdown 快捷输入同步扩展。
+### 3. 删除能力补全
+- 内嵌图片包装层与独立图片 `<img>` 都可聚焦，Backspace / Delete 直接删除对应图片；点删除控件保持原行为。
+- docref / code 块新增块内 `×` 删除按钮；特殊块容器、`select`、代码 `textarea`、图片 `img` 上的 Backspace / Delete 也会删除整个块，已加载内容的代码块与文档引用都能删。
+- 原有空块 Backspace、`Ctrl/Cmd+Shift+Backspace`、斜杠插入、回车拆块、拖拽缩放与导出清洗不受影响。
 
 ## 验证结果
-- `npm run test:all` 全绿：单测（4+8+8+15+8+6 项 + 1~6 级标题往返）+ TypeScript + 构建通过，E2E **13/13**。
-- 新增 `e2e-editor-toolbar.mjs` 实测：样式下拉 7 项、选三级标题后块 class 变 `kb-be-content-h3` 且文字保留、加粗产生的 `font-weight` 被清除、紧凑符号按钮弹出面板并插入 ①、保存重载后 h3 与正文仍保留。
-- 新增 `test-block-headings.mjs` 验证 Markdown 导入与 HTML 导出的 h1~h6 级别不丢。
-- 原有 12 组 E2E 全部保持通过，未回归。
+- 新增 `scripts/e2e-editor-format-delete.mjs` 覆盖全部六项缺陷：清除格式混排样式、破图无控件、有效图/粘贴图显示、docref/code 按钮与键盘删除、图片两种删除路径、Markdown 相对路径保留。
+- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **14/14**（原有 13 组无回归）。
 
 ## 改动文件
-- `src/types.ts`
-- `src/lib/blocks.ts`
 - `src/features/knowledge/BlockEditor.tsx`
-- `src/features/knowledge/DocOutline.tsx`
-- `src/components/SymbolPicker.tsx`
+- `src/lib/blocks.ts`
 - `src/styles/global.css`
-- `scripts/test-block-headings.mjs`（新增）
-- `scripts/e2e-editor-toolbar.mjs`（新增）
-- `scripts/e2e-runner.mjs`、`package.json`
+- `scripts/e2e-editor-format-delete.mjs`（新增）
+- `scripts/e2e-runner.mjs`
 - `project_spec.md`、`overview.md`

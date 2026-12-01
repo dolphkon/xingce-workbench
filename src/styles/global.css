@@ -867,6 +867,10 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-inline-img-bar button:hover, .kb-be-image-tools button:hover { background: var(--danger); }
 .kb-inline-img-grip, .kb-be-image-grip { position: absolute; right: -6px; bottom: -6px; z-index: 2; width: 13px; height: 13px; border: 2px solid var(--surface); border-radius: 50%; background: var(--primary); cursor: nwse-resize; opacity: 0; transition: opacity .12s; }
 .kb-inline-img:hover .kb-inline-img-grip, .kb-be-image:hover .kb-be-image-grip { opacity: 1; }
+/* 加载失败的破图：不显示删除/缩放控件，避免留下一个点不动的无效 × */
+.kb-inline-img-broken .kb-inline-img-bar, .kb-inline-img-broken .kb-inline-img-grip { display: none; }
+.kb-be-image-stage > img:focus-visible, .kb-inline-img:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.kb-be-image-error { flex: 1 0 100%; color: var(--danger); font-size: calc(12px * var(--font-scale)); }
 .kb-be-image-stage { position: relative; display: block; max-width: none; }
 .kb-be-image-stage > img { display: block; width: 100%; height: auto; cursor: zoom-in; }
 .kb-be-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #000; }
@@ -887,8 +891,11 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .be-lightbox-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 20px 28px 40px; }
 .be-lightbox-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .kb-be-link a, .kb-be-docref button { color: var(--primary); text-decoration: none; }
-.kb-be-docref { display: flex; gap: 8px; width: 100%; }
+.kb-be-docref { display: flex; align-items: center; gap: 8px; width: 100%; }
 .kb-be-docref button { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 0 10px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
+/* 文档引用 / 代码块的内嵌删除入口：只在对应块内出现，不是已移除的悬浮块控件 */
+.kb-be-special-delete { margin-left: auto; width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font-size: 15px; line-height: 1; cursor: pointer; }
+.kb-be-special-delete:hover { background: var(--danger); color: #fff; }
 
 /* 附件块：文件行 + 上传面板 + 右键菜单 */
 .kb-be-attach-block { width: 100%; position: relative; }

@@ -10,8 +10,17 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
+/**
+ * 图片/链接地址消毒：
+ * - http(s)、mailto、data:image、data:video、锚点与根/相对路径保持原样；
+ * - Obsidian 常见的 `attachments/xxx.png` 一类相对路径此前会被改成 `#`，
+ *   导致导入后只剩一个破图 + alt「图片」，这里改为保留相对路径（仍拒绝 javascript: 等协议）。
+ */
 function safeUrl(url: string): string {
-  return /^(https?:|mailto:|#|\/|\.\/|data:image\/|data:video\/)/i.test(url.trim()) ? url.trim() : '#'
+  const value = url.trim()
+  if (/^(https?:|mailto:|#|\/|\.\/|\.\.\/|data:image\/|data:video\/)/i.test(value)) return value
+  if (/^[\w\u4e00-\u9fa5./\\-]+\.(png|jpe?g|gif|webp|bmp|svg)(\?[^\s]*)?$/i.test(value)) return value
+  return '#'
 }
 
 export function makeBlock(type: BlockType = 'text', html = '', text = ''): DocBlock {
@@ -26,6 +35,9 @@ export function makeBlock(type: BlockType = 'text', html = '', text = ''): DocBl
 /** 行内 Markdown → HTML（先转义，避免 XSS） */
 export function inlineToHtml(text: string): string {
   let out = escapeHtml(text)
+  // 正文行内 Markdown 图片：先于链接处理，否则会被当成普通链接文本（导入后只看到破图 alt）
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_all, alt: string, src: string) =>
+    `<img src="${escapeHtml(safeUrl(src))}" alt="${escapeHtml(alt)}" data-w="100" style="width:100%">`)
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>')
