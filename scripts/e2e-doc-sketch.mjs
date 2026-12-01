@@ -51,7 +51,7 @@ page.on('pageerror', (e) => {
   const text = String(e)
   if (!text.includes('localStorage') && !text.includes('data:')) errors.push(text)
 })
-await page.addInitScript(({ fileData, docxData }) => {
+await page.addInitScript(({ fileData, docxData, bigData }) => {
   // 只注入一次：reload 后要保留刚写入的笔迹，不能被种子数据覆盖。
   try {
     if (sessionStorage.getItem('e2e-sketch-seeded')) return
@@ -61,11 +61,12 @@ await page.addInitScript(({ fileData, docxData }) => {
   const docs = [
     { ...base, id: 'e2e-draft-doc', title: 'draft.pdf', fileName: 'draft.pdf', fileType: 'application/pdf', fileData },
     { ...base, id: 'e2e-draft-doc2', title: 'draft2.pdf', fileName: 'draft2.pdf', fileType: 'application/pdf', fileData },
+    { ...base, id: 'e2e-big-pdf', title: 'big.pdf', fileName: 'big.pdf', fileType: 'application/pdf', fileData: bigData },
     { ...base, id: 'e2e-word-doc', title: 'draft.docx', fileName: 'draft.docx', fileType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', fileData: docxData },
   ]
   localStorage.setItem('xingce-cache-v1-docs', JSON.stringify(docs))
   localStorage.setItem('xingce-kb-selected', 'e2e-draft-doc')
-}, { fileData: pdfData, docxData })
+}, { fileData: pdfData, docxData, bigData: makePdf(24) })
 
 const r = {}
 const canvasStats = (root = '.fr-paper > .ds-layer canvas') => page.evaluate((sel) => {
@@ -112,11 +113,34 @@ r.readMode = await page.evaluate(() => {
     layer: document.querySelectorAll('.ds-layer').length,
     tools: document.querySelectorAll('.ds-tools').length,
     pages: document.querySelectorAll('.fr-pdf-page').length,
+    renderedPages: document.querySelectorAll('.fr-pdf-canvas').length,
     scrollable: scroll.scrollHeight > scroll.clientHeight + 200,
   }
 })
 
-// 2) 进入手写：草稿框不渲染、画布挂在 .fr-paper 上、工具栏固定右上角
+// 1b) 24 页大文档：先建全部占位槽（滚动高度完整），只渲染视口附近页面，滚动后再补渲染
+const bigStart = Date.now()
+await page.goto(BASE + '#/knowledge?doc=e2e-big-pdf')
+await page.waitForSelector('.fr-pdf-page', { timeout: 20000 })
+r.bigLoadMs = Date.now() - bigStart
+await page.waitForTimeout(350)
+r.bigInitial = await page.evaluate(() => ({
+  slots: document.querySelectorAll('.fr-pdf-page').length,
+  rendered: document.querySelectorAll('.fr-pdf-canvas').length,
+  scrollable: (() => { const s = document.querySelector('.fr-scroll'); return s.scrollHeight > s.clientHeight * 8 })(),
+}))
+await page.locator('.fr-scroll').evaluate((el) => { el.scrollTop = Math.round(el.scrollHeight / 2) })
+await page.waitForTimeout(700)
+r.bigAfterScroll = await page.evaluate(() => document.querySelectorAll('.fr-pdf-canvas').length)
+// 24 页长文档的手写层画布也不能无限膨胀（限制 backing store 总像素）
+await enterSketch()
+r.bigCanvasPixels = await page.locator('.fr-paper > .ds-layer canvas').evaluate((el) => el.width * el.height)
+await exitSketch()
+
+// 2) 进入手写：草稿框不渲染、画布挂在 .fr-paper 上、工具栏固定在红框槽位
+await page.goto(BASE + '#/knowledge?doc=e2e-draft-doc')
+await page.waitForSelector('.fr-embedded .fr-pdf-page', { timeout: 20000 })
+await page.waitForTimeout(200)
 await enterSketch()
 r.sketch = await page.evaluate(() => {
   const paper = document.querySelector('.fr-paper')
@@ -135,6 +159,9 @@ r.sketch = await page.evaluate(() => {
     toolsY: Math.round(box.y),
     barBottom: Math.round(bar.getBoundingClientRect().bottom),
     rightGap: Math.round(window.innerWidth - box.right),
+    toolsLeft: Math.round(box.left),
+    paperRight: Math.round(pr.right),
+    canvasPixels: layer.querySelector('canvas').width * layer.querySelector('canvas').height,
   }
 })
 r.toolsAfterScrollY = await page.locator('.ds-tools').evaluate((el) => Math.round(el.getBoundingClientRect().y))
@@ -236,10 +263,16 @@ await browser.close()
 const ok = errors.length === 0
   && r.readMode.note === 0 && r.readMode.layer === 0 && r.readMode.tools === 0
   && r.readMode.pages === 6 && r.readMode.scrollable === true
+  && r.readMode.renderedPages > 0 && r.readMode.renderedPages < r.readMode.pages
+  && r.bigLoadMs < 8000 && r.bigInitial.slots === 24 && r.bigInitial.scrollable === true
+  && r.bigInitial.rendered > 0 && r.bigInitial.rendered < 10 && r.bigAfterScroll > r.bigInitial.rendered
+  && r.bigCanvasPixels > 0 && r.bigCanvasPixels <= 6_100_000
   && r.sketch.note === 0 && r.sketch.layerOnPaper && r.sketch.layerMatchesPaper
   && r.sketch.paperPointerEvents === 'auto'
   && r.sketch.toolsPosition === 'fixed' && r.sketch.toolsY >= r.sketch.barBottom
-  && r.sketch.rightGap <= 30 && r.toolsAfterScrollY === r.sketch.toolsY
+  && r.sketch.rightGap >= 110 && r.sketch.rightGap <= 145
+  && r.sketch.toolsLeft > r.sketch.paperRight && r.sketch.canvasPixels <= 6_100_000
+  && r.toolsAfterScrollY === r.sketch.toolsY
   && r.colors.count === 1 && r.colors.labels[0] === '红色画笔' && r.colors.browseButtons === 0
   && r.scrollWorks === true && String(r.hitAfterScroll).startsWith('CANVAS')
   && r.strokesBefore === 0 && r.strokesAfterScrollDraw === 1 && r.drawnImmediately > 0

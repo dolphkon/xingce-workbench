@@ -1700,14 +1700,17 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .fr-pdf-pages { position: relative; width: 100%; }
 .fr-pdf-pages.loading { min-height: 480px; }
 .fr-pdf-canvas-host { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.fr-pdf-page { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 12px rgba(15, 23, 42, .1); }
+/* 占位槽保留每页真实尺寸，页面未渲染时滚动高度也完整；canvas 只在视口附近按需挂载 */
+.fr-pdf-page { position: relative; display: block; max-width: 100%; background: #fff; box-shadow: 0 2px 12px rgba(15, 23, 42, .1); }
+.fr-pdf-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .fr-pdf-pages.loading .fr-frame-loading,
 .fr-pdf-pages.error .fr-error { position: absolute; inset: 0; z-index: 2; background: var(--surface); }
 /* 手写态：纸张保持正常流布局，画布 absolute 覆盖；不再需要禁用正文指针事件 */
 .fr-paper-sketching { display: block; }
-/* 工具栏固定在文档区右上角：不随页面滚动、不压正文；fr-scroll-sketching 预留右侧空间 */
+/* 工具栏固定在 PDF 右侧留白槽位（截图红框位置）：不随页面滚动、不压正文。
+   槽位比旧位置左移约 108px，与页面右边缘保持呼吸感；fr-scroll-sketching 预留的空间不变。 */
 .ds-tools {
-  position: fixed; right: 18px; top: 118px; z-index: 60;
+  position: fixed; right: 126px; top: 118px; z-index: 60;
   display: flex; flex-direction: column; gap: 2px;
   max-height: calc(100vh - 140px); overflow-y: auto;
   padding: 6px 4px;
@@ -1715,9 +1718,10 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   background: rgba(45, 45, 48, .95);
   box-shadow: 0 4px 18px rgba(15, 23, 42, .22);
 }
-.fr-scroll-sketching { padding-right: 176px; }
+/* 右侧预留宽度同时容纳工具栏（right:126px）与纸张边缘呼吸区，避免工具栏压住 PDF */
+.fr-scroll-sketching { padding-right: 220px; }
 .fw-main.flat-file .fr-scroll.fr-scroll-sketching,
-.kb-immersive-file .fr-scroll.fr-scroll-sketching { padding-right: 176px; }
+.kb-immersive-file .fr-scroll.fr-scroll-sketching { padding-right: 220px; }
 @media (max-width: 900px) {
   .ds-tools { right: 8px; top: 72px; bottom: auto; transform: none; max-height: calc(100vh - 96px); }
   .fr-scroll-sketching,

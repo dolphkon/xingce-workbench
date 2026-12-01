@@ -7,6 +7,10 @@ const LEGACY_PREFIX = 'xingce-docsketch-v1-'
 const COLORS = [
   { label: '红', value: '#e54545' },
 ]
+/** 整篇文档共用一张画布时，限制 backing store 总像素，避免几十页文档占用上百 MB 显存 */
+const MAX_CANVAS_PIXELS = 6_000_000
+/** 超长文档允许适度降低笔迹层分辨率：笔迹是矢量坐标，缩放后依然清晰，显存更关键 */
+const MIN_CANVAS_RATIO = 0.48
 type Tool = 'pen' | 'eraser'
 type Point = [number, number] // 归一化坐标 0-1，保证缩放/尺寸变化时笔迹跟随
 
@@ -68,6 +72,10 @@ export default function DocSketch({
   const drawingRef = useRef(false)
   const drawnIndexRef = useRef(0)
   const sizeRef = useRef({ w: 0, h: 0 })
+  const rectRef = useRef<DOMRect | null>(null)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  /** 只有尺寸变化/撤销/清空/初次加载才需要整幅重绘；正常收笔靠增量绘制即可 */
+  const fullRedrawRef = useRef(true)
   const resizeRafRef = useRef(0)
   const [tool, setTool] = useState<Tool>('pen')
   const toolRef = useRef<Tool>(tool)
@@ -94,7 +102,9 @@ export default function DocSketch({
     if (!canvas) return
     const { w, h } = sizeRef.current
     if (!w || !h) return
-    const ratio = window.devicePixelRatio || 1
+    // DPR 与总像素双上限：长文档不再申请超大 canvas，滚动与落笔都保持跟手
+    const dpr = window.devicePixelRatio || 1
+    const ratio = Math.max(MIN_CANVAS_RATIO, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, w * h))))
     const declaredW = Math.round(w * ratio)
     const declaredH = Math.round(h * ratio)
     if (canvas.width !== declaredW || canvas.height !== declaredH) {
@@ -103,12 +113,14 @@ export default function DocSketch({
     }
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    ctxRef.current = ctx
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.clearRect(0, 0, w, h)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     for (const stroke of strokesRef.current) paintStroke(ctx, stroke, w, h, 1)
     drawnIndexRef.current = currentRef.current?.p.length ?? 0
+    fullRedrawRef.current = false
   }
 
   /** 绘制一段笔画；from=1 表示整笔，>1 表示只画新增点（增量绘制） */
@@ -161,6 +173,9 @@ export default function DocSketch({
     drawingRef.current = false
     drawnIndexRef.current = 0
     sizeRef.current = { w: 0, h: 0 }
+    rectRef.current = null
+    ctxRef.current = null
+    fullRedrawRef.current = true
     const wrap = wrapRef.current
     if (!wrap) return
     const resize = () => {
@@ -169,6 +184,8 @@ export default function DocSketch({
       if (!rect.width || !rect.height) return
       if (Math.abs(rect.width - w) < 1 && Math.abs(rect.height - h) < 1) return
       sizeRef.current = { w: rect.width, h: rect.height }
+      rectRef.current = null
+      fullRedrawRef.current = true
       scheduleRedraw()
     }
     resize()
@@ -185,8 +202,9 @@ export default function DocSketch({
     }
   }, [key, legacyKey])
 
+  /** 落笔期间复用 pointerdown 时缓存的 rect，避免 pointermove 每帧强制布局 */
   const pointOf = (canvas: HTMLCanvasElement, event: PointerEvent): Point => {
-    const rect = canvas.getBoundingClientRect()
+    const rect = rectRef.current ?? canvas.getBoundingClientRect()
     return [(event.clientX - rect.left) / (rect.width || 1), (event.clientY - rect.top) / (rect.height || 1)]
   }
 
@@ -201,6 +219,7 @@ export default function DocSketch({
       event.preventDefault()
       // pointerId 失效（如合成事件）时 capture 会抛 NotFoundError，忽略即可，不影响落笔
       try { canvas.setPointerCapture(event.pointerId) } catch { /* 忽略 */ }
+      rectRef.current = canvas.getBoundingClientRect()
       const stroke: Stroke = {
         c: toolRef.current === 'eraser' ? '#000000' : colorRef.current,
         t: toolRef.current,
@@ -211,17 +230,22 @@ export default function DocSketch({
       currentRef.current = stroke
       drawnIndexRef.current = 1
       drawingRef.current = true
-      const ctx = canvas.getContext('2d')
+      const ctx = ctxRef.current ?? canvas.getContext('2d')
       if (ctx) paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, 1)
     }
     const move = (event: PointerEvent) => {
       if (!activeRef.current || !drawingRef.current || !currentRef.current) return
       event.preventDefault()
       const stroke = currentRef.current
-      stroke.p.push(pointOf(canvas, event))
+      const point = pointOf(canvas, event)
+      const last = stroke.p[stroke.p.length - 1]
+      // 高频指针事件里过滤亚像素抖动：笔迹视觉不变，但点数与存储体积明显下降
+      if (Math.abs((point[0] - last[0]) * sizeRef.current.w) < 0.75
+        && Math.abs((point[1] - last[1]) * sizeRef.current.h) < 0.75) return
+      stroke.p.push(point)
       // 同步增量绘制：Word 文档正文重排/WebView throttling 下 rAF 会被延迟甚至跳过，
       // 表现为「笔迹延迟或写了一半才出现」。这里只画最后一个新增点，开销可忽略。
-      const ctx = canvas.getContext('2d')
+      const ctx = ctxRef.current ?? canvas.getContext('2d')
       if (ctx) {
         paintStroke(ctx, stroke, sizeRef.current.w, sizeRef.current.h, drawnIndexRef.current)
         drawnIndexRef.current = stroke.p.length
@@ -231,9 +255,9 @@ export default function DocSketch({
       if (!drawingRef.current) return
       drawingRef.current = false
       currentRef.current = null
-      // 抬笔后整体重绘一次，保证屏幕上看到的与 localStorage 中的笔画完全一致，
-      // 即使中途 resize/撤销/擦除打乱了增量索引也不会残留错笔。
-      redraw()
+      // 只有尺寸变化/撤销/清空/加载后才需要整幅重绘；正常书写时增量绘制已与笔画一致，
+      // 跳过这一步可避免长文档每抬一笔就重画全部历史笔迹造成的卡顿。
+      if (fullRedrawRef.current) redraw()
       save()
     }
     const onVisibility = () => { if (document.hidden) up() }
