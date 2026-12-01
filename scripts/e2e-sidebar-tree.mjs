@@ -1,4 +1,4 @@
-// 知识库左侧文件树：Obsidian 风格层级线、折叠持久化、节点选中与打开文档
+// 知识库左侧文件树：Obsidian 风格工具栏/右键菜单、层级线、折叠持久化、节点选中
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -10,6 +10,7 @@ page.on('pageerror', (e) => errors.push(String(e)))
 await page.goto(BASE + '#/knowledge')
 await page.waitForSelector('.fw-new-folder', { timeout: 8000 })
 const r = {}
+r.toolButtons = await page.locator('.fw-side-tools > button').count()
 
 // 1) 新建顶层文件夹
 await page.locator('.fw-new-folder').click()
@@ -21,6 +22,25 @@ const folderRow = page.locator('.fw-folder-row', { hasText: '树测试目录' })
 const folderId = await folderRow.getAttribute('data-folder-id')
 r.folderCreated = Boolean(folderId)
 r.folderSelected = await folderRow.evaluate((el) => el.classList.contains('active'))
+
+// 1b) Obsidian 风格右键菜单：分组项齐全，且不出现数据库相关项
+await folderRow.click({ button: 'right' })
+await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
+r.menuItems = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((els) => els.map((el) => el.dataset.menuItem))
+r.menuHasDatabase = await page.locator('.fw-tree-menu', { hasText: '数据库' }).count()
+await page.keyboard.press('Escape')
+await page.waitForTimeout(80)
+
+// 收藏 / 在文件夹中查找：菜单项要真正生效
+await folderRow.click({ button: 'right' })
+await page.locator('.fw-tree-menu [data-menu-item="favorite"]').click()
+await page.waitForTimeout(100)
+r.favoriteStar = await folderRow.locator('.fw-fav-star').count()
+await folderRow.click({ button: 'right' })
+await page.locator('.fw-tree-menu [data-menu-item="find"]').click()
+await page.waitForTimeout(100)
+r.scopeVisible = await page.locator('.fw-search-scope').count()
+await page.locator('.fw-search-scope button').click()
 
 // 2) 在文件夹里新建文档，验证文档行出现在展开的层级里
 await folderRow.locator('.fw-row-ops button[title*="新建文档"]').click({ force: true })
@@ -60,6 +80,20 @@ await uncategorizedRow.hover()
 await page.waitForTimeout(250)
 r.hoverOps = await uncategorizedRow.locator('.fw-row-ops').evaluate((el) => getComputedStyle(el).opacity)
 
+// 6) 顶部工具栏：排序切换、文档节点显隐、折叠全部
+const sortBtn = page.locator('.fw-side-tools button[title*="排序"]')
+const sortTitleBefore = await sortBtn.getAttribute('title')
+await sortBtn.click()
+r.sortToggled = sortTitleBefore !== await sortBtn.getAttribute('title')
+await page.locator('.fw-side-tools button[title="隐藏文档节点"]').click()
+await page.waitForTimeout(120)
+r.docsHidden = await page.locator('.fw-doc-row').count() === 0
+await page.locator('.fw-side-tools button[title="显示文档节点"]').click()
+await page.waitForTimeout(120)
+await page.locator('.fw-side-tools button[title="折叠全部文件夹"]').click()
+await page.waitForTimeout(120)
+r.collapseAllDocs = await page.locator('.fw-doc-row').count()
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
@@ -69,5 +103,10 @@ const ok = errors.length === 0
   && r.collapsedDocCount === 0 && r.stillCollapsed
   && r.docActive === 1 && /[?&]doc=/.test(r.docUrlAfterClick)
   && r.hoverOps === '1'
+  && r.toolButtons === 5 && r.menuHasDatabase === 0
+  && ['new-note', 'new-folder', 'new-board', 'duplicate', 'find', 'favorite', 'copy-path', 'copy-link', 'rename', 'delete']
+    .every((item) => r.menuItems.includes(item))
+  && r.favoriteStar === 1 && r.scopeVisible === 1
+  && r.sortToggled && r.docsHidden && r.collapseAllDocs === 0
 console.log(ok ? '\nE2E PASS: Obsidian 风格文件树验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

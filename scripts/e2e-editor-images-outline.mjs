@@ -1,4 +1,4 @@
-// 知识库块编辑器：斜杠标题层级 + 图片干净展示/大图 + 文档大纲 + 超链接
+// 知识库块编辑器：标题层级 + 图片删除/拖拽缩放/大图 + 文档大纲 + 超链接
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -41,7 +41,7 @@ await page.waitForTimeout(200)
 r.h4Count = await page.locator('.kb-be-content-h4').count()
 r.h4InOutline = (await page.locator('.fw-outline-item').allInnerTexts()).includes('四级标题测试')
 
-// 3) 斜杠菜单插入图片块，填 URL 显示图片；工具条/文件名说明都不出现
+// 3) 斜杠菜单插入图片块，填 URL 显示图片；删除按钮 + 拖拽手柄可见，文件名说明不出现
 await page.locator('.kb-be-add').last().click({ force: true })
 await page.waitForTimeout(120)
 await page.locator('.kb-be-content').last().click()
@@ -53,8 +53,19 @@ await page.locator('.kb-be-image input.kb-be-input').fill(tinySvg)
 await page.keyboard.press('Enter')
 await page.waitForTimeout(250)
 r.imageBlockCount = await page.locator('.kb-be-image').count()
-r.imageTools = await page.locator('.kb-be-image-tools, .kb-be-image-resize').count()
+r.imageTools = await page.locator('.kb-be-image-tools button, .kb-be-image-grip').count()
 r.imageCaption = await page.locator('.kb-be-caption').first().innerText()
+
+// 图片块拖拽缩放：右下角手柄拖动后宽度百分比增大，保存重载仍保持
+const stage = page.locator('.kb-be-image-stage').first()
+r.widthBefore = await stage.evaluate((el) => parseFloat(el.style.width) || 100)
+const gripBox = await page.locator('.kb-be-image-grip').first().boundingBox()
+await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2)
+await page.mouse.down()
+await page.mouse.move(gripBox.x + gripBox.width / 2 + 140, gripBox.y + gripBox.height / 2, { steps: 8 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+r.widthAfter = await stage.evaluate((el) => parseFloat(el.style.width) || 100)
 
 // 4) 图片说明区输入 / 仍可唤起斜杠菜单（文件名不再自动写入说明）
 const caption = page.locator('.kb-be-caption').first()
@@ -64,7 +75,7 @@ await page.waitForTimeout(200)
 r.captionSlashMenu = await page.locator('.kb-be-slash').count()
 await page.keyboard.press('Escape')
 
-// 5) 正文内嵌图片：缩略图 + 点击大图；悬浮工具条与拖拽手柄不再渲染
+// 5) 正文内嵌图片：缩略图 + 点击大图 + 悬浮删除 / 拖拽手柄
 await page.evaluate((url) => {
   const all = document.querySelectorAll('.kb-be-editor .kb-be-block')
   const el = all[all.length - 1]?.querySelector('.kb-be-content')
@@ -75,13 +86,26 @@ await page.evaluate((url) => {
 }, tinySvg)
 await page.waitForTimeout(300)
 r.inlineImgCount = await page.locator('.kb-inline-img').count()
-r.inlineImgTools = await page.locator('.kb-inline-img-bar, .kb-inline-img-grip').count()
+r.inlineImgTools = await page.locator('.kb-inline-img-bar button, .kb-inline-img-grip').count()
 r.inlineThumbHeight = await page.locator('.kb-inline-img img').first().evaluate((el) => el.getBoundingClientRect().height)
 await page.locator('.kb-inline-img img').first().click()
 await page.waitForTimeout(150)
 r.lightboxOnClick = await page.locator('.be-lightbox').count()
 await page.locator('.be-lightbox button[title="关闭（Esc）"]').click()
 await page.waitForTimeout(100)
+
+// 内嵌图片拖拽缩放 + 删除：控件不写回保存的 HTML
+const inlineGrip = await page.locator('.kb-inline-img-grip').first().boundingBox()
+await page.mouse.move(inlineGrip.x + inlineGrip.width / 2, inlineGrip.y + inlineGrip.height / 2)
+await page.mouse.down()
+await page.mouse.move(inlineGrip.x + inlineGrip.width / 2 + 80, inlineGrip.y + inlineGrip.height / 2, { steps: 6 })
+await page.mouse.up()
+await page.waitForTimeout(150)
+r.inlineWidthAfter = await page.locator('.kb-inline-img').first().evaluate((el) => Number(el.dataset.w))
+await page.locator('.kb-inline-img-bar button').first().click({ force: true })
+await page.waitForTimeout(150)
+r.inlineAfterDelete = await page.locator('.kb-inline-img').count()
+r.htmlClean = !/kb-inline-img-bar|kb-inline-img-grip|kb-be-image-grip/.test(await page.locator('.kb-be-content').first().innerHTML())
 
 // 6) markdown 快捷输入标题 → 右侧大纲生成、点击跳转高亮
 await page.locator('.kb-be-add').last().click({ force: true })
@@ -170,6 +194,14 @@ await page.waitForTimeout(150)
 r.customHtml = await colorBlock.innerHTML()
 r.customApplied = /#123456/i.test(r.customHtml) || /rgb\(18,\s*52,\s*86\)/i.test(r.customHtml)
 
+// 10) 保存后重载：图片块缩放比例持久化，渲染层控件不进入正文 HTML
+await page.keyboard.press('ControlOrMeta+S')
+await page.waitForTimeout(600)
+await page.reload()
+await page.waitForSelector('.kb-be-image-stage', { timeout: 10000 })
+r.widthAfterReload = await page.locator('.kb-be-image-stage').first().evaluate((el) => parseFloat(el.style.width) || 100)
+r.htmlCleanAfterReload = !/kb-inline-img-bar|kb-inline-img-grip|kb-be-image-grip/.test(await page.locator('.kb-be-content').first().innerHTML())
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0 && r.noDocInfo
@@ -178,10 +210,12 @@ const ok = errors.length === 0 && r.noDocInfo
   && r.linkOk && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2
   && r.colorButtons === 1 && r.colorPanelVisible === 1 && r.colorSwatches === 30
   && r.colorPickers === 2 && r.colorApplied && r.bgApplied && r.customApplied
-  && r.imageBlockCount >= 1 && r.imageTools === 0 && r.imageCaption.trim() === ''
+  && r.imageBlockCount >= 1 && r.imageTools === 2 && r.imageCaption.trim() === ''
+  && r.widthAfter > r.widthBefore && r.widthAfterReload === r.widthAfter
   && r.captionSlashMenu === 1
-  && r.inlineImgCount === 1 && r.inlineImgTools === 0
+  && r.inlineImgCount === 1 && r.inlineImgTools === 2
   && r.inlineThumbHeight <= 220 && r.lightboxOnClick === 1
+  && r.inlineWidthAfter > 100 && r.inlineAfterDelete === 0 && r.htmlClean && r.htmlCleanAfterReload
   && r.outlineVisible === 1
   && r.outlineItems.includes('测试章节标题')
   && r.outlineActive === 1

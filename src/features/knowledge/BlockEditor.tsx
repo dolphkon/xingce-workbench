@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
@@ -147,9 +147,9 @@ function getBlockEl(container: HTMLElement | null, id: string): HTMLElement | nu
   return host?.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? null
 }
 
-/** 给正文里内嵌的 <img> 套上缩略图容器：统一点击看大图，不渲染悬浮工具条/拖拽手柄。
- *  仅作用于渲染层 DOM，不写回 block.html；保存前由 cleanDecoratedHtml 剥掉。 */
-function decorateInlineImages(root: HTMLElement) {
+/** 给正文里内嵌的 <img> 套上缩略图容器：点击看大图 + 悬浮删除 / 拖拽缩放。
+ *  仅作用于渲染层 DOM，不直接写回 block.html；保存前由 cleanDecoratedHtml 剥掉控件。 */
+function decorateInlineImages(root: HTMLElement, onChange?: () => void) {
   root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
     if (img.parentElement?.classList.contains('kb-inline-img')) return
     const wrap = document.createElement('span')
@@ -162,6 +162,46 @@ function decorateInlineImages(root: HTMLElement) {
     img.removeAttribute('height')
     img.parentNode?.insertBefore(wrap, img)
     wrap.append(img)
+
+    const bar = document.createElement('span')
+    bar.className = 'kb-inline-img-bar'
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.title = '删除图片'
+    remove.textContent = '×'
+    remove.addEventListener('pointerdown', (event) => event.stopPropagation())
+    remove.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      wrap.remove()
+      onChange?.()
+    })
+    bar.append(remove)
+
+    const grip = document.createElement('span')
+    grip.className = 'kb-inline-img-grip'
+    grip.title = '拖拽缩放'
+    grip.addEventListener('pointerdown', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const startX = event.clientX
+      const startW = Number(wrap.dataset.w || 100)
+      const base = root.getBoundingClientRect().width || 600
+      const move = (ev: PointerEvent) => {
+        const next = Math.max(10, Math.min(300, startW + (ev.clientX - startX) / base * 100))
+        wrap.dataset.w = String(Math.round(next))
+        img.style.width = `${next}%`
+      }
+      const up = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        onChange?.()
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+    })
+
+    wrap.append(bar, grip)
   })
 }
 
@@ -365,6 +405,8 @@ function BlockItem({
 }: BlockItemProps) {
   const ref = useRef<HTMLDivElement>(null)
   const videoFrameRef = useRef<HTMLDivElement>(null)
+  const imageStageRef = useRef<HTMLDivElement>(null)
+  const pendingImageWidth = useRef(block.imgWidth ?? 100)
   const lastHtml = useRef(block.html)
   const mounted = useRef(false)
   const isRich = !['code', 'table', 'divider', 'image', 'video', 'link', 'docref', 'attachment'].includes(block.type)
@@ -495,6 +537,38 @@ function BlockItem({
     }
   }, [autoOpenAttach, block.type])
 
+  /** 图片删除/缩放后把渲染层改动写回块数据；控件由 cleanDecoratedHtml 在保存前剥掉 */
+  const commitImageEdit = () => {
+    const el = ref.current
+    if (!el) return
+    const html = cleanDecoratedHtml(el)
+    lastHtml.current = html
+    onUpdate({ html, text: (el.innerText ?? '').replace(/\n$/, '') })
+  }
+
+  /** 独立图片块拖拽缩放：拖动期间只改 DOM 样式，抬手再提交一次 imgWidth */
+  const startImageResize = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const startX = event.clientX
+    const startW = Math.max(10, Math.min(300, block.imgWidth ?? 100))
+    const base = (event.currentTarget.closest('.kb-be-main') as HTMLElement | null)?.getBoundingClientRect().width || 600
+    pendingImageWidth.current = startW
+    const move = (ev: PointerEvent) => {
+      const next = Math.max(10, Math.min(300, startW + (ev.clientX - startX) / base * 100))
+      pendingImageWidth.current = next
+      if (imageStageRef.current) imageStageRef.current.style.width = `${next}%`
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      const next = Math.round(pendingImageWidth.current)
+      if (next !== (block.imgWidth ?? 100)) onUpdate({ imgWidth: next })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -515,7 +589,7 @@ function BlockItem({
       mounted.current = true
     }
     // 正文内嵌图片统一加缩略图/缩放/大图控件（渲染层，不写回数据）
-    decorateInlineImages(el)
+    decorateInlineImages(el, commitImageEdit)
   }, [block.html, block.type, block.text])
 
   /** 所有可编辑区（正文块 + 图片说明区）共用的输入处理 */
@@ -684,8 +758,12 @@ function BlockItem({
       const width = Math.max(10, Math.min(300, block.imgWidth ?? 100))
       return src ? (
         <figure className="kb-be-media kb-be-image">
-          <div className="kb-be-image-stage" style={{ width: `${width}%` }}>
+          <div className="kb-be-image-tools">
+            <button type="button" title="删除图片" onClick={() => onDelete()}>×</button>
+          </div>
+          <div className="kb-be-image-stage" ref={imageStageRef} style={{ width: `${width}%` }}>
             <img src={src} alt={alt} title="点击查看大图" onClick={() => onOpenImage(src, alt)} />
+            <span className="kb-be-image-grip" title="拖拽缩放" onPointerDown={startImageResize} />
           </div>
           {/* 图片说明区纳入统一输入链路：不自动填文件名，输入 / 仍可唤出斜杠菜单 */}
           <div ref={ref} className="kb-be-content kb-be-caption" contentEditable suppressContentEditableWarning

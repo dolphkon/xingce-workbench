@@ -858,16 +858,25 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-table-block td:focus { box-shadow: inset 0 0 0 1px var(--primary); }
 .kb-be-table-ops { display: flex; gap: 6px; margin-top: 6px; }
 .kb-be-table-ops button, .kb-be-file-btn { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; font-size: calc(11px * var(--font-scale)); color: var(--text-muted); padding: 3px 8px; cursor: pointer; }
-.kb-be-media { margin: 0; width: 100%; }
+.kb-be-media { margin: 0; width: 100%; position: relative; }
 .kb-be-media img { max-width: 100%; border-radius: 6px; }
 .kb-be-media figcaption { font-size: calc(12px * var(--font-scale)); color: var(--text-muted); margin-top: 6px; outline: 0; }
 /* 图片说明区已接入统一输入链路：支持 / 与 @；无内容时不显示任何灰字或占位空间 */
 .kb-be-media .kb-be-caption { font-size: calc(12px * var(--font-scale)); color: var(--text-muted); margin-top: 0; outline: 0; min-height: 14px; cursor: text; }
 .kb-be-media .kb-be-caption:empty::before { content: ''; }
 .kb-be-media-empty { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; }
-/* 图片保持干净的正文观感：缩略图 + 点击查看大图，不渲染悬浮工具条/拖拽手柄/文件名说明 */
+/* 图片：缩略图 + 点击查看大图；hover 时显示删除按钮与右下角拖拽缩放手柄 */
 .kb-inline-img { position: relative; display: inline-block; max-width: 100%; vertical-align: middle; margin: 3px 0; line-height: 0; }
 .kb-inline-img > img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; cursor: zoom-in; background: var(--surface-muted); }
+.kb-inline-img-bar, .kb-be-image-tools { position: absolute; z-index: 2; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.kb-inline-img-bar { top: 3px; right: 3px; }
+.kb-be-image-tools { top: 4px; right: 4px; }
+.kb-inline-img:hover .kb-inline-img-bar, .kb-be-image:hover .kb-be-image-tools,
+.kb-inline-img-bar:focus-within, .kb-be-image-tools:focus-within { opacity: 1; }
+.kb-inline-img-bar button, .kb-be-image-tools button { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 5px; background: rgba(24, 24, 24, .72); color: #fff; font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
+.kb-inline-img-bar button:hover, .kb-be-image-tools button:hover { background: var(--danger); }
+.kb-inline-img-grip, .kb-be-image-grip { position: absolute; right: -6px; bottom: -6px; z-index: 2; width: 13px; height: 13px; border: 2px solid var(--surface); border-radius: 50%; background: var(--primary); cursor: nwse-resize; opacity: 0; transition: opacity .12s; }
+.kb-inline-img:hover .kb-inline-img-grip, .kb-be-image:hover .kb-be-image-grip { opacity: 1; }
 .kb-be-image-stage { position: relative; display: block; max-width: none; }
 .kb-be-image-stage > img { display: block; width: 100%; height: auto; cursor: zoom-in; }
 .kb-be-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #000; }
@@ -1045,9 +1054,12 @@ html[data-theme='dark'] .fw-sidebar { --tree-line: #3a3a3a; --tree-hover: #2c2c2
 .fw-side-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: calc(12px * var(--font-scale)); color: var(--text); }
 .fw-side-search input::placeholder { color: var(--text-light); }
 .fw-side-search button { border: 0; background: transparent; color: var(--text-light); padding: 0; display: grid; place-items: center; cursor: pointer; }
-.fw-side-actions { display: flex; gap: 6px; padding: 0 12px 10px; }
-.fw-new-doc { flex: 1; height: 36px; border: 0; border-radius: 7px; background: #191919; color: #fff; font-size: calc(12px * var(--font-scale)); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
-.fw-new-doc:hover { background: #333; }
+/* Obsidian 文件资源管理器顶部工具条：等宽图标按钮，选中态浅灰底 */
+.fw-side-tools { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 1px; }
+.fw-side-tools > button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-light); cursor: pointer; padding: 0; }
+.fw-side-tools > button:hover { background: var(--tree-hover); color: var(--text); }
+.fw-side-tools > button.active { background: var(--tree-hover); color: var(--text); }
+.fw-new-doc, .fw-new-folder { width: 26px !important; height: 26px !important; background: transparent !important; color: var(--text-light) !important; border: 0 !important; }
 .fw-side-online-practice {
   display: flex; align-items: center; gap: 8px;
   margin: 0 12px 10px; padding: 9px 11px;
@@ -1059,8 +1071,8 @@ html[data-theme='dark'] .fw-sidebar { --tree-line: #3a3a3a; --tree-hover: #2c2c2
 .fw-side-online-practice:hover { background: #e4efff; border-color: var(--primary); }
 .fw-side-online-practice svg:last-child { margin-left: auto; }
 html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
-.fw-new-folder { width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-muted); display: grid; place-items: center; cursor: pointer; }
-.fw-new-folder:hover { border-color: var(--text-light); color: var(--text); }
+.fw-search-scope { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: -2px 12px 8px; padding: 4px 8px; border-radius: 6px; background: var(--tree-active); color: var(--primary); font-size: calc(11px * var(--font-scale)); }
+.fw-search-scope button { border: 0; background: transparent; color: inherit; padding: 0; display: grid; place-items: center; cursor: pointer; }
 .fw-tree { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 16px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .fw-tree::-webkit-scrollbar { width: 6px; }
 .fw-tree::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; }
@@ -1086,13 +1098,19 @@ html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
 .fw-root-row:hover .fw-row-ops, .fw-folder-row:hover .fw-row-ops, .fw-doc-row:hover .fw-row-ops, .fw-row-ops.menu-open { opacity: 1; }
 .fw-row-ops > button { width: 19px; height: 20px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-light); border-radius: 4px; padding: 0; cursor: pointer; }
 .fw-row-ops > button:hover { background: var(--tree-hover); color: var(--text); }
-.fw-folder-menu { position: absolute; top: 24px; right: 0; z-index: 50; width: 150px; padding: 5px; background: #fff; border: 1px solid #e6e6e3; border-radius: 8px; box-shadow: 0 10px 28px rgba(15, 23, 42, .14); display: flex; flex-direction: column; }
-.fw-folder-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: #333; font-size: calc(12px * var(--font-scale)); text-align: left; cursor: pointer; }
-.fw-folder-menu button:hover { background: #f1f1ef; }
-.fw-folder-menu button.danger { color: #dc2626; }
-html[data-theme='dark'] .fw-folder-menu { background: var(--surface); border-color: var(--border); }
-html[data-theme='dark'] .fw-folder-menu button { color: var(--text); }
-html[data-theme='dark'] .fw-folder-menu button:hover { background: var(--surface-muted); }
+/* Obsidian 风格右键菜单：白底浮层 + 细分隔线分组 + 末项危险色 */
+.fw-tree-menu { position: fixed; z-index: 1400; width: 224px; padding: 6px; background: #fff; border: 1px solid #e6e6e3; border-radius: 10px; box-shadow: 0 16px 40px rgba(15, 23, 42, .18); display: flex; flex-direction: column; }
+.fw-tree-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; color: #333; font-size: calc(12.5px * var(--font-scale)); text-align: left; cursor: pointer; white-space: nowrap; }
+.fw-tree-menu button:hover { background: #f1f1ef; }
+.fw-tree-menu button.danger { color: #dc2626; }
+.fw-menu-sep { height: 1px; margin: 5px 4px; background: #ececea; }
+.fw-menu-arrow { margin-left: auto; color: var(--text-light); }
+.fw-fav-star { margin-left: 4px; color: #d9a300; fill: #d9a300; }
+.fw-toast { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 1600; padding: 9px 16px; border-radius: 8px; background: #242424; color: #fff; font-size: calc(12px * var(--font-scale)); box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
+html[data-theme='dark'] .fw-tree-menu { background: var(--surface); border-color: var(--border); }
+html[data-theme='dark'] .fw-tree-menu button { color: var(--text); }
+html[data-theme='dark'] .fw-tree-menu button:hover { background: var(--surface-muted); }
+html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
 .fw-side-foot { padding: 10px 14px; border-top: 1px solid var(--border); }
 .fw-side-restore { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 20; width: 16px; height: 46px; border: 1px solid var(--border); border-left: 0; border-radius: 0 7px 7px 0; background: var(--surface); color: var(--text-muted); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-sm); }
 .fw-side-mobile-close { display: none; }

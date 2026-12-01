@@ -45,11 +45,16 @@ const paths: Record<string, ReactNode> = {
   bookmark: <><path d="M6 3h12v18l-6-4-6 4z" /></>,
   star: <><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3L7 14.2l-5-4.9 6.9-1z" /></>,
   note: <><path d="M4 4h16v12H8l-4 4z" /><path d="M8 9h8M8 13h5" /></>,
+  notepad: <><path d="M5 3h11l3 3v15H5z" /><path d="M16 3v4h3" /><path d="M14.5 11.5a1.6 1.6 0 0 1 2.2 2.2L11 19.4l-3 .6.6-3z" /></>,
+  folderplus: <><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 11v6M9 14h6" /></>,
+  sort: <><path d="M7 4v16m0 0-3-3m3 3 3-3" /><path d="M14 7h7M14 12h5M14 17h3" /></>,
+  panels: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path d="M13 8h4M13 12h4" /></>,
+  collapse: <><path d="m6 9 6 6 6-6" /><path d="m6 4 6 6 6-6" /></>,
   undo: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>,
   eraser: <><path d="m7 21-4-4a2 2 0 0 1 0-2.8L14 3.2a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L11 20H7z" /><path d="M22 21H8" /></>,
 }
 
-export function Icon({ name, size = 18, style }: { name: string; size?: number; style?: CSSProperties }) {
+export function Icon({ name, size = 18, style, className }: { name: string; size?: number; style?: CSSProperties; className?: string }) {
   return (
     <svg
       width={size}
@@ -62,6 +67,7 @@ export function Icon({ name, size = 18, style }: { name: string; size?: number; 
       strokeLinejoin="round"
       aria-hidden="true"
       style={style}
+      className={className}
     >
       {paths[name] ?? paths.file}
     </svg>

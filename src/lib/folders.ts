@@ -57,6 +57,22 @@ export async function renameFolder(id: string, name: string): Promise<KnowledgeF
   return updated
 }
 
+/** 移动文件夹到新父目录；禁止移入自身或其后代，避免形成环 */
+export async function moveFolder(id: string, parentId?: string | null): Promise<KnowledgeFolder> {
+  const all = readFolders()
+  const folder = all.find((f) => f.id === id)
+  if (!folder) throw new Error('文件夹不存在')
+  const parent = normalizeParentId(parentId)
+  if (parent === id) throw new Error('不能把文件夹移动到自己里面')
+  if (parent && descendantFolderIds(id, all).includes(parent)) throw new Error('不能把文件夹移动到自己的子目录里')
+  if (all.some((f) => f.id !== id && f.name === folder.name && normalizeParentId(f.parentId) === parent)) {
+    throw new Error('目标目录下已存在同名文件夹')
+  }
+  const updated: KnowledgeFolder = { ...folder, parentId: parent, updatedAt: Date.now() }
+  await dbPut('folders', updated)
+  return updated
+}
+
 /** 删除文件夹记录（子目录与文档迁移由调用方处理） */
 export async function deleteFolder(id: string): Promise<void> {
   await remove('folders', id)

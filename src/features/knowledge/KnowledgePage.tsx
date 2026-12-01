@@ -13,6 +13,7 @@ import {
   descendantFolderIds,
   folderPath,
   migrateLegacyFolderData,
+  moveFolder,
   normalizeParentId,
   renameFolder,
   type TreeFolder,
@@ -25,6 +26,16 @@ import type { KnowledgeDoc, KnowledgeFolder } from '../../types'
 const KB_SIDEBAR_KEY = 'xingce-kb-sidebar'
 const KB_EXPANDED_KEY = 'xingce-kb-expanded'
 const KB_SELECTED_KEY = 'xingce-kb-selected'
+const KB_FAVORITES_KEY = 'xingce-kb-favorites'
+
+/** 收藏项（文件夹 / 文档）本地持久化，与 Obsidian 侧栏星标行为对齐 */
+function readFavorites(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(KB_FAVORITES_KEY)
+    if (raw) return new Set(JSON.parse(raw) as string[])
+  } catch { /* 存储损坏时按空收藏处理 */ }
+  return new Set()
+}
 
 /** 目录折叠状态与选中项本地持久化；区分「从未保存」与「用户把所有目录都收起了」。 */
 function readExpandedState(): { ids: string[]; restored: boolean } {
@@ -69,7 +80,15 @@ export default function KnowledgePage() {
   const [folderNameInput, setFolderNameInput] = useState('')
   const [folderError, setFolderError] = useState<string | null>(null)
   const [folderDeleting, setFolderDeleting] = useState<KnowledgeFolder | null>(null)
-  const [folderMenu, setFolderMenu] = useState<string | null>(null)
+  // Obsidian 风格右键菜单：文件夹 / 文档共用一套视觉与功能映射
+  const [treeMenu, setTreeMenu] = useState<{ kind: 'folder' | 'doc'; id: string; left: number; top: number } | null>(null)
+  const [sortMode, setSortMode] = useState<'name' | 'updated'>('name')
+  const [showDocNodes, setShowDocNodes] = useState(true)
+  const [searchScope, setSearchScope] = useState<string | null>(null)
+  const [favorites, setFavorites] = useState<Set<string>>(readFavorites)
+  const [toast, setToast] = useState('')
+  const [movingFolder, setMovingFolder] = useState<KnowledgeFolder | null>(null)
+  const [moveFolderTarget, setMoveFolderTarget] = useState('')
   const [renamingDoc, setRenamingDoc] = useState<KnowledgeDoc | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [moveTarget, setMoveTarget] = useState<string>(UNCATEGORIZED_ID)
@@ -79,6 +98,7 @@ export default function KnowledgePage() {
   const migrating = useRef(false)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const uploadTargetRef = useRef<string | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => [...buildFolderTree(folders)].sort((a, b) => byName(a.name, b.name)), [folders])
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
@@ -103,9 +123,20 @@ export default function KnowledgePage() {
   const searchResults = useMemo(() => {
     const q = keyword.trim().toLowerCase()
     if (!q) return []
-    return docs.filter((doc) => `${doc.title} ${folderPath(doc.folderId, folders)} ${doc.content} ${doc.fileName ?? ''} ${doc.tags.join(' ')}`.toLowerCase().includes(q))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-  }, [docs, folders, keyword])
+    const scopedIds = searchScope ? new Set([searchScope, ...descendantFolderIds(searchScope, folders)]) : null
+    return docs.filter((doc) => {
+      if (scopedIds && !(doc.folderId && scopedIds.has(doc.folderId))) return false
+      return `${doc.title} ${folderPath(doc.folderId, folders)} ${doc.content} ${doc.fileName ?? ''} ${doc.tags.join(' ')}`.toLowerCase().includes(q)
+    }).sort((a, b) => b.updatedAt - a.updatedAt)
+  }, [docs, folders, keyword, searchScope])
+
+  /** 顶部排序按钮：名称（中文友好 collator）/ 最近更新 */
+  const sortDocs = useCallback((list: KnowledgeDoc[]) => {
+    const sorted = [...list]
+    return sortMode === 'name'
+      ? sorted.sort((a, b) => byName(a.title || a.fileName || '', b.title || b.fileName || ''))
+      : sorted.sort((a, b) => b.updatedAt - a.updatedAt)
+  }, [sortMode])
 
   useEffect(() => {
     if (initExpanded.current || folders.length === 0) return
@@ -154,8 +185,12 @@ export default function KnowledgePage() {
   }, [docs, folders, loading, refresh, refreshFolders])
 
   useEffect(() => {
-    if (!folderMenu) return
-    const close = () => setFolderMenu(null)
+    try { window.localStorage.setItem(KB_FAVORITES_KEY, JSON.stringify([...favorites])) } catch { /* 忽略写失败 */ }
+  }, [favorites])
+
+  useEffect(() => {
+    if (!treeMenu) return
+    const close = () => setTreeMenu(null)
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     window.addEventListener('click', close)
     window.addEventListener('keydown', onKey)
@@ -163,7 +198,13 @@ export default function KnowledgePage() {
       window.removeEventListener('click', close)
       window.removeEventListener('keydown', onKey)
     }
-  }, [folderMenu])
+  }, [treeMenu])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 2400)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   const toggleSidebar = () => {
     setSidebarOpen((prev) => {
@@ -208,6 +249,114 @@ export default function KnowledgePage() {
       else next.add(id)
       return next
     })
+  }
+
+  /** 右键菜单目标：优先取文件夹，其次取文档 */
+  const menuFolder = treeMenu?.kind === 'folder' ? folderById.get(treeMenu.id) : undefined
+  const menuDoc = treeMenu?.kind === 'doc' ? docs.find((doc) => doc.id === treeMenu.id) : undefined
+  const menuId = treeMenu?.id ?? ''
+  const isFavorite = favorites.has(menuId)
+
+  const openTreeMenu = (kind: 'folder' | 'doc', id: string, x: number, y: number) => {
+    setTreeMenu({
+      kind, id,
+      left: Math.max(8, Math.min(x, window.innerWidth - 240)),
+      top: Math.max(8, Math.min(y, window.innerHeight - 380)),
+    })
+  }
+
+  const toggleFavorite = (id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    setTreeMenu(null)
+  }
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setToast('已复制到剪贴板')
+    } catch {
+      setToast(text) // 无剪贴板权限时至少展示路径，用户可手动复制
+    }
+    setTreeMenu(null)
+  }
+
+  const copyPath = (text: string) => copyText(text)
+
+  const downloadDoc = (doc: KnowledgeDoc) => {
+    const blob = new Blob([`# ${doc.title || doc.fileName || '未命名'}\n\n${doc.content || ''}`], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${doc.title || doc.fileName || '未命名'}.md`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    setToast('已导出为 Markdown')
+    setTreeMenu(null)
+  }
+
+  const duplicateDoc = async (doc: KnowledgeDoc) => {
+    const now = Date.now()
+    await put('docs', {
+      ...doc,
+      id: uid(),
+      title: doc.title ? `${doc.title} 副本` : '未命名副本',
+      createdAt: now,
+      updatedAt: now,
+    })
+    setTreeMenu(null)
+    refresh()
+    setToast('已创建副本')
+  }
+
+  const duplicateFolder = async (folder: KnowledgeFolder) => {
+    try {
+      const copy = await createFolder(`${folder.name} 副本`, normalizeParentId(folder.parentId))
+      const now = Date.now()
+      const directDocs = docs.filter((doc) => doc.folderId === folder.id)
+      await Promise.all(directDocs.map((doc) => put('docs', {
+        ...doc,
+        id: uid(),
+        title: doc.title ? `${doc.title} 副本` : '未命名副本',
+        folderId: copy.id,
+        category: copy.name,
+        createdAt: now,
+        updatedAt: now,
+      })))
+      setExpanded((prev) => new Set([...prev, copy.id]))
+      setTreeMenu(null)
+      refreshFolders()
+      refresh()
+      setToast(`已创建副本：${copy.name}（含本目录文档）`)
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : '创建副本失败')
+    }
+  }
+
+  const findInFolder = (folderId: string) => {
+    setSearchScope(folderId)
+    setKeyword('')
+    setSelected(folderId)
+    setTreeMenu(null)
+    requestAnimationFrame(() => searchInputRef.current?.focus())
+  }
+
+  const handleMoveFolder = async () => {
+    if (!movingFolder) return
+    try {
+      const target = moveFolderTarget || null
+      await moveFolder(movingFolder.id, target)
+      if (target) setExpanded((prev) => new Set([...prev, target]))
+      setMovingFolder(null)
+      refreshFolders()
+      setToast('已移动文件夹')
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : '移动失败')
+    }
   }
 
   const withParams = useCallback((mutate: (next: URLSearchParams) => void) => {
@@ -273,7 +422,7 @@ export default function KnowledgePage() {
 
   // 文件夹菜单「上传本地文件」：记住目标文件夹并唤起文件选择框
   const startFolderUpload = (folderId: string) => {
-    setFolderMenu(null)
+    setTreeMenu(null)
     uploadTargetRef.current = folderId
     const input = uploadInputRef.current
     if (!input) return
@@ -407,54 +556,60 @@ export default function KnowledgePage() {
     const label = doc.title || doc.fileName || '未命名文档'
     return (
       <div className={`fw-doc-row${activeDocId === doc.id ? ' active' : ''}`} key={doc.id}
-        data-doc-id={doc.id} title={label} style={{ paddingLeft: 20 + depth * 13 }}>
+        data-doc-id={doc.id} title={label} style={{ paddingLeft: 20 + depth * 13 }}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          openTreeMenu('doc', doc.id, event.clientX, event.clientY)
+        }}>
         <button className="fw-doc-row-main" onClick={() => openDoc(doc.id)} title={label}>
           <Icon name={fk === 'pdf' ? 'filetext' : fk === 'image' ? 'image' : 'file'} size={13} />
           <span>{label}</span>
+          {favorites.has(doc.id) && <Icon name="star" size={11} className="fw-fav-star" />}
         </button>
         <span className="fw-row-ops">
           <button title="重命名 / 移动" onClick={() => openRenameDoc(doc)}><Icon name="edit" size={12} /></button>
-          <button title="删除" onClick={() => setDeletingDoc(doc)}><Icon name="trash" size={12} /></button>
+          <button title="更多操作" onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            openTreeMenu('doc', doc.id, rect.left, rect.bottom)
+          }}><Icon name="more" size={13} /></button>
         </span>
       </div>
     )
   }
 
   const renderFolder = (folder: TreeFolder, depth: number): ReactNode => {
-    const docsHere = docs.filter((doc) => doc.folderId === folder.id)
-      .sort((a, b) => byName(a.title || a.fileName || '', b.title || b.fileName || ''))
+    const docsHere = sortDocs(docs.filter((doc) => doc.folderId === folder.id))
     const children = [...folder.children].sort((a, b) => byName(a.name, b.name))
     const isOpen = expanded.has(folder.id)
     return (
       <div className="fw-tree-branch" key={folder.id} style={{ '--depth': depth } as CSSProperties}>
         <div className={`fw-folder-row${selected === folder.id ? ' active' : ''}`} data-folder-id={folder.id}
-          style={{ paddingLeft: 4 + depth * 13 }} title={folderPath(folder.id, folders)}>
+          style={{ paddingLeft: 4 + depth * 13 }} title={folderPath(folder.id, folders)}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            openTreeMenu('folder', folder.id, event.clientX, event.clientY)
+          }}>
           <button className={`fw-caret${isOpen ? ' open' : ''}`}
             onClick={() => toggleFolder(folder.id)} title={isOpen ? '收起文件夹' : '展开文件夹'}>
             {children.length || docsHere.length ? <Icon name="chevron" size={12} /> : null}
           </button>
           <button className="fw-folder-name" onClick={() => setSelected(folder.id)} title={folderPath(folder.id, folders)}>
             <Icon name={isOpen ? 'folderopen' : 'folder'} size={14} /> <span>{folder.name}</span>
+            {favorites.has(folder.id) && <Icon name="star" size={11} className="fw-fav-star" />}
           </button>
           <span className="fw-count">{subtreeCounts.get(folder.id) ?? 0}</span>
-          <span className={`fw-row-ops${folderMenu === folder.id ? ' menu-open' : ''}`}>
+          <span className={`fw-row-ops${treeMenu?.id === folder.id ? ' menu-open' : ''}`}>
             <button title={`在「${folder.name}」中新建文档`} onClick={(event) => { event.stopPropagation(); void openNewDoc(folder.id) }}><Icon name="file" size={12} /></button>
-            <button title="更多操作" onClick={(event) => { event.stopPropagation(); setFolderMenu((prev) => prev === folder.id ? null : folder.id) }}><Icon name="more" size={13} /></button>
-            {folderMenu === folder.id && (
-              <span className="fw-folder-menu" onClick={(event) => event.stopPropagation()}>
-                <button onClick={() => { setFolderMenu(null); void openNewDoc(folder.id) }}><Icon name="file" size={13} /> 新建文档</button>
-                <button onClick={() => startFolderUpload(folder.id)}><Icon name="upload" size={13} /> 上传本地文件</button>
-                <button onClick={() => { setFolderMenu(null); openCreateFolder(folder.id) }}><Icon name="plus" size={13} /> 新建子文件夹</button>
-                <button onClick={() => { setFolderMenu(null); openRenameFolder(folder) }}><Icon name="edit" size={13} /> 重命名</button>
-                <button className="danger" onClick={() => { setFolderMenu(null); setFolderDeleting(folder) }}><Icon name="trash" size={13} /> 删除文件夹</button>
-              </span>
-            )}
+            <button title="更多操作" onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              openTreeMenu('folder', folder.id, rect.left, rect.bottom)
+            }}><Icon name="more" size={13} /></button>
           </span>
         </div>
         {isOpen && (
           <div className="fw-tree-children">
             {children.map((child) => renderFolder(child, depth + 1))}
-            {docsHere.map((doc) => renderDocRow(doc, depth + 1))}
+            {showDocNodes && docsHere.map((doc) => renderDocRow(doc, depth + 1))}
           </div>
         )}
       </div>
@@ -472,7 +627,16 @@ export default function KnowledgePage() {
         onChange={(event) => { void handleFolderUpload(event) }} aria-label="上传本地文件到文件夹" />
       <aside className={`fw-sidebar${sidebarOpen ? '' : ' collapsed'}`}>
         <div className="fw-side-head">
-          <div className="fw-brand"><Icon name="book" size={17} /> 知识库</div>
+          {/* Obsidian 文件资源管理器顶部工具条：新建笔记 / 新建文件夹 / 排序 / 文档节点显隐 / 折叠全部 */}
+          <div className="fw-side-tools">
+            <button className="fw-new-doc" title="新建笔记" onClick={() => void openNewDoc()}><Icon name="notepad" size={16} /></button>
+            <button className="fw-new-folder" title="新建文件夹" onClick={() => openCreateFolder(isFolderSelected ? selected : null)}><Icon name="folderplus" size={16} /></button>
+            <button title={sortMode === 'name' ? '当前按名称排序，点按改为按更新时间' : '当前按更新时间排序，点按改为按名称'}
+              onClick={() => setSortMode((prev) => prev === 'name' ? 'updated' : 'name')}><Icon name="sort" size={16} /></button>
+            <button className={showDocNodes ? 'active' : ''} title={showDocNodes ? '隐藏文档节点' : '显示文档节点'}
+              onClick={() => setShowDocNodes((prev) => !prev)}><Icon name="panels" size={16} /></button>
+            <button title="折叠全部文件夹" onClick={() => setExpanded(new Set())}><Icon name="collapse" size={16} /></button>
+          </div>
           <button className="fw-side-toggle" onClick={toggleSidebar} title={sidebarOpen ? '收起文件栏' : '展开文件栏'}>
             <Icon name={sidebarOpen ? 'back' : 'chevron'} size={15} />
           </button>
@@ -482,13 +646,15 @@ export default function KnowledgePage() {
         </div>
         <div className="fw-side-search">
           <Icon name="search" size={14} />
-          <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档…" aria-label="搜索文档" />
+          <input ref={searchInputRef} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档…" aria-label="搜索文档" />
           {keyword && <button title="清空" onClick={() => setKeyword('')}><Icon name="x" size={13} /></button>}
         </div>
-        <div className="fw-side-actions">
-          <button className="fw-new-doc" onClick={() => void openNewDoc()}><Icon name="plus" size={15} /> 新建文档</button>
-          <button className="fw-new-folder" onClick={() => openCreateFolder(isFolderSelected ? selected : null)} title="新建文件夹"><Icon name="folder" size={15} /></button>
-        </div>
+        {searchScope && (
+          <div className="fw-search-scope">
+            <span>在「{folderPath(searchScope, folders, ' / ')}」中查找</span>
+            <button title="取消范围" onClick={() => setSearchScope(null)}><Icon name="x" size={12} /></button>
+          </div>
+        )}
         <Link className="fw-side-online-practice" to="/question-bank" title="进入在线题库">
           <Icon name="play" size={15} /> 在线题库 <Icon name="chevron" size={13} />
         </Link>
@@ -513,11 +679,9 @@ export default function KnowledgePage() {
                   <button title="在未分类中新建文档" onClick={() => void openNewDoc(null)}><Icon name="file" size={12} /></button>
                 </span>
               </div>
-              {selected === UNCATEGORIZED_ID && <div className="fw-tree-section">未分类文档</div>}
+              {selected === UNCATEGORIZED_ID && showDocNodes && <div className="fw-tree-section">未分类文档</div>}
               {selected === UNCATEGORIZED_ID
-                ? docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId))
-                  .sort((a, b) => byName(a.title || a.fileName || '', b.title || b.fileName || ''))
-                  .map((doc) => renderDocRow(doc, 0))
+                ? (showDocNodes ? sortDocs(docs.filter((doc) => !doc.folderId || !folderById.has(doc.folderId))).map((doc) => renderDocRow(doc, 0)) : null)
                 : (
                   <>
                     <div className="fw-tree-section">文件夹</div>
@@ -618,6 +782,93 @@ export default function KnowledgePage() {
           onConfirm={() => void handleDeleteFolder()}
         />
       )}
+
+      {movingFolder && (
+        <Modal title={`移动文件夹「${movingFolder.name}」`} onClose={() => setMovingFolder(null)}
+          footer={<>
+            <button className="btn" onClick={() => setMovingFolder(null)}>取消</button>
+            <button className="btn btn-primary" onClick={() => void handleMoveFolder()}>移动到此处</button>
+          </>}>
+          <div className="form-field" style={{ marginBottom: 0 }}>
+            <label className="form-label">目标位置</label>
+            <select className="select" value={moveFolderTarget} onChange={(e) => setMoveFolderTarget(e.target.value)}>
+              <option value="">根目录</option>
+              {folders.filter((f) => f.id !== movingFolder.id && !descendantFolderIds(movingFolder.id, folders).includes(f.id))
+                .map((f) => <option key={f.id} value={f.id}>{folderPath(f.id, folders)}</option>)}
+            </select>
+          </div>
+        </Modal>
+      )}
+
+      {/* Obsidian 风格右键菜单：视觉分组对齐参考图，能力按当前应用映射；数据库项不提供 */}
+      {treeMenu && (menuFolder || menuDoc) && (
+        <div className="fw-tree-menu" style={{ left: treeMenu.left, top: treeMenu.top }}
+          onClick={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
+          <button data-menu-item="new-note" onClick={() => { setTreeMenu(null); void openNewDoc(menuFolder?.id ?? menuDoc?.folderId ?? null) }}>
+            <Icon name="notepad" size={14} /> 新建笔记
+          </button>
+          <button data-menu-item="new-folder" onClick={() => { setTreeMenu(null); openCreateFolder(menuFolder?.id ?? menuDoc?.folderId ?? null) }}>
+            <Icon name="folderplus" size={14} /> 新建文件夹
+          </button>
+          <button data-menu-item="new-board" onClick={() => { setTreeMenu(null); setToast('白板功能暂未开放，已为你保留入口') }}>
+            <Icon name="panels" size={14} /> 新建白板
+          </button>
+          {menuFolder && (
+            <button data-menu-item="upload" onClick={() => startFolderUpload(menuFolder.id)}>
+              <Icon name="upload" size={14} /> 上传本地文件
+            </button>
+          )}
+          <div className="fw-menu-sep" />
+          <button data-menu-item="duplicate" onClick={() => {
+            if (menuFolder) void duplicateFolder(menuFolder)
+            else if (menuDoc) void duplicateDoc(menuDoc)
+          }}><Icon name="copy" size={14} /> 创建副本</button>
+          {menuFolder && (
+            <button data-menu-item="move-folder" onClick={() => {
+              setMovingFolder(menuFolder)
+              setMoveFolderTarget(normalizeParentId(menuFolder.parentId) ?? '')
+              setTreeMenu(null)
+            }}><Icon name="folder" size={14} /> 将文件夹移动到…</button>
+          )}
+          <button data-menu-item="find" onClick={() => {
+            if (menuFolder) findInFolder(menuFolder.id)
+            else if (menuDoc?.folderId) findInFolder(menuDoc.folderId)
+            else { setTreeMenu(null); setToast('该文档未归入文件夹') }
+          }}><Icon name="search" size={14} /> 在文件夹中查找</button>
+          <button data-menu-item="favorite" onClick={() => toggleFavorite(menuId)}>
+            <Icon name="star" size={14} /> {isFavorite ? '取消收藏' : '收藏'}
+          </button>
+          <div className="fw-menu-sep" />
+          <button data-menu-item="copy-path" onClick={() => void copyPath(menuFolder
+            ? folderPath(menuFolder.id, folders)
+            : `${folderPath(menuDoc?.folderId, folders)} / ${menuDoc?.title || menuDoc?.fileName || '未命名'}`)}>
+            <Icon name="link" size={14} /> 复制路径 <Icon name="chevron" size={12} className="fw-menu-arrow" />
+          </button>
+          <button data-menu-item="copy-link" onClick={() => void copyPath(menuFolder
+            ? menuFolder.name
+            : `[${menuDoc?.title || menuDoc?.fileName || '未命名'}](${window.location.origin}${window.location.pathname}#/knowledge?doc=${menuDoc?.id})`)}>
+            <Icon name="copy" size={14} /> 复制 Markdown 链接
+          </button>
+          <button data-menu-item="reveal" onClick={() => {
+            if (menuDoc) downloadDoc(menuDoc)
+            else if (menuFolder) void copyText(folderPath(menuFolder.id, folders))
+            setTreeMenu(null)
+          }}><Icon name="download" size={14} /> 在访达中显示</button>
+          <div className="fw-menu-sep" />
+          <button data-menu-item="rename" onClick={() => {
+            setTreeMenu(null)
+            if (menuFolder) openRenameFolder(menuFolder)
+            else if (menuDoc) openRenameDoc(menuDoc)
+          }}><Icon name="edit" size={14} /> 重命名</button>
+          <button data-menu-item="delete" className="danger" onClick={() => {
+            setTreeMenu(null)
+            if (menuFolder) setFolderDeleting(menuFolder)
+            else if (menuDoc) setDeletingDoc(menuDoc)
+          }}><Icon name="trash" size={14} /> 删除</button>
+        </div>
+      )}
+
+      {toast && <div className="fw-toast" role="status">{toast}</div>}
     </div>
   )
 }
