@@ -54,7 +54,7 @@ await page.addInitScript(({ bank, paper, sig }) => {
   localStorage.setItem('xingce-deleted-v1-bank', JSON.stringify([]))
 }, { bank: seed, paper: stalePaper, sig: seedMeta.sig })
 
-// ---- 1) 题库管理：列表图可见 + 校对弹窗图可见 ----
+// ---- 1) 题库管理：列表图可见；题库管理已只读，校对入口不再存在 ----
 await page.goto(BASE + '#/question-bank', { waitUntil: 'domcontentloaded' })
 await page.waitForSelector('.bank-list .bank-item', { timeout: 15000 })
 
@@ -72,16 +72,18 @@ result.steps.listPage = await page.evaluate(() => {
   return { items: items.length, has76, images }
 })
 
-// 找到第 76 题所在项，点校对
-const item76 = page.locator('.bank-item').filter({ hasText: '第 76 题' }).first()
-await item76.locator('button', { hasText: '校对' }).click()
-await page.waitForSelector('.bank-form-images img', { timeout: 8000 })
-result.steps.formImage = await page.evaluate(() => ({
-  images: document.querySelectorAll('.bank-form-images img').length,
-  firstSrc: document.querySelector('.bank-form-images img')?.getAttribute('src')?.slice(0, 30) ?? '',
+// 只读化：校对/删除入口不应存在；查看 JSON 仍可用
+result.steps.readOnly = await page.evaluate(() => ({
+  proofread: Array.from(document.querySelectorAll('.bank-item-actions button')).filter((b) => b.textContent?.includes('校对')).length,
+  remove: document.querySelectorAll('.bank-item-actions .icon-btn.danger').length,
+  viewJson: Array.from(document.querySelectorAll('.bank-item-actions button')).filter((b) => b.textContent?.includes('查看 JSON')).length,
 }))
-// 取消校对，避免影响后续
-await page.locator('.modal .btn', { hasText: '取消' }).first().click()
+await page.locator('.bank-item').filter({ hasText: '第 76 题' }).first().locator('.bank-item-actions button', { hasText: '查看 JSON' }).click()
+await page.waitForSelector('.bank-json-view', { timeout: 8000 })
+result.steps.jsonView = await page.evaluate(() => ({
+  hasImages: /data:image\//.test(document.querySelector('.bank-json-view')?.textContent || ''),
+}))
+await page.locator('.modal-footer .btn').last().click()
 await page.waitForTimeout(200)
 
 // ---- 2) 顺序修复：旧快照应被重建，刷题第 76 位 = no 76 ----
@@ -122,7 +124,10 @@ const s = result.steps
 const checks = [
   ['题库列表含第76题', s.listPage?.has76 === true],
   ['题库列表显示原图', s.listPage?.images >= 2],
-  ['校对弹窗显示原图', s.formImage?.images >= 1 && s.formImage?.firstSrc.startsWith('data:image/')],
+  ['题库管理只读：无校对入口', s.readOnly?.proofread === 0],
+  ['题库管理只读：无删除入口', s.readOnly?.remove === 0],
+  ['题库管理保留查看JSON', s.readOnly?.viewJson >= 1],
+  ['JSON 弹窗可见图片数据', s.jsonView?.hasImages === true],
   ['paper重建为130题', s.rebuiltPaper?.count === 130],
   ['paper第76位=no76', s.rebuiltPaper?.q76 === 76],
   ['paper第77位带图', s.rebuiltPaper?.q77Images >= 1],

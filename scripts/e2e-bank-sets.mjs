@@ -73,10 +73,11 @@ r.afterUnpublish = {
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
 await page.waitForTimeout(600)
 
-// 6.7 题库列表首题 = 原题库第 1 题；底部应有「校对」「查看 JSON」
+// 6.7 题库列表首题 = 原题库第 1 题；只读化后只保留「查看 JSON」，校对/删除入口必须消失
 r.firstBankNo = (await page.locator('.bank-item .chip-no').first().textContent() || '').trim()
 r.firstBankStem = (await page.locator('.bank-item-stem').first().textContent() || '').replace(/\s+/g, '').slice(0, 30)
 r.proofreadBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '校对' }).count()
+r.deleteBtn = await page.locator('.bank-item-actions').first().locator('.icon-btn.danger').count()
 r.viewJsonBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).count()
 // 6.8 查看 JSON 弹窗可打开
 await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).click()
@@ -86,18 +87,8 @@ r.jsonHasId = await page.locator('.bank-json-view').textContent().then((t) => /o
 await page.locator('.modal-footer .btn').last().click()
 await page.waitForTimeout(200)
 
-// 6.9 打开校对页：不应有上传图片区 / 有序列表工具 / 「官方答案」来源
-await page.locator('.bank-item-actions').first().getByRole('button', { name: '校对' }).click()
-await page.waitForTimeout(300)
-r.proofreadModal = await page.getByText('校对题库题目', { exact: true }).count()
-r.uploadZoneInEdit = await page.locator('.modal .upload-zone').count()
-r.orderedListTool = await page.locator('.modal .rte-tool[title="有序列表"]').count()
-r.sourceHasOfficial = await page.locator('.modal input[data-field], .modal input').evaluateAll((els) => {
-  const el = els.find((e) => e instanceof HTMLInputElement && (e.placeholder || '').includes('2024 国考真题'))
-  return el ? /官方答案/.test(el.value) : false
-})
-await page.getByRole('button', { name: '取消' }).last().click()
-await page.waitForTimeout(200)
+// 6.9 左侧套卷卡片的「进入刷题」小按钮已移除；右侧头部主入口保留
+r.leftPlayBtn = await page.locator('.qb-set-actions .icon-btn').count()
 
 // 7. 点击「开始刷题」→ 跳转到在线刷题并进入 runner
 await page.getByRole('button', { name: /开始刷题/ }).click()
@@ -153,14 +144,12 @@ const ok = r.workbench === 1
   && r.bankHeaderButtons.some((s) => /答案管理/.test(s))
   && r.bankHeaderButtons.some((s) => /智能组卷/.test(s))
   && /第 1 题/.test(r.firstBankNo)
-  && r.proofreadBtn === 1
+  && r.proofreadBtn === 0
+  && r.deleteBtn === 0
   && r.viewJsonBtn === 1
   && r.jsonModal === 1
   && r.jsonHasId
-  && r.proofreadModal === 1
-  && r.uploadZoneInEdit === 0
-  && r.orderedListTool === 0
-  && r.sourceHasOfficial === false
+  && r.leftPlayBtn === 0
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0
