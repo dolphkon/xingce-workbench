@@ -18,7 +18,7 @@ import {
   renameFolder,
   type TreeFolder,
 } from '../../lib/folders'
-import { formatDate, uid } from '../../lib/utils'
+import { uid } from '../../lib/utils'
 import { docFileKind, loadDocFile } from '../../lib/docFile'
 import DocWorkspace from './DocWorkspace'
 import type { KnowledgeDoc, KnowledgeFolder } from '../../types'
@@ -630,15 +630,6 @@ export default function KnowledgePage() {
           onOpenDoc={openDoc}
           onNewDoc={() => void openNewDoc()}
         />
-        {activeDoc && activeDoc.kind !== 'file' && (
-          <div className="fw-statusbar">
-            <span>{activeDoc.blocks?.length ?? 0} 个内容块</span>
-            <span className="fw-meta-dot" />
-            <span>更新于 {formatDate(activeDoc.updatedAt)}</span>
-            <span className="spacer" />
-            <span>输入「/」插入块 · # 标题 · - 列表 · [] 待办</span>
-          </div>
-        )}
       </main>
 
       {folderDialog && (

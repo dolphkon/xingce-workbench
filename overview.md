@@ -1,35 +1,28 @@
-# 本轮改动概览（2026-12-01 晚 · 手写 PDF 与阅读器交互精简）
+# 本轮改动概览（2026-12-01 深夜 · 文档页仿 Typora 排版）
 
 ## 需求与症状
-按截图优化手写 PDF：手写态正文无法滚动；右侧笔工具框位于视口中部遮挡书写；独立全屏入口多余；页面仍有面包屑/删除等冗余 UI；文件右键菜单含白板/副本/查找/收藏与「在访达中显示」；文档行悬停显示重命名与三点按钮。要求保持原有书写与浏览能力不受影响。
+按截图优化文档编辑页：标题需要居中显示；红框中的面包屑「项目更新」、保存状态与「输入 / 唤出块命令」提示属于不必要显示；正文排版要仿 Typora，文字开头与段落之间保持合理间距。
 
 ## 实现要点
 
-### 1. 手写态可滚动、工具箱固定右上角
-- `DocSketch` 工具箱首位新增「浏览 / 书写」切换。`browsing=true` 时画布 `pointer-events:none`、PDF iframe `pointer-events:auto`，滚轮与滚动条拖动恢复正常；点「书写」或任意画笔/颜色立刻回到落笔，笔迹继续写入。
-- `.ds-tools` 改为 `position:fixed; right:18px; top:118px`，低于阅读器工具栏底边、右间距 18px，滚动时不动；窄屏改为 `top:72px`。
+### 1. 标题居中、冗余信息清零
+- 移除文本文档顶部 `.fw-doc-header` 整块（面包屑、左对齐标题、保存状态、快捷键提示）和 KnowledgePage 底部 `.fw-statusbar`（内容块数 / 更新时间 / 快捷键提示）。
+- 标题输入移入 `.fw-doc-canvas` 首行，`text-align:center`，自动保存与 Ctrl/Cmd+S 不变。
+- 删除文档与腾讯文档入口移到标题行右侧，仅悬停/聚焦时显现；删除确认框与左侧右键菜单删除保持可用。
 
-### 2. 取消全屏，左侧面板折叠占满
-- 移除 `DocWorkspace` 的沉浸 state、`?read=1` 深链、顶部「全屏阅读」按钮、整块 `.kb-immersive` DOM 与 Esc/body overflow 处理；`FileReader` 移除 `onFullscreen/fullscreenLabel`。
-- 复用左侧面板开合（`.fw-side-toggle` / `.fw-side-restore`，状态写 `xingce-kb-sidebar`）：折叠后侧栏宽度 0、正文宽度从 1192px 增至 1456px，刷新保持；重新展开恢复 264px。
-
-### 3. 清理 UI 与文件菜单
-- 文件类文档不再渲染 `.fw-doc-header`（面包屑 + 删除），仅保留阅读器工具栏：缩放、手写切换、下载。
-- 右键菜单移除「新建白板 / 创建副本 / 在文件夹中查找 / 收藏」；「在访达中显示」改为「下载」，文件类直接下载原始 `fileData`，文本文档导出 Markdown。
-- 文档行移除悬停「重命名 / 更多操作」按钮；重命名/删除仍可右键调用。相关收藏/范围查找状态与 UI 一并清理。
+### 2. 正文仿 Typora 排版
+- `.fw-doc-scroll` 上下左右 56px 页边距；`.fw-doc-canvas` 最大宽度 720px → 760px；编辑器左右 18px 内边距。
+- 基准字号 15px → 16px（继续乘全局 `--font-scale`），正文行距 1.85 → 1.9。
+- 普通文字段落首行缩进 2em，块之间 3~4px 留白，h1~h6 按级别增加上方留白；列表、代码块、图片、大纲与手写 PDF 阅读器不受影响。
 
 ## 验证结果
-- `e2e-doc-sketch.mjs` 新增浏览模式 hit-test、滚轮滚动与工具箱右上角断言，原有笔迹/Word/切换/重载回归保持。
-- `e2e-editor-immersive.mjs` 由 `e2e-sidebar-collapse.mjs` 取代：验证全屏入口清零、侧栏折叠占满与持久化、折叠态单编辑器 + 大纲 + 超链接持久化。
-- `e2e-sidebar-tree.mjs` 更新菜单项集合与文档行无操作按钮断言。
-- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **14/14**。
+- 新增 `scripts/e2e-editor-typora.mjs`：标题居中且在画布内、冗余元素计数为 0、字号/行距/缩进/块间距符合预期、标题与正文编辑重载持久化、悬停删除入口与确认框可用。
+- 修正 `e2e-editor-outline-context.mjs`、`e2e-sidebar-collapse.mjs`：首行缩进后拖拽选字的起点改为按实际 `text-indent` 计算。
+- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **15/15**。
 
 ## 改动文件
-- `src/features/knowledge/FileViewer.tsx`
-- `src/features/knowledge/DocSketch.tsx`
 - `src/features/knowledge/DocWorkspace.tsx`
 - `src/features/knowledge/KnowledgePage.tsx`
 - `src/styles/global.css`
-- `scripts/e2e-doc-sketch.mjs`、`scripts/e2e-sidebar-tree.mjs`
-- `scripts/e2e-sidebar-collapse.mjs`（新增）、`scripts/e2e-runner.mjs`
+- `scripts/e2e-editor-typora.mjs`（新增）、`scripts/e2e-editor-outline-context.mjs`、`scripts/e2e-sidebar-collapse.mjs`、`scripts/e2e-runner.mjs`
 - `project_spec.md`、`overview.md`

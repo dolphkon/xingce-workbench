@@ -811,11 +811,12 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 @media (max-width: 600px) { .kb-slash-menu { width: min(300px, calc(100vw - 24px)); } }
 
 /* ---------- FlowUs 式块编辑器（作用域隔离） ---------- */
-.kb-be-editor { width: 100%; max-width: 720px; margin: 0 auto; font-size: calc(15px * var(--font-scale)); color: var(--text); }
-.kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 2px 0; }
+.kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
+.kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 4px 0; }
+.kb-be-block + .kb-be-block { margin-top: 3px; }
 /* 块操作控件已移除：排序/删除走快捷键，正文区域保持纯输入，不再出现悬浮手柄或 ×。 */
 .kb-be-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
-.kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.85; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
+.kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.9; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
 /* 空块只保留一行光标，不显示任何占位提示；回车留白时不会再出现满屏灰字干扰。 */
 .kb-be-content:empty::before { content: ''; pointer-events: none; }
 .kb-be-content:focus:empty::before { content: ''; pointer-events: none; }
@@ -826,9 +827,9 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-content-h5 { font-size: calc(15.5px * var(--font-scale)); font-weight: 600; line-height: 1.55; min-height: 1.5em; }
 .kb-be-content-h6 { font-size: calc(14.5px * var(--font-scale)); font-weight: 600; line-height: 1.6; min-height: 1.5em; color: var(--text-muted); }
 .kb-be-content-quote { border-left: 3px solid var(--primary); padding-left: 14px; color: var(--text-muted); }
-.kb-be-marker { font-weight: 600; line-height: 1.85; }
+.kb-be-marker { font-weight: 600; line-height: 1.9; }
 /* 有序列表序号：点击可自定义；保持与正文同一视觉基线，不抢占输入焦点 */
-.kb-be-marker-number { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.85; text-align: right; cursor: text; }
+.kb-be-marker-number { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.9; text-align: right; cursor: text; }
 .kb-be-marker-number:hover { background: var(--surface-muted); color: var(--primary); }
 .kb-be-marker-number.custom { text-decoration: underline dotted var(--primary); text-underline-offset: 3px; }
 .kb-be-number-input { flex: 0 0 auto; width: 56px; padding: 0 4px; border: 1px solid var(--primary); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; line-height: 1.7; outline: 0; }
@@ -1134,21 +1135,20 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
 .fw-side-backdrop { display: none; }
 .fw-mobile-bar { display: none; }
 .fw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; position: relative; }
-.fw-doc-header { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 26px 40px 12px; border-bottom: 1px solid #f0f0ee; }
-.fw-doc-heading { flex: 1; min-width: 0; }
-.fw-breadcrumb { display: flex; align-items: center; gap: 5px; font-size: calc(11px * var(--font-scale)); color: #a5a5a2; margin-bottom: 6px; }
-.fw-doc-title { width: 100%; border: 0; outline: 0; background: transparent; font-size: calc(32px * var(--font-scale)); font-weight: 700; letter-spacing: -.8px; color: #191919; padding: 0; line-height: 1.35; }
+/* 仿 Typora 文档页：标题落在正文首行居中，面包屑/保存状态/快捷键提示不再占位；
+   删除与在线文档入口仍保留，仅悬停时显现。 */
+.fw-doc-title-wrap { position: relative; margin: 0 0 28px; }
+.fw-doc-title { width: 100%; border: 0; outline: 0; background: transparent; text-align: center; font-size: calc(34px * var(--font-scale)); font-weight: 700; letter-spacing: -.6px; color: #191919; padding: 0; line-height: 1.35; }
 .fw-doc-title::placeholder { color: #d4d4d4; }
-.fw-doc-title-static { margin: 0; font-size: calc(32px * var(--font-scale)); font-weight: 700; letter-spacing: -.8px; color: #191919; line-height: 1.35; }
-.fw-doc-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: calc(11px * var(--font-scale)); color: #a5a5a2; }
+.fw-doc-actions { position: absolute; right: 0; top: 3px; display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity .15s ease; }
+.fw-doc-title-wrap:hover .fw-doc-actions, .fw-doc-actions:focus-within { opacity: 1; }
 .fw-meta-dot { width: 3px; height: 3px; border-radius: 50%; background: #c9c9c7; display: inline-block; }
-.fw-doc-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .fw-action { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #6b6b68; font-size: calc(12px * var(--font-scale)); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .fw-action:hover, .fw-action.active { background: #f3f3f1; color: #191919; border-color: #e6e6e3; }
 .fw-action.danger:hover { background: #fef2f2; color: #dc2626; }
 .fw-doc-body { flex: 1; min-height: 0; display: flex; }
-.fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 24px 40px 60px; }
-.fw-doc-canvas { max-width: 720px; margin: 0 auto; }
+.fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 56px 56px 96px; }
+.fw-doc-canvas { max-width: 760px; margin: 0 auto; }
 /* 右侧文档大纲：按参考图复刻——层级树 + 父级加粗 / 子级常规 + 三角展开折叠 + 右上角 ··· */
 .fw-doc-outline {
   --ol-bg: #fcfcfb;
@@ -1197,8 +1197,13 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-children { animation: fw-outline-expand .14s ease-out; }
 @keyframes fw-outline-expand { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .fw-doc-canvas-file { max-width: 100%; }
-.fw-doc-canvas .kb-be-editor { max-width: 720px; }
-.fw-statusbar { flex: 0 0 auto; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 40px; border-top: 1px solid #f0f0ee; color: #a5a5a2; font-size: calc(11px * var(--font-scale)); background: #fff; }
+/* Typora 式正文：舒适页边距、首行缩进、段间留白与标题上下呼吸感 */
+.fw-doc-canvas .kb-be-editor { max-width: 760px; padding: 0 18px; }
+.fw-doc-canvas .kb-be-text .kb-be-content { text-indent: 2em; }
+.fw-doc-canvas .kb-be-h1 { margin-top: 28px; }
+.fw-doc-canvas .kb-be-h2 { margin-top: 22px; }
+.fw-doc-canvas .kb-be-h3 { margin-top: 18px; }
+.fw-doc-canvas .kb-be-h4, .fw-doc-canvas .kb-be-h5, .fw-doc-canvas .kb-be-h6 { margin-top: 14px; }
 .fw-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px; color: #6b6b68; }
 .fw-empty-icon { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 16px; background: #f4f4f2; color: #a5a5a2; margin-bottom: 18px; }
 .fw-empty h2 { margin: 0 0 8px; font-size: calc(20px * var(--font-scale)); color: #191919; }
@@ -1206,16 +1211,7 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-empty-tips { margin-top: 22px; font-size: calc(11px * var(--font-scale)); color: #b5b5b2; }
 
 /* 文件类文档在知识库工作台内整页平铺：对齐「左侧文件树 + 右侧文档铺满」的阅读形态。
-   仅作用于 .flat-file（由 KnowledgePage 在打开 file 文档时挂上），文本类块编辑器保持原样。 */
-.fw-main.flat-file .fw-doc-header { padding: 8px 20px; align-items: center; gap: 12px; min-height: 0; }
-.fw-main.flat-file .fw-doc-heading { display: flex; flex-direction: row; align-items: center; gap: 10px; }
-.fw-main.flat-file .fw-breadcrumb { margin-bottom: 0; }
-.fw-main.flat-file .fw-doc-title-static { display: none; }
-.fw-main.flat-file .fw-doc-meta { display: none; }
-.fw-main.flat-file .fw-doc-actions .fw-action { height: 28px; }
-/* 文件平铺时工具栏已自带全屏/下载，隐藏顶行重复入口 */
-.fw-main.flat-file .fw-doc-actions .fw-action[title='全屏阅读'],
-.fw-main.flat-file .fw-doc-actions .fw-action[title='下载'] { display: none; }
+   仅作用于 .flat-file（由 KnowledgePage 在打开 file 文档时挂上），文本类块编辑器保持 Typora 排版。 */
 .fw-main.flat-file .fw-doc-scroll { padding: 0; overflow: hidden; }
 .fw-main.flat-file .fw-doc-canvas-file { width: 100%; max-width: none; height: 100%; }
 .fw-main.flat-file .fr-embedded { height: 100%; background: var(--surface); }
@@ -1226,7 +1222,6 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-main.flat-file .fr-frame { flex: 1 1 auto; height: auto; min-height: 480px; border-radius: 0; }
 html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surface); }
 @media (max-width: 900px) {
-  .fw-main.flat-file .fw-doc-header { padding: 10px 14px; }
   .fw-main.flat-file .fr-bar { padding: 6px 10px; }
 }
 
@@ -1314,14 +1309,11 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   .fw-mobile-list-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid #e6e6e3; border-radius: 7px; background: #fff; color: #191919; font-size: calc(12px * var(--font-scale)); font-weight: 600; cursor: pointer; }
   .fw-mobile-count { font-size: calc(10px * var(--font-scale)); color: #fff; background: #191919; border-radius: 9px; padding: 1px 6px; }
   .fw-mobile-bar-title { font-size: calc(12px * var(--font-scale)); color: #a5a5a2; }
-  .fw-action.desktop-only { display: none; }
-  .fw-doc-header { padding: 20px 20px 10px; flex-direction: column; gap: 10px; }
-  .fw-doc-title, .fw-doc-title-static { font-size: calc(26px * var(--font-scale)); }
-  .fw-doc-actions { justify-content: flex-start; }
-  .fw-doc-scroll { padding: 18px 20px 50px; }
+  .fw-doc-title { font-size: calc(26px * var(--font-scale)); }
+  .fw-doc-actions { opacity: 1; }
+  .fw-doc-scroll { padding: 28px 20px 60px; }
+  .fw-doc-canvas .kb-be-editor { padding: 0 6px; }
   .fw-doc-outline { display: none; }
-  .fw-statusbar { padding: 0 20px; }
-  .fw-statusbar > span:last-child { display: none; }
 }
 
 /* ---------- 字号切换（粉笔式 Aa） ---------- */

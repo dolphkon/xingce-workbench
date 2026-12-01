@@ -2,9 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import { put, readCachedById, remove } from '../../lib/db'
-import { folderPath } from '../../lib/folders'
 import { blocksToMarkdown, markdownToBlocks } from '../../lib/blocks'
-import { formatDate } from '../../lib/utils'
 import BlockEditor from './BlockEditor'
 import DocOutline from './DocOutline'
 import { FileReader } from './FileViewer'
@@ -21,7 +19,7 @@ export interface DocWorkspaceProps {
 }
 
 export default function DocWorkspace({
-  docId, docs, folders,
+  docId, docs,
   onDocSaved, onDocDeleted, onOpenDoc, onNewDoc,
 }: DocWorkspaceProps) {
   const [doc, setDoc] = useState<KnowledgeDoc | null>(() => (docId ? readCachedById('docs', docId) ?? null : null))
@@ -29,8 +27,6 @@ export default function DocWorkspace({
     const cached = docId ? readCachedById('docs', docId) : undefined
     return cached?.blocks?.length ? cached.blocks : markdownToBlocks(cached?.content ?? '')
   })
-  const [savedAt, setSavedAt] = useState<number | null>(() => (docId ? readCachedById('docs', docId)?.updatedAt ?? null : null))
-  const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -43,29 +39,21 @@ export default function DocWorkspace({
     if (!docId) {
       setDoc(null)
       setBlocks([])
-      setSavedAt(null)
       return
     }
     const cached = readCachedById('docs', docId)
     if (!cached) { setDoc(null); return }
     setDoc(cached)
     setBlocks(cached.blocks?.length ? cached.blocks : markdownToBlocks(cached.content))
-    setSavedAt(cached.updatedAt)
   }, [docId])
 
   const saveNow = useCallback(async () => {
     if (!doc || !docId) return
-    setSaving(true)
-    try {
-      const now = Date.now()
-      // 文档信息面板已移除：保留原有标签，不再提供改写入口
-      const saved = { ...doc, blocks, content: blocksToMarkdown(blocks), updatedAt: now }
-      await put('docs', saved)
-      setSavedAt(now)
-      onDocSaved?.()
-    } finally {
-      setSaving(false)
-    }
+    const now = Date.now()
+    // 保留原有标签，不因页面简化而丢失
+    const saved = { ...doc, blocks, content: blocksToMarkdown(blocks), updatedAt: now }
+    await put('docs', saved)
+    onDocSaved?.()
   }, [doc, docId, blocks, onDocSaved])
 
   useEffect(() => {
@@ -119,34 +107,8 @@ export default function DocWorkspace({
     )
   }
 
-  const path = doc.folderId ? folderPath(doc.folderId, folders) : '未分类'
-
   return (
     <>
-      {/* 文件类文档直接铺满编辑区：面包屑/删除等冗余入口收敛到左侧右键菜单，
-          阅读器自身工具栏保留浏览、手写与下载。 */}
-      {!isFileDoc && (
-        <div className="fw-doc-header">
-          <div className="fw-doc-heading">
-            <div className="fw-breadcrumb"><Icon name="folder" size={12} /> {path}</div>
-            <input className="fw-doc-title" value={doc.title}
-              onChange={(e) => update({ title: e.target.value })}
-              placeholder="无标题" spellCheck={false} aria-label="文档标题" />
-            <div className="fw-doc-meta">
-              <span>{saving ? '保存中…' : savedAt ? `已保存 ${formatDate(savedAt)}` : '自动保存'}</span>
-              <span className="fw-meta-dot" />
-              <span>输入「/」唤出块命令</span>
-            </div>
-          </div>
-          <div className="fw-doc-actions">
-            {doc.tencentUrl && (
-              <a className="fw-action" href={doc.tencentUrl} target="_blank" rel="noreferrer" title="打开腾讯文档"><Icon name="link" size={15} /> 腾讯文档</a>
-            )}
-            <button className="fw-action danger desktop-only" onClick={() => setConfirmDelete(true)} title="删除文档"><Icon name="trash" size={15} /></button>
-          </div>
-        </div>
-      )}
-
       <div className="fw-doc-body">
         <div className="fw-doc-scroll" ref={scrollRef}>
           {isFileDoc ? (
@@ -160,7 +122,22 @@ export default function DocWorkspace({
               />
             </div>
           ) : (
-            <div className="fw-doc-canvas">{editor}</div>
+            <div className="fw-doc-canvas">
+              {/* 仿 Typora：标题作为正文首行居中显示；面包屑/保存状态/快捷键提示不再占据版面。
+                  删除与在线文档入口保留在标题行右侧，仅悬停时显现。 */}
+              <div className="fw-doc-title-wrap">
+                <input className="fw-doc-title" value={doc.title}
+                  onChange={(e) => update({ title: e.target.value })}
+                  placeholder="无标题" spellCheck={false} aria-label="文档标题" />
+                <div className="fw-doc-actions">
+                  {doc.tencentUrl && (
+                    <a className="fw-action" href={doc.tencentUrl} target="_blank" rel="noreferrer" title="打开腾讯文档"><Icon name="link" size={15} /> 腾讯文档</a>
+                  )}
+                  <button className="fw-action danger" onClick={() => setConfirmDelete(true)} title="删除文档"><Icon name="trash" size={15} /></button>
+                </div>
+              </div>
+              {editor}
+            </div>
           )}
         </div>
         {!isFileDoc && <DocOutline blocks={blocks} scrollRootRef={scrollRef} />}

@@ -46,9 +46,11 @@ if (outlineItems.length) {
 }
 const paper = page.locator('.kb-be-editor .kb-be-content').last()
 const box = await paper.boundingBox()
-await page.mouse.move(box.x + 2, box.y + box.height / 2)
+// 正文首行缩进 2em；按实际缩进计算拖拽起点，保证选中完整文字
+const indent = await paper.evaluate((el) => parseFloat(getComputedStyle(el).textIndent) || 0)
+await page.mouse.move(box.x + indent + 2, box.y + box.height / 2)
 await page.mouse.down()
-await page.mouse.move(box.x + 80, box.y + box.height / 2, { steps: 8 })
+await page.mouse.move(box.x + indent + 80, box.y + box.height / 2, { steps: 8 })
 await page.mouse.up()
 await page.waitForTimeout(150)
 r.sel = await page.evaluate(() => window.getSelection()?.toString())

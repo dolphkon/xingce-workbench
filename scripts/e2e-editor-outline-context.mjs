@@ -82,9 +82,11 @@ const selectSome = async () => {
   // 先单击折叠旧选区，避免从已选文字上拖动触发浏览器拖放而非重新选择
   await body.click()
   const box = await body.boundingBox()
-  await page.mouse.move(box.x + 2, box.y + box.height / 2)
+  // 仿 Typora 首行缩进 2em：起点要跨过缩进，否则只选中空白而不是文字
+  const indent = await body.evaluate((el) => parseFloat(getComputedStyle(el).textIndent) || 0)
+  await page.mouse.move(box.x + indent + 2, box.y + box.height / 2)
   await page.mouse.down()
-  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.move(box.x + indent + 120, box.y + box.height / 2, { steps: 8 })
   await page.mouse.up()
   await page.waitForTimeout(80)
   return page.evaluate(() => window.getSelection()?.toString() ?? '')

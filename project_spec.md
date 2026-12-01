@@ -207,6 +207,7 @@ xingce-workbench/
 │   ├── e2e-editor-outline-context.mjs # 大纲层级树/折叠/···菜单 + 选中文字右键菜单 + 斜杠无有序列表
 │   ├── e2e-editor-toolbar.mjs        # 文字工具栏：样式下拉（正文+1~6级标题）/清除格式/紧凑符号按钮/持久化
 │   ├── e2e-editor-format-delete.mjs  # 清除格式确定性剥离/破图无删除控件/图片粘贴显示/文档引用与代码块删除
+│   ├── e2e-editor-typora.mjs         # 文档页仿 Typora：标题居中/冗余信息清零/正文留白行距首行缩进/编辑与删除保留
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：阅读态零画布/手写态无草稿框且PDF正文撑满/正文可批注/Word笔迹即时显示与持久化/切换无残留/工具栏固定右上角/浏览模式可滚动PDF
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
@@ -636,8 +637,8 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **Obsidian 风格文件树**（2026-11-30 深夜）：侧栏视觉改为低对比底色 + 细层级引导线（`.fw-tree-children::before` 按 `--depth` 对齐）+ 16px 展开箭头（展开旋转 90°）+ 打开态文件夹图标（`folderopen`）+ 26px 紧凑行高 + 中文友好的名称排序（`Intl.Collator('zh-CN', {numeric:true})`，文件夹与树内文档按名称升序，搜索结果仍按更新时间）。当前项高亮带 2px 左侧强调线，hover 行背景与操作按钮渐显，树容器独立细滚动条且 `overscroll-behavior: contain`；深色主题用 `--tree-line/--tree-hover/--tree-active` 覆盖保持对比度。交互：点箭头折叠/展开、点文件夹选中（决定新建文档归属）、点文档打开内容并高亮；展开集合写 `xingce-kb-expanded`、选中节点写 `xingce-kb-selected`、侧栏开合沿用 `xingce-kb-sidebar`，刷新后保持；首次进入默认全展开，已保存过折叠状态时不再强制展开；打开另一篇文档时自动展开其祖先目录链（刷新时不覆盖用户手动折叠）。E2E `e2e-sidebar-tree.mjs` 覆盖建目录/建文档/层级线/折叠持久化/点击打开高亮/hover 操作按钮。**2026-12-01 复刻 Obsidian 左侧 UI**：顶部改为 5 个等宽图标按钮（新建笔记 / 新建文件夹 / 排序切换 / 文档节点显隐 / 折叠全部），原大号「新建文档」按钮收敛为第一个图标（保留 `.fw-new-doc` 类名兼容既有 E2E）。文件夹与文档行统一支持右键菜单：分组与分隔线按参考图复刻（新建笔记/文件夹/白板 → 创建副本/移动/查找/收藏 → 复制路径/Markdown 链接/访达显示 → 重命名/删除），**不提供数据库相关项**；能力映射：白板保留入口但提示暂未开放，访达显示对文档改为导出 Markdown（Web 端无法打开 Finder）、对文件夹复制路径，复制路径写剪贴板（无权限时 toast 展示）。新增真实能力：`moveFolder()`（禁止移入自身/后代）、文件夹与文档创建副本、收藏（`xingce-kb-favorites` 持久化 + 星标）、「在文件夹中查找」范围 chip、名称/更新时间排序切换、隐藏文档节点。E2E 新增 5 图标、菜单项集合、无数据库项、收藏星标、范围查找、排序/显隐/折叠全部断言。
   - **2026-12-01 晚 · 文件菜单精简与侧栏折叠替代全屏**：按截图移除右键菜单中的「新建白板 / 创建副本 / 在文件夹中查找 / 收藏」，文件夹项保留「上传本地文件 / 将文件夹移动到…」；「在访达中显示」改为「下载」（`data-menu-item="download"`），文本文档导出 Markdown、文件类文档直接下载原始 `fileData`；「复制路径 / 复制 Markdown 链接 / 重命名 / 删除」保留。文档行不再渲染悬停「重命名 / 更多操作」按钮（`.fw-row-ops` 仅保留在文件夹与未分类根行），重命名/删除统一走右键菜单。收藏状态（`xingce-kb-favorites`）、星标与「在文件夹中查找」范围 chip 相关状态/UI 一并清理，避免留死入口。侧栏展开/折叠沿用 `.fw-side-toggle` / `.fw-side-restore` 与 `xingce-kb-sidebar` 持久化：折叠后 `.fw-sidebar` 宽度归零，`.fw-main` 占满 1456px（1440 视口实测），重新展开恢复 264px 侧栏；`?read=1` 不再触发沉浸层，独立全屏模式整体下线。E2E `e2e-sidebar-collapse.mjs` 验证折叠态仍只有一个编辑器实例、大纲跳转与超链接保存后重载持久化；`e2e-sidebar-tree.mjs` 验证菜单项集合与文档行无操作按钮。
   - `Icon` 新增 `folderopen`：展开目录使用打开态文件夹图标，未展开保持 `folder`。**文件文档平铺**：打开 `kind==='file'` 且有 `fileData` 的文档时给 `.fw-main` 挂 `flat-file` 类，右侧整页平铺；文件类不渲染底部状态栏（避免「0 个内容块」误导）。
-- **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；文件类文档内嵌阅读；下载/删除（独立全屏沉浸模式已于 2026-12-01 晚移除）。**文档信息功能已移除**（2026-11-30 22:00）：设置图标入口、`fw-info-panel`（所属文件夹/标签/保存信息/绑定腾讯文档）、腾讯文档绑定弹层与相关 state/函数/样式全部清理；保存时保留原有 `doc.tags`，已有 `tencentUrl` 的顶部快捷打开入口仍可用。面包屑仍按 `folderId` 展示所在路径。**2026-12-01 晚补充**：独立全屏沉浸模式（state/深链/顶部「全屏阅读」按钮/整块 `.kb-immersive` JSX/Esc 退出/body overflow 锁）全部移除，只保留左侧面板开合；文件类文档连顶部 `.fw-doc-header`（面包屑 + 删除）都不渲染，右侧仅 FileReader 工具栏（浏览缩放 / 手写 / 下载），正文从顶栏下整页铺满；文本文档仍保留标题输入、自动保存提示与删除按钮。历史 `.kb-immersive-*` CSS 仅作兼容残留，不再有入口。
-  - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）保持 720px 舒适写作宽度不变；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
+- **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；文件类文档内嵌阅读；下载/删除（独立全屏沉浸模式已于 2026-12-01 晚移除）。**文档信息功能已移除**（2026-11-30 22:00）：设置图标入口、`fw-info-panel`（所属文件夹/标签/保存信息/绑定腾讯文档）、腾讯文档绑定弹层与相关 state/函数/样式全部清理；保存时保留原有 `doc.tags`，已有 `tencentUrl` 的顶部快捷打开入口仍可用。面包屑仍按 `folderId` 展示所在路径。**2026-12-01 晚补充**：独立全屏沉浸模式（state/深链/顶部「全屏阅读」按钮/整块 `.kb-immersive` JSX/Esc 退出/body overflow 锁）全部移除，只保留左侧面板开合；文件类文档连顶部 `.fw-doc-header`（面包屑 + 删除）都不渲染，右侧仅 FileReader 工具栏（浏览缩放 / 手写 / 下载），正文从顶栏下整页铺满；文本文档仍保留标题输入与删除按钮。历史 `.kb-immersive-*` CSS 仅作兼容残留，不再有入口。**2026-12-01 深夜补充（仿 Typora 文档页）**：移除文本文档顶部 `.fw-doc-header` 整块（面包屑、32px 左对齐标题、保存状态与「输入 / 唤出块命令」提示）及 KnowledgePage 底部 `.fw-statusbar`（内容块数、更新时间、快捷键提示）；标题输入移入 `.fw-doc-canvas` 内并居中，删除/腾讯文档入口收进标题行右侧、仅悬停显现。保存自动落盘不变，删除确认框仍可用。
+  - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）改为 760px 仿 Typora 写作宽度：`.fw-doc-scroll` 上下左右 56px 页边距、编辑器左右 18px 内边距、16px 基准字号 × `font-scale`、正文 1.9 行距、普通段落首行缩进 2em、块间 3~4px 留白、标题逐级上方留白；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。
 - **BlockEditor.tsx**（核心）：
   - **导出编号**（2026-11-30 晚）：`blocksToMarkdown` 按连续 number 序列输出真实递增编号（1./2./3.，被打断则重新从 1 起），不再全是 `1.`；`blocksToHtml` 把连续 number 块合并为单个 `<ol>`（否则每项独立 `<ol>` 导出后都从 1 开始）。
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`## `→h2、`### `→h3、`#### `→h4、`- `→bullet、`[] `→todo、``` →code 等）。
@@ -843,7 +844,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 14 组 E2E（原全屏单实例组已替换为侧栏折叠占满），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 15 组 E2E（原全屏单实例组已替换为侧栏折叠占满），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -854,6 +855,7 @@ node scripts/e2e-bank-import.mjs       # 题库页：一键载入官方 130 题�
 node scripts/e2e-bank-sets.mjs         # 题库页：套卷分栏/推送/下架/进入刷题/退出回到列表，且刷题页无管理工具/零报错
 node scripts/e2e-editor-number-list.mjs # 有序列表：自定义编号/续号/重置/正文起点退格退出列表/保存重载持久化
 node scripts/e2e-editor-format-delete.mjs # 清除格式/图片显示与删除控件/文档引用与代码块删除/相对图片路径
+node scripts/e2e-editor-typora.mjs    # 标题居中/冗余信息清零/Typora 正文排版/编辑保存与删除入口
 # 注：e2e-workbench.mjs 已退役（其测试的试卷题目管理工作台已从在线刷题页移除）
 ```
 
@@ -870,9 +872,9 @@ PORT=5173 npm run dev
 - 通过 `page.goto('http://localhost:5173/#/...')` 访问 HashRouter 路由，`page.evaluate` 检查 DOM/localStorage/IndexedDB，`page.screenshot` 人工核对。
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
-- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 14 组：题库导入/套卷/种子/图片顺序/编辑器占位/有序列表编号/手写/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/附件弹窗/侧栏折叠占满/侧栏树）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-01 晚 · 手写 PDF 与阅读器精简）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **14/14**。
-- `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、精简后的右键菜单（无白板/副本/范围查找/收藏/访达显示，文档新增「下载」）、文档行无重命名与三点按钮、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠无有序列表、选中文字右键菜单复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留。
+- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 15 组：题库导入/套卷/种子/图片顺序/编辑器占位/有序列表编号/手写/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 最新全量验证（2026-12-01 深夜 · 仿 Typora 文档页）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **15/15**。
+- `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、精简后的右键菜单（无白板/副本/范围查找/收藏/访达显示，文档新增「下载」）、文档行无重命名与三点按钮、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠无有序列表、选中文字右键菜单复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留；`e2e-editor-typora.mjs` 覆盖标题文本居中且位于画布内、顶部/底部冗余信息为 0、正文字号行距首行缩进与标题/块间距、标题与正文编辑重载持久化、悬停删除入口与确认框。因首行缩进改变选区起点，`e2e-editor-outline-context.mjs` 与 `e2e-sidebar-collapse.mjs` 的拖拽选字起点改为按实际 `text-indent` 计算。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
 ---
@@ -925,6 +927,8 @@ PORT=5173 npm run dev
 **再本轮（2026-12-01 晚 · 富文本编辑一致性修复）**：按截图修复正文/富文本模块——「清除格式」不再依赖 `execCommand('removeFormat')`，改为 Range 抽取 + 格式标签拆解 + 空壳清理，选中文本（含格式命令后折叠的选区）点一次即恢复纯文字；Markdown 导入保留相对图片路径并支持行内 `![](src)`，剪贴板图片转 DataURL 落盘；图片只有在加载成功后才显示删除/缩放控件，破图显示重试面板且不再有无效 ×，选中图片按 Backspace/Delete 或点 × 都能删除；文档引用块与代码块（含已加载内容）新增块内删除按钮，块容器/select/textarea/img 上的删除键也能删除对应块。原有编辑、插入、拖拽缩放、导出清洗与块快捷键全部保留。新增 `scripts/e2e-editor-format-delete.mjs`，`npm run test:all` 全绿（E2E **14/14**）。
 
 **再本轮（2026-12-01 晚 · 手写 PDF 与阅读器交互精简）**：按截图修复手写态 PDF 无法滚动——笔工具箱新增「浏览」模式，浏览时画布让出指针事件、PDF iframe 恢复原生滚轮/滚动条拖动，点「书写」或画笔颜色立刻回到落笔；工具栏由视口中部改固定右上角（right 18px / top 118px），滚动不动且不遮挡正文。取消独立全屏：移除「全屏阅读」按钮、`?read=1` 沉浸层与整块 `.kb-immersive` DOM，改为左侧面板展开/折叠（折叠后宽度归零、正文占满、刷新保持），折叠态仍只有一个编辑器实例且大纲/超链接可用。文件类文档隐藏冗余顶部面包屑条，右键菜单移除白板/副本/范围查找/收藏，「在访达中显示」改为「下载」（文件类下载原始文件），文档行移除重命名与三点按钮。`e2e-editor-immersive.mjs` 由 `e2e-sidebar-collapse.mjs` 取代，`e2e-doc-sketch.mjs` 新增浏览模式与工具栏右上角断言，`e2e-sidebar-tree.mjs` 更新菜单与行操作断言。`npm run test:all` 全绿（E2E **14/14**）。
+
+**再本轮（2026-12-01 深夜 · 文档页仿 Typora 排版）**：按截图去掉红框内的面包屑「项目更新」、保存状态与「输入 / 唤出块命令」提示，并移除底部状态栏；标题输入移入正文画布居中显示，删除/腾讯文档入口收进标题行右侧、悬停才显现，删除确认与自动保存照旧。正文改为 760px 写作宽度、56px 页边距、18px 编辑器内边距、16px 基准字号 × font-scale、1.9 行距、普通段落首行缩进 2em、块间 3~4px 与标题逐级上间距；列表、代码块、大纲与手写 PDF 不受影响。新增 `scripts/e2e-editor-typora.mjs` 并接入 runner（15 组），同步修正两条旧用例的拖拽起点（按 text-indent 偏移）。`npm run test:all` 全绿（E2E **15/15**）。
 
 ### 16.1 功能状态
 
