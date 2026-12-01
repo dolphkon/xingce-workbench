@@ -245,7 +245,7 @@ export interface PracticeRecord {
 
 /* ---------- FlowUs 式块文档 ---------- */
 export type BlockType =
-  | 'text' | 'h1' | 'h2' | 'h3' | 'h4' | 'todo' | 'bullet' | 'number' | 'quote'
+  | 'text' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'todo' | 'bullet' | 'number' | 'quote'
   | 'code' | 'table' | 'divider' | 'image' | 'video' | 'link' | 'docref' | 'attachment'
 
 /** 块内附件：本地文件存 Base64 DataURL；在线文档存 url，fileData 为空 */

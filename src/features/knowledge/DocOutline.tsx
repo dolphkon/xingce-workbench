@@ -1,4 +1,4 @@
-/** 文档右侧大纲：按 h1/h2/h3/h4 块生成层级树，父级加粗、子级常规，
+/** 文档右侧大纲：按 h1~h6 块生成层级树，父级加粗、子级常规，
  *  支持展开/折叠、点击跳转、滚动高亮。视觉按参考图复刻（深色面板 + 三角 + 右上角 ···）。 */
 import { useEffect, useMemo, useState, type RefObject } from 'react'
 import type { DocBlock } from '../../types'
@@ -47,10 +47,10 @@ function readCollapsed(): Set<string> {
 
 export default function DocOutline({ blocks, scrollRootRef }: Props) {
   const items = useMemo<OutlineItem[]>(() => blocks
-    .filter((block) => block.type === 'h1' || block.type === 'h2' || block.type === 'h3' || block.type === 'h4')
+    .filter((block) => /^h[1-6]$/.test(block.type))
     .map((block) => ({
       id: block.id,
-      level: block.type === 'h1' ? 1 : block.type === 'h2' ? 2 : block.type === 'h3' ? 3 : 4,
+      level: Number(block.type.slice(1)),
       text: plainTitle(block),
     })), [blocks])
 

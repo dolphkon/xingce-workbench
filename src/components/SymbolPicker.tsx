@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 interface Props {
   onPick: (symbol: string) => void
   title?: string
+  /** 浮动工具栏里的紧凑图标态：只显示 ① 与下拉箭头，风格与 Σ/A 等图标按钮一致 */
+  compact?: boolean
 }
 
 const GROUPS: { label: string; symbols: string[] }[] = [
@@ -17,7 +19,7 @@ const GROUPS: { label: string; symbols: string[] }[] = [
   { label: '常用符号', symbols: ['·', '、', '—', '～', '→', '←', '↑', '↓', '↔', '★', '☆', '√', '±', '×', '÷', '°', '％', '‰', '№', '※', '§', '¶', '△', '□', '○', '●', '◆', '◇', '∵', '∴'] },
 ]
 
-export default function SymbolPicker({ onPick, title = '插入符号（如带圈数字 ①②③）' }: Props) {
+export default function SymbolPicker({ onPick, title = '插入符号（如带圈数字 ①②③）', compact = false }: Props) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
 
@@ -34,13 +36,15 @@ export default function SymbolPicker({ onPick, title = '插入符号（如带圈
     <div className="symbol-picker" ref={wrapRef}>
       <button
         type="button"
-        className="rte-tool"
+        className={`rte-tool${compact ? ' symbol-compact' : ''}`}
         title={title}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        <span style={{ fontWeight: 700 }}>①</span> 符号
+        <span className="symbol-glyph">①</span>
+        {!compact && <span className="symbol-label">符号</span>}
+        <span className="symbol-caret" aria-hidden="true">›</span>
       </button>
       {open && (
         <div className="symbol-panel" role="dialog" aria-label="符号面板">

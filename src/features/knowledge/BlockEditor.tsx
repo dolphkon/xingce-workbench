@@ -19,7 +19,7 @@ type SlashItem = { id: string; name: string; icon: string; hint: string; type: B
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
 const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'docref']
 /** 斜杠菜单里「就地转换当前块」的类型（正文与标题），文字后输入时也转换而不是往下插新块 */
-const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4']
+const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
 
 /** 图片说明区自动写入的文件名不应展示为正文文字；用户手写的说明不受影响 */
 function isGeneratedImageCaption(text: string): boolean {
@@ -101,7 +101,7 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
 
 /**
  * 斜杠基础块清单（按场景区分）：
- * - 空白块：正文 + 一至四级标题 + 待办/无序列表/引用/代码/表格/分割线 + 可插入项（超链接/图片/文档）
+ * - 空白块：正文 + 一至六级标题 + 待办/无序列表/引用/代码/表格/分割线 + 可插入项（超链接/图片/文档）
  * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的基础块（超链接/图片/文档）
  * 注：有序列表已从斜杠工具列表移除；历史文档中已有的 number 块仍可正常编辑与导出。
  * 视频/附件仍可通过 Markdown 快捷输入使用；附件弹窗保留以兼容历史文档。
@@ -112,6 +112,8 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'h2', name: '二级标题', icon: 'H²', hint: 'h2 二级标题', type: 'h2', contexts: ['empty', 'text'] },
   { id: 'h3', name: '三级标题', icon: 'H³', hint: 'h3 三级标题', type: 'h3', contexts: ['empty', 'text'] },
   { id: 'h4', name: '四级标题', icon: 'H⁴', hint: 'h4 四级标题', type: 'h4', contexts: ['empty', 'text'] },
+  { id: 'h5', name: '五级标题', icon: 'H⁵', hint: 'h5 五级标题', type: 'h5', contexts: ['empty', 'text'] },
+  { id: 'h6', name: '六级标题', icon: 'H⁶', hint: 'h6 六级标题', type: 'h6', contexts: ['empty', 'text'] },
   { id: 'todo', name: '待办', icon: '☑', hint: 'todo 待办 任务', type: 'todo', contexts: ['empty'] },
   { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty'] },
   { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
@@ -124,6 +126,17 @@ const SLASH_ITEMS: SlashItem[] = [
 ]
 
 const CODE_LANGUAGES = ['javascript', 'typescript', 'python', 'html', 'css', 'json', 'bash', 'java', 'go', 'sql']
+
+/** 选中文字工具条的「文字字号 / 样式」下拉：点开列出正文与 1~6 级标题，每项按对应字号预览 */
+const STYLE_OPTIONS: Array<{ type: BlockType; name: string; short: string; cls: string }> = [
+  { type: 'text', name: '正文', short: '正文', cls: 'body' },
+  { type: 'h1', name: '一级标题', short: '标题1', cls: 'h1' },
+  { type: 'h2', name: '二级标题', short: '标题2', cls: 'h2' },
+  { type: 'h3', name: '三级标题', short: '标题3', cls: 'h3' },
+  { type: 'h4', name: '四级标题', short: '标题4', cls: 'h4' },
+  { type: 'h5', name: '五级标题', short: '标题5', cls: 'h5' },
+  { type: 'h6', name: '六级标题', short: '标题6', cls: 'h6' },
+]
 
 /** 颜色面板色板：参考 Obsidian 的 Text / Background Color 选择器，null 表示恢复默认（斜杠圆圈） */
 const TEXT_COLOR_SWATCHES: Array<string | null> = [
@@ -320,6 +333,8 @@ function placeholderOf(type: BlockType): string {
     case 'h2': return '二级标题'
     case 'h3': return '三级标题'
     case 'h4': return '四级标题'
+    case 'h5': return '五级标题'
+    case 'h6': return '六级标题'
     case 'todo': return '待办事项'
     case 'bullet': return '列表项'
     case 'number': return '列表项'
@@ -596,6 +611,8 @@ function BlockItem({
       [/^##\s+(.*)$/, 'h2'],
       [/^###\s+(.*)$/, 'h3'],
       [/^####\s+(.*)$/, 'h4'],
+      [/^#####\s+(.*)$/, 'h5'],
+      [/^######\s+(.*)$/, 'h6'],
       [/^-\s+(.*)$/, 'bullet'],
       [/^\d+\.\s+(.*)$/, 'number'],
       [/^\[\]\s*(.*)$/, 'todo'],
@@ -1095,6 +1112,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
   const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
   const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
+  /** 文字样式下拉：当前块类型来自 toolbar.blockId，点选后就地转换块类型 */
+  const [styleMenu, setStyleMenu] = useState<{ left: number; top: number; blockId: string } | null>(null)
   /** 选中文字右键菜单：位置固定定位，选区用快照锁住，避免点击菜单时丢失 */
   const [contextMenu, setContextMenu] = useState<{ left: number; top: number } | null>(null)
   const contextTargetRef = useRef<SelectionSnapshot | null>(null)
@@ -1143,7 +1162,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   useEffect(() => { setSlashIndex(0) }, [slash?.query])
   useEffect(() => { setMentionIndex(0) }, [mention?.query])
 
-  // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~4、Shift+7/8
+  // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~6、Shift+7/8
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
@@ -1155,10 +1174,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (!target?.isContentEditable || !containerRef.current?.contains(target)) return
         const snapshot = readSelectionSnapshot()
         if (snapshot) selectionRef.current = snapshot
-        const digit = /^Digit([0-4])$/.exec(event.code)?.[1]
+        const digit = /^Digit([0-6])$/.exec(event.code)?.[1]
         let handled = true
         if (event.altKey && digit !== undefined) {
-          convertBlockType((['text', 'h1', 'h2', 'h3', 'h4'] as BlockType[])[Number(digit)])
+          convertBlockType((['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as BlockType[])[Number(digit)])
         } else if (event.shiftKey && /^Digit[78]$/.test(event.code)) {
           convertBlockType(event.code === 'Digit7' ? 'number' : 'bullet')
         } else if (key === 'b' && !event.shiftKey) execFormat('bold')
@@ -1271,6 +1290,26 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
   }, [colorPanel])
+
+  /** 样式下拉：点外面 / Esc / 选区折叠时收起；下拉按钮 mousedown 已 preventDefault 保住选区 */
+  useEffect(() => {
+    if (!styleMenu) return
+    const close = () => setStyleMenu(null)
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement
+      if (target.closest('.kb-be-style-menu') || target.closest('.kb-be-style-btn')) return
+      close()
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [styleMenu])
 
   const updateBlock = (id: string, patch: Partial<DocBlock>, mergeKey?: string) => {
     // 仅改 html/text 视为文字编辑，连续输入合并为一条历史；其余（类型/附件/表格等）为结构操作，单独记录
@@ -1720,6 +1759,33 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     rememberSelection()
   }
 
+  /** 清除格式：去掉选区的加粗/斜体/下划线/颜色/字号等行内样式，保留文字与链接。
+   *  WebView 下 execCommand('removeFormat') 对 span style 不彻底，补一遍按选区剥离。 */
+  const clearFormat = () => {
+    const blockId = restoreSelection(true)
+    if (!blockId) return
+    document.execCommand('removeFormat', false)
+    const selection = window.getSelection()
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+    const el = getBlockEl(containerRef.current, blockId)
+    if (range && el) {
+      el.querySelectorAll<HTMLElement>('span[style], font').forEach((node) => {
+        if (node.classList.contains('kb-be-formula') || node.closest('a')) return
+        try { if (!range.intersectsNode(node)) return } catch { /* 跨块兜底：按整块处理 */ }
+        if (node.tagName === 'FONT') {
+          const parent = node.parentNode
+          while (node.firstChild) parent?.insertBefore(node.firstChild, node)
+          node.remove()
+          return
+        }
+        ;['font-size', 'color', 'background-color', 'font-weight', 'font-style', 'text-decoration'].forEach((prop) => node.style.removeProperty(prop))
+        if (!node.getAttribute('style')) node.removeAttribute('style')
+      })
+    }
+    syncSelectionBlock(blockId)
+    rememberSelection()
+  }
+
   /** 打开统一的颜色面板：锁住当前选区，拾色器切换/多次上色都作用于同一段文字 */
   const openColorPanel = (left: number, top: number) => {
     const snapshot = readSelectionSnapshot()
@@ -1822,9 +1888,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     setToolbar(null)
   }
 
-  /** 快捷键切换当前块类型（保留文字内容） */
-  const convertBlockType = (type: BlockType) => {
-    const blockId = selectionBlockId()
+  /** 切换块类型（保留文字内容）；可传 blockId 供工具栏下拉使用，避免弹层抢焦点后选区丢失 */
+  const convertBlockType = (type: BlockType, explicitId?: string) => {
+    const blockId = explicitId ?? selectionBlockId()
     if (!blockId) return
     const el = getBlockEl(containerRef.current, blockId)
     const html = el?.innerHTML ?? ''
@@ -1951,6 +2017,18 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
             // 颜色/输入控件需要正常聚焦，其余按钮保留选区
             if (!(event.target as HTMLElement).closest('input')) event.preventDefault()
           }}>
+          <button className={`kb-be-style-btn${styleMenu ? ' active' : ''}`}
+            title="文字字号 / 标题级别"
+            onClick={() => setStyleMenu((prev) => prev ? null : {
+              left: Math.max(90, Math.min(toolbar.left - 220, window.innerWidth - 90)),
+              top: toolbar.top + 12, blockId: toolbar.blockId,
+            })}>
+            {STYLE_OPTIONS.find((item) => item.type === blocks.find((block) => block.id === toolbar.blockId)?.type)?.short ?? '正文'}
+            <span className="kb-be-style-caret">▾</span>
+          </button>
+          <span className="kb-be-tool-sep" />
+          <button title="清除格式" onClick={clearFormat}><span className="kb-be-clear-glyph">T</span></button>
+          <span className="kb-be-tool-sep" />
           <button title="加粗 (⌘B)" onClick={() => execFormat('bold')}><b>B</b></button>
           <button title="倾斜 (⌘I)" onClick={() => execFormat('italic')}><i>I</i></button>
           <button title="下划线 (⌘U)" onClick={() => execFormat('underline')}><u>U</u></button>
@@ -1966,8 +2044,23 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
             onClick={() => openColorPanel(toolbar.left, toolbar.top + 10)}><span className="kb-be-color-glyph">A</span></button>
           <span className="kb-be-tool-sep" />
           <button title="行内公式" onClick={() => setFormulaPopover({ left: toolbar.left, top: toolbar.top + 10, value: '' })}>∑</button>
-          <SymbolPicker title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
+          <SymbolPicker compact title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
           <button title="行内代码 (⌘E)" onClick={insertInlineCode}>{'<>'}</button>
+        </div>
+      )}
+
+      {styleMenu && (
+        <div className="kb-be-style-menu" style={{ left: styleMenu.left, top: styleMenu.top }}
+          onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
+          <div className="kb-be-style-head">文字字号 / 标题级别</div>
+          {STYLE_OPTIONS.map((item) => (
+            <button key={item.type}
+              className={`kb-be-style-option style-${item.cls}${blocks.find((block) => block.id === styleMenu.blockId)?.type === item.type ? ' active' : ''}`}
+              onClick={() => { convertBlockType(item.type, styleMenu.blockId); setStyleMenu(null) }}>
+              <span className="kb-be-style-preview">{item.name}</span>
+              <span className="kb-be-style-tag">{item.cls === 'body' ? '正文' : `H${item.cls.slice(1)}`}</span>
+            </button>
+          ))}
         </div>
       )}
 

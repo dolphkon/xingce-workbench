@@ -1,40 +1,45 @@
-# 本轮改动概览（2026-12-01 晚 · 大纲 1:1 复刻 + 右键菜单 + 斜杠去有序列表）
+# 本轮改动概览（2026-12-01 晚 · 文字工具栏样式下拉 + 清除格式 + 1~6 级标题）
 
 ## 需求
-1. 文档编辑右侧大纲按参考图 1:1 复刻：文字粗细区分、展开折叠效果。
-2. 选中文字右键弹出复制 / 粘贴 / 剪切 / 删除等常用功能菜单。
-3. 移除斜杠工具列表中的「有序列表」，且不影响现有功能。
+1. 文字工具栏新增「清除格式」与「文字字号」，支持 1~6 级标题且标题级别可点击展开。
+2. 优化红框标记的「① 符号 ▸」控件，保证不影响现有功能使用。
 
 ## 实现要点
 
-### 右侧大纲 1:1 复刻
-- `DocOutline.tsx` 新增 `buildTree()`，把平铺的 h1~h4 标题按层级组织成树（跳级挂最近上级，不丢节点）。
-- 父级 `.level-1` 字重 **700** + `▾` 三角（折叠时旋转 -90°），子级字重 **400**、缩进 24px；超长标题省略号。
-- 当前标题为圆角灰底；深色主题面板 `#1c1c1c`（与参考图一致），浅色主题用中性灰底保持可读。
-- 右上角 `···` 打开「全部展开 / 全部折叠 / 复制大纲」；折叠集合持久化到 `xingce-kb-outline-collapsed`，展开有 140ms 淡入动画。
-- 点击跳转、滚动高亮、主界面与全屏阅读共用等原有行为保持不变。
+### 文字字号 / 标题级别下拉
+- 浮动工具条最左侧新增样式按钮，显示当前块样式（正文 / 标题1~6），点击展开 `.kb-be-style-menu`。
+- 菜单列出「正文 + 一至六级标题」共 7 项，每项按真实字号与字重预览（H1 20px 加粗 → H6 12.5px 次级色）。
+- 点选后调用 `convertBlockType(type, blockId)` 就地转换当前块，正文与链接/颜色等行内格式不变；当前级别高亮。
+- 外部点击 / Esc / 滚动收起，下拉按钮 `mousedown` 阻止默认以保住选区。
 
-### 选中文字右键菜单
-- 选区非空且首尾都在编辑器内时拦截原生右键，弹出固定定位菜单：复制 / 剪切 / 粘贴 / 删除 / 全选本段。
-- 右键瞬间锁 `contextTargetRef` 快照，按钮点击与异步剪贴板后按快照重建 Range，解决 WebView 下选区丢失。
-- 复制/剪切用 `navigator.clipboard.writeText`（失败回退 `execCommand`），粘贴用 `readText()` + Range 直插，删除/剪切 Range 直删；全选本段只选当前块，避免跨块误操作。
-- 菜单不进入 contentEditable，导出 HTML/Markdown 无残留；外部点击 / Esc / 滚动收起；未选中文字时保留浏览器原生菜单。
+### 清除格式
+- 工具栏新增带删除线的「T」按钮：先 `execCommand('removeFormat')`，再按选区 Range 对 `span[style]` / `<font>` 剥离 font-size、color、background-color、font-weight、font-style、text-decoration。
+- 链接与行内公式保留，文字内容不丢；清除后同步写回块 HTML 并记住选区。
 
-### 斜杠有序列表移除
-- 从 `SLASH_ITEMS` 删除 `number` 项，工具列表不再出现「有序列表」（当前 14 项）。
-- 历史 number 块、Markdown `数字.` 快捷输入、Ctrl/Cmd+Shift+7 与自定义编号能力均保留，既有文档不受影响。
+### 符号按钮图标化（红框项）
+- `SymbolPicker` 新增 `compact` 模式：浮动工具栏里只显示 `①` + 下拉箭头，去掉「符号」文字。
+- 按钮宽度与 Σ / A / 行内代码一致，符号面板位置与交互不变；题库表单里仍用原文字态。
+
+### 1~6 级标题全链路
+- `types.ts` 的 `BlockType` 扩展 `h5` / `h6`。
+- `blocks.ts`：Markdown 导入识别 `#####` / `######`，导出写回对应井号，HTML 导出 `<h5>` / `<h6>` 并补字号样式。
+- `DocOutline.tsx`：标题识别改为 `h1~h6`，新增 level-5 / level-6 缩进样式；编辑区 `.kb-be-content-h5/h6` 样式。
+- 斜杠菜单补「五级标题 / 六级标题」，Ctrl/Cmd+Alt+0~6 快捷键与 Markdown 快捷输入同步扩展。
 
 ## 验证结果
-- `npm run test:all` 全绿：单测（4+8+8+15+8+6 项）+ TypeScript + 构建通过，E2E **12/12**。
-- 新增 `e2e-editor-outline-context.mjs` 实测：父级 700 / 子级 400、三角数 2、折叠 6→4→6、全部折叠→2、··· 菜单 3 项；斜杠清单无「有序列表」；右键菜单 5 项，复制内容与选区一致，删除后文字缩短，粘贴后文本包含「粘贴内容」，重载后仍保留。
+- `npm run test:all` 全绿：单测（4+8+8+15+8+6 项 + 1~6 级标题往返）+ TypeScript + 构建通过，E2E **13/13**。
+- 新增 `e2e-editor-toolbar.mjs` 实测：样式下拉 7 项、选三级标题后块 class 变 `kb-be-content-h3` 且文字保留、加粗产生的 `font-weight` 被清除、紧凑符号按钮弹出面板并插入 ①、保存重载后 h3 与正文仍保留。
+- 新增 `test-block-headings.mjs` 验证 Markdown 导入与 HTML 导出的 h1~h6 级别不丢。
+- 原有 12 组 E2E 全部保持通过，未回归。
 
-## 主要改动文件
-- `src/features/knowledge/DocOutline.tsx`：层级树、字重、三角折叠、··· 菜单、折叠持久化。
-- `src/features/knowledge/BlockEditor.tsx`：移除斜杠 number 项；右键菜单状态/快照/动作；右键拦截逻辑。
-- `src/styles/global.css`：大纲视觉重做 + `.kb-be-context-menu` 样式。
-- `scripts/e2e-editor-outline-context.mjs`（新增）、`scripts/e2e-runner.mjs`。
-- `project_spec.md`：功能描述、E2E 覆盖与当前状态同步。
-
-## 注意
-- 折叠状态按块 id 全局持久化，换文档不会串（id 唯一）；如手动清空浏览器存储会恢复全展开。
-- 粘贴依赖剪贴板读取权限；无权限时菜单会保留选区，用户可直接用 ⌘V / Ctrl+V 粘贴。
+## 改动文件
+- `src/types.ts`
+- `src/lib/blocks.ts`
+- `src/features/knowledge/BlockEditor.tsx`
+- `src/features/knowledge/DocOutline.tsx`
+- `src/components/SymbolPicker.tsx`
+- `src/styles/global.css`
+- `scripts/test-block-headings.mjs`（新增）
+- `scripts/e2e-editor-toolbar.mjs`（新增）
+- `scripts/e2e-runner.mjs`、`package.json`
+- `project_spec.md`、`overview.md`

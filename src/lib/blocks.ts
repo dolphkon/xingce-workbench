@@ -80,6 +80,8 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'h2': lines.push(`## ${block.text || md}`); break
       case 'h3': lines.push(`### ${block.text || md}`); break
       case 'h4': lines.push(`#### ${block.text || md}`); break
+      case 'h5': lines.push(`##### ${block.text || md}`); break
+      case 'h6': lines.push(`###### ${block.text || md}`); break
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
       case 'bullet': lines.push(`- ${md}`); break
       case 'number': lines.push(`${labels[index] || '1.'} ${md}`); break
@@ -156,9 +158,9 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
 
     if (!trimmed) { index += 1; continue }
 
-    const heading = /^(#{1,4})\s+(.*)$/.exec(trimmed)
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed)
     if (heading) {
-      const type = (['h1', 'h2', 'h3', 'h4'] as const)[heading[1].length - 1]
+      const type = (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const)[heading[1].length - 1]
       blocks.push(makeBlock(type, inlineToHtml(heading[2]), heading[2]))
       index += 1
       continue
@@ -248,6 +250,8 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
       case 'h2': return `<h2${align}>${inlineToHtml(block.text)}</h2>`
       case 'h3': return `<h3${align}>${inlineToHtml(block.text)}</h3>`
       case 'h4': return `<h4${align}>${inlineToHtml(block.text)}</h4>`
+      case 'h5': return `<h5${align}>${inlineToHtml(block.text)}</h5>`
+      case 'h6': return `<h6${align}>${inlineToHtml(block.text)}</h6>`
       case 'todo': return `<p><input type="checkbox" ${block.checked ? 'checked' : ''} disabled> ${block.html}</p>`
       case 'bullet': return `<ul><li>${block.html}</li></ul>`
       case 'number': return `<ol><li>${block.html}</li></ol>`
@@ -301,7 +305,7 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
   const body = parts.join('\n')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>body{max-width:720px;margin:48px auto;padding:0 24px;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:#191919;line-height:1.8}
-h1,h2,h3{line-height:1.35}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}pre{background:#f6f6f5;padding:16px;border-radius:8px;overflow:auto}
+h1,h2,h3,h4,h5,h6{line-height:1.35}h4{font-size:1.08em}h5{font-size:1em}h6{font-size:.92em}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}pre{background:#f6f6f5;padding:16px;border-radius:8px;overflow:auto}
 blockquote{border-left:3px solid #2383E2;margin:0;padding-left:16px;color:#555}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e9e9e7;padding:8px;text-align:left}img{max-width:100%}hr{border:0;border-top:1px solid #e9e9e7;margin:24px 0}</style>
 </head><body><h1>${escapeHtml(title)}</h1>\n${body}</body></html>`
 }
