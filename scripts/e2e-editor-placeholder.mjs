@@ -72,6 +72,31 @@ await page.keyboard.press('ControlOrMeta+Shift+Backspace')
 await page.waitForTimeout(150)
 r.blocksAfterDelete = await blocks.count()
 
+// 文档引用块场景：点击正文下方空白应聚焦末尾空块并直接输入
+const tail = blocks.last().locator('.kb-be-content')
+await tail.click()
+await page.keyboard.press('ControlOrMeta+A')
+await page.keyboard.press('Backspace')
+await page.keyboard.type('/插入文档')
+await page.waitForTimeout(150)
+await page.locator('.kb-be-slash-item', { hasText: '插入文档' }).click()
+await page.waitForTimeout(200)
+const editorBox = await page.locator('.kb-be-editor').boundingBox()
+const blankX = editorBox.x + editorBox.width / 2
+const blankY = editorBox.y + editorBox.height + 120
+await page.mouse.click(blankX, blankY)
+await page.keyboard.type('空白点击可输入')
+await page.waitForTimeout(200)
+r.blankClickText = await page.locator('.kb-be-editor').innerText()
+r.blankClickActive = await page.evaluate(() => Boolean(document.activeElement?.classList.contains('kb-be-content')))
+// 末尾已有正文时，再点空白应补一个新块而不是把字写进上一块
+const beforeAppend = await blocks.count()
+await page.mouse.click(blankX, blankY)
+await page.keyboard.type('再点空白续写')
+await page.waitForTimeout(200)
+r.blankAppendBlocks = await blocks.count()
+r.blankAppendText = await page.locator('.kb-be-editor').innerText()
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const noHints = r.emptyPlaceholders.every((c) => c === '""' || c === 'none' || c === 'normal' || c === '')
@@ -87,5 +112,7 @@ const ok = errors.length === 0
   && r.textWithSlash === '/标题' && r.textAfterSlashEscape === '/标题'
   && ['一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashFilterNames.includes(name))
   && r.movedDown === true && r.blocksAfterDelete === 5
+  && r.blankClickText.includes('空白点击可输入') && r.blankClickActive === true
+  && r.blankAppendBlocks === beforeAppend + 1 && r.blankAppendText.includes('再点空白续写')
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

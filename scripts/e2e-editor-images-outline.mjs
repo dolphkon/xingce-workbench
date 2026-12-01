@@ -64,6 +64,11 @@ await page.waitForTimeout(250)
 r.imageBlockCount = await page.locator('.kb-be-image').count()
 r.imageTools = await page.locator('.kb-be-image-tools button, .kb-be-image-grip').count()
 r.imageCaption = await page.locator('.kb-be-caption').first().innerText()
+// 删除图标常驻图片右上角（不依赖 hover）
+r.imageDeleteOpacity = await page.locator('.kb-be-image-tools').first().evaluate((el) => getComputedStyle(el).opacity)
+const imageBox = await page.locator('.kb-be-image-stage img').first().boundingBox()
+const imageDelBox = await page.locator('.kb-be-image-tools button').first().boundingBox()
+r.imageDeleteAtTopRight = imageDelBox.x > imageBox.x + imageBox.width / 2 && imageDelBox.y < imageBox.y + 40
 
 // 图片块拖拽缩放：右下角手柄拖动后宽度百分比增大，保存重载仍保持
 const stage = page.locator('.kb-be-image-stage').first()
@@ -96,6 +101,10 @@ await page.evaluate((url) => {
 await page.waitForTimeout(300)
 r.inlineImgCount = await page.locator('.kb-inline-img').count()
 r.inlineImgTools = await page.locator('.kb-inline-img-bar button, .kb-inline-img-grip').count()
+r.inlineDeleteOpacity = await page.locator('.kb-inline-img-bar').first().evaluate((el) => getComputedStyle(el).opacity)
+const inlineImgBox = await page.locator('.kb-inline-img img').first().boundingBox()
+const inlineDelBox = await page.locator('.kb-inline-img-bar button').first().boundingBox()
+r.inlineDeleteAtTopRight = inlineDelBox.x > inlineImgBox.x + inlineImgBox.width / 2 && inlineDelBox.y < inlineImgBox.y + 40
 r.inlineThumbHeight = await page.locator('.kb-inline-img img').first().evaluate((el) => el.getBoundingClientRect().height)
 await page.locator('.kb-inline-img img').first().click()
 await page.waitForTimeout(150)
@@ -220,9 +229,11 @@ const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && r.colorButtons === 1 && r.colorPanelVisible === 1 && r.colorSwatches === 30
   && r.colorPickers === 2 && r.colorApplied && r.bgApplied && r.customApplied
   && r.imageBlockCount >= 1 && r.imageTools === 2 && r.imageCaption.trim() === ''
+  && r.imageDeleteOpacity === '1' && r.imageDeleteAtTopRight === true
   && r.widthAfter > r.widthBefore && r.widthAfterReload === r.widthAfter
   && r.captionSlashMenu === 1
   && r.inlineImgCount === 1 && r.inlineImgTools === 2
+  && r.inlineDeleteOpacity === '1' && r.inlineDeleteAtTopRight === true
   && r.inlineThumbHeight <= 220 && r.lightboxOnClick === 1
   && r.inlineWidthAfter > 100 && r.inlineAfterDelete === 0 && r.htmlClean && r.htmlCleanAfterReload
   && r.outlineVisible === 1

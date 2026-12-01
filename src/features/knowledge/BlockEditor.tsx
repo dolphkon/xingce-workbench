@@ -767,10 +767,10 @@ function BlockItem({
       const width = Math.max(10, Math.min(300, block.imgWidth ?? 100))
       return src ? (
         <figure className="kb-be-media kb-be-image">
-          <div className="kb-be-image-tools">
-            <button type="button" title="删除图片" onClick={() => onDelete()}>×</button>
-          </div>
           <div className="kb-be-image-stage" ref={imageStageRef} style={{ width: `${width}%` }}>
+            <div className="kb-be-image-tools">
+              <button type="button" title="删除图片" onClick={() => onDelete()}>×</button>
+            </div>
             <img src={src} alt={alt} title="点击查看大图" onClick={() => onOpenImage(src, alt)} />
             <span className="kb-be-image-grip" title="拖拽缩放" onPointerDown={startImageResize} />
           </div>
@@ -1285,6 +1285,35 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)?.focus()
     })
   }
+
+  /** 点击正文下方空白：聚焦末尾空文本块；末尾已有内容/特殊块则补一个空文本块。
+   *  修复截图场景——文档只有文档引用块时点击下方空白没有 contentEditable 可落光标。 */
+  const focusTrailingBlock = () => {
+    const last = blocksRef.current[blocksRef.current.length - 1]
+    if (!last) return
+    const lastEl = getBlockEl(containerRef.current, last.id)
+    if (last.type === 'text' && isBlockEmpty(last, lastEl)) { focusBlock(last.id); return }
+    const blank = makeBlock('text')
+    commit([...blocksRef.current, blank])
+    focusBlock(blank.id)
+  }
+
+  useEffect(() => {
+    // 挂到正文滚动容器而非编辑器本身：点击编辑器下方的留白区也要能落光标。
+    const scroll = containerRef.current?.closest('.fw-doc-scroll, .kb-immersive-scroll')
+    if (!scroll) return
+    const onClickBlank = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      if (!target) return
+      // 块内部、可交互控件与各类浮层交给各自 handler，不在这里抢焦点
+      if (target.closest('.kb-be-block')) return
+      if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
+      if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
+      focusTrailingBlock()
+    }
+    scroll.addEventListener('click', onClickBlank)
+    return () => scroll.removeEventListener('click', onClickBlank)
+  }, [])
 
   const deleteBlock = (id: string) => {
     const index = blocksRef.current.findIndex((block) => block.id === id)
