@@ -276,6 +276,8 @@ export interface DocBlock {
   imgWidth?: number
   /** 段落对齐方式（选中文字工具条设置，随文档保存） */
   align?: 'left' | 'center' | 'right' | 'justify'
+  /** 有序列表自定义序号（number 块）：纯数字会成为后续自动编号的起点，其他字符只影响本项 */
+  numberLabel?: string
   /** 附件列表（attachment 块） */
   attachments?: DocAttachment[]
 }

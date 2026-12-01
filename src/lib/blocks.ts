@@ -1,5 +1,6 @@
 import type { DocBlock, BlockType, DocAttachment } from '../types'
 import { uid } from './utils'
+import { numberLabels, sequenceNumber } from './numberLabels'
 
 export function escapeHtml(value: string): string {
   return value
@@ -70,10 +71,9 @@ export function htmlToMarkdown(html: string): string {
 /** 块 → Markdown（标题由 KnowledgeDoc.title 单独保存，此处不再重复输出） */
 export function blocksToMarkdown(blocks: DocBlock[]): string {
   const lines: string[] = []
-  let numberSeq = 0
-  blocks.forEach((block) => {
-    // 连续有序列表派生真实序号，导出后不再是清一色的 1.
-    numberSeq = block.type === 'number' ? numberSeq + 1 : 0
+  // 连续有序列表派生真实序号；自定义序号（含非数字）原样导出
+  const labels = numberLabels(blocks)
+  blocks.forEach((block, index) => {
     const md = htmlToMarkdown(block.html)
     switch (block.type) {
       case 'h1': lines.push(`# ${block.text || md}`); break
@@ -82,7 +82,7 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'h4': lines.push(`#### ${block.text || md}`); break
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
       case 'bullet': lines.push(`- ${md}`); break
-      case 'number': lines.push(`${numberSeq}. ${md}`); break
+      case 'number': lines.push(`${labels[index] || '1.'} ${md}`); break
       case 'quote': lines.push(`> ${md}`); break
       case 'code': lines.push('```' + (block.language ?? ''), block.text, '```'); break
       case 'divider': lines.push('---'); break
@@ -118,9 +118,12 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n')
   const blocks: DocBlock[] = []
   let index = 0
+  let lastMdNumber: number | null = null
   while (index < lines.length) {
     const line = lines[index]
     const trimmed = line.trim()
+    const expectedNumber: number = (lastMdNumber ?? 0) + 1
+    lastMdNumber = null
 
     if (trimmed.startsWith('```')) {
       const language = trimmed.slice(3).trim() || 'javascript'
@@ -174,9 +177,15 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
       index += 1
       continue
     }
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const text = trimmed.replace(/^\d+\.\s+/, '')
-      blocks.push(makeBlock('number', inlineToHtml(text), text))
+    const ordered = /^(\d{1,4})\.\s+(.*)$/.exec(trimmed)
+    if (ordered) {
+      const number = Number(ordered[1])
+      const text = ordered[2]
+      const block = makeBlock('number', inlineToHtml(text), text)
+      // 只有偏离自动递增的数字才记为自定义序号，保证普通 1./2./3. 仍跟随列表自动编号
+      if (number !== expectedNumber) block.numberLabel = String(number)
+      blocks.push(block)
+      lastMdNumber = number
       index += 1
       continue
     }
@@ -266,16 +275,25 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
   }
   // 连续 number 块合并为一个 <ol>；若各自独立 <ol>，导出后每项都会从 1 开始
   const parts: string[] = []
+  const labels = numberLabels(blocks)
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i]
     if (block.type === 'number') {
       const items: string[] = []
+      const firstValue = sequenceNumber(labels[i])
       while (i < blocks.length && blocks[i].type === 'number') {
-        items.push(`<li>${blocks[i].html}</li>`)
+        const label = labels[i]
+        const value = sequenceNumber(label)
+        if (value !== null) {
+          items.push(`<li value="${value}">${blocks[i].html}</li>`)
+        } else {
+          // 非数字自定义序号（如 ①）在导出 HTML 中作为可见前缀保留
+          items.push(`<li style="list-style:none"><span style="font-weight:600;margin-right:6px">${escapeHtml(label)}</span>${blocks[i].html}</li>`)
+        }
         i += 1
       }
       i -= 1
-      parts.push(`<ol>${items.join('')}</ol>`)
+      parts.push(`<ol${firstValue !== null ? ` start="${firstValue}"` : ''}>${items.join('')}</ol>`)
     } else {
       parts.push(renderBlock(block))
     }

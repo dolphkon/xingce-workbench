@@ -836,6 +836,11 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .kb-be-content-h4 { font-size: calc(17px * var(--font-scale)); font-weight: 600; line-height: 1.5; min-height: 1.5em; }
 .kb-be-content-quote { border-left: 3px solid var(--primary); padding-left: 14px; color: var(--text-muted); }
 .kb-be-marker { font-weight: 600; line-height: 1.85; }
+/* 有序列表序号：点击可自定义；保持与正文同一视觉基线，不抢占输入焦点 */
+.kb-be-marker-number { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.85; text-align: right; cursor: text; }
+.kb-be-marker-number:hover { background: var(--surface-muted); color: var(--primary); }
+.kb-be-marker-number.custom { text-decoration: underline dotted var(--primary); text-underline-offset: 3px; }
+.kb-be-number-input { flex: 0 0 auto; width: 56px; padding: 0 4px; border: 1px solid var(--primary); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; line-height: 1.7; outline: 0; }
 .kb-be-check { margin-top: 5px; accent-color: var(--primary); width: 16px; height: 16px; }
 .kb-be-todo input:checked + .kb-be-content { color: #aaa9a6; text-decoration: line-through; }
 .kb-be-divider { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 12px 0; }

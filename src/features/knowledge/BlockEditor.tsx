@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
+import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
 import { formatBytes } from '../../lib/docFile'
 import { uid } from '../../lib/utils'
 import { Icon } from '../../components/ui'
@@ -320,8 +321,8 @@ function formulaToHtml(input: string): string {
 interface BlockItemProps {
   block: DocBlock
   total: number
-  /** 连续有序列表中的显示序号（非 number 块为 0），由父级派生，不持久化 */
-  numberIndex: number
+  /** 连续有序列表中的显示序号（非 number 块为空串），由父级派生，不持久化 */
+  numberLabel: string
   docs: KnowledgeDoc[]
   /** 可作为附件引用的文件类文档 */
   fileDocs: KnowledgeDoc[]
@@ -331,6 +332,8 @@ interface BlockItemProps {
   onDelete: () => void
   /** 无内容时按空格：还原为普通文本块 */
   onRestoreToText: () => void
+  /** 光标在列表项正文起点按退格：取消列表块类型但保留正文 */
+  onExitList: () => void
   onInsertAfter: (type?: BlockType) => void
   onEnter: () => void
   onSlash: (state: SlashState | null) => void
@@ -356,7 +359,7 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, numberIndex, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onInsertAfter, onEnter,
+  block, total, numberLabel, docs, fileDocs, slashActive, dragOver, onUpdate, onDelete, onRestoreToText, onExitList, onInsertAfter, onEnter,
   onSlash, onDragStart, onDragEnd, onDragOver, onDrop, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -372,6 +375,28 @@ function BlockItem({
   const [attachUrl, setAttachUrl] = useState('')
   const [attachLabel, setAttachLabel] = useState('')
   const [attachMenu, setAttachMenu] = useState<{ id: string; left: number; top: number } | null>(null)
+  // 有序列表自定义序号：点击序号进入编辑；取消时跳过 onBlur 提交
+  const [numberEditing, setNumberEditing] = useState(false)
+  const [numberDraft, setNumberDraft] = useState('')
+  const numberCancelRef = useRef(false)
+
+  const focusContentStart = () => {
+    requestAnimationFrame(() => {
+      const el = ref.current
+      if (!el?.isContentEditable) return
+      el.focus({ preventScroll: true })
+      setCaretAtTextOffset(el, 0)
+    })
+  }
+
+  const commitNumberLabel = () => {
+    if (numberCancelRef.current) { numberCancelRef.current = false; setNumberEditing(false); return }
+    const label = normalizeNumberLabel(numberDraft)
+    const previous = normalizeNumberLabel(block.numberLabel ?? '')
+    if (label !== previous) onUpdate({ numberLabel: label || undefined })
+    setNumberEditing(false)
+    focusContentStart()
+  }
 
   const closeAttachPanel = () => {
     setAttachOpen(false)
@@ -517,6 +542,11 @@ function BlockItem({
         const patch: Partial<DocBlock> = { type, html: el.innerHTML, text: rest }
         if (type === 'todo') patch.checked = false
         if (type === 'code') patch.language = 'javascript'
+        // 直接输入「5. 内容」时保留用户写的数字作为自定义编号
+        if (type === 'number') {
+          const typed = /^(\d{1,4})\./.exec(text)?.[1]
+          if (typed) patch.numberLabel = typed
+        }
         onUpdate(patch)
         setCaret(el, 0)
         onSlash(null)
@@ -573,6 +603,18 @@ function BlockItem({
     // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
     const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
     if (onWrapper && event.target !== event.currentTarget) return
+    // 光标位于列表正文起点（视觉上紧跟序号）时按退格：取消列表块类型，正文原样保留。
+    // 序号不在 contentEditable 内，浏览器默认行为在这里无字符可删，需要显式接管。
+    if (event.key === 'Backspace' && ['number', 'bullet', 'todo'].includes(block.type)) {
+      const el = ref.current
+      const selection = window.getSelection()
+      if (el?.isContentEditable && selection?.isCollapsed && selection.anchorNode && el.contains(selection.anchorNode)
+        && textOffsetIn(el, selection.anchorNode, selection.anchorOffset) === 0) {
+        event.preventDefault()
+        onExitList()
+        return
+      }
+    }
     const empty = isBlockEmpty(block, ref.current)
     // 空块：Backspace 删除；空格还原为普通文本块（已有附件的附件块保留）
     if (empty && total > 1) {
@@ -870,7 +912,31 @@ function BlockItem({
             onChange={(e) => onUpdate({ checked: e.target.checked })} />
         )}
         {block.type === 'bullet' && <span className="kb-be-marker">•</span>}
-        {block.type === 'number' && <span className="kb-be-marker">{numberIndex || 1}.</span>}
+        {block.type === 'number' && (numberEditing ? (
+          <input className="kb-be-number-input" autoFocus value={numberDraft}
+            aria-label="自定义序号"
+            onChange={(e) => setNumberDraft(e.target.value)}
+            onBlur={commitNumberLabel}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+              if (e.key === 'Escape') { e.preventDefault(); numberCancelRef.current = true; e.currentTarget.blur() }
+              if (e.key === 'Backspace' && !numberDraft) {
+                e.preventDefault()
+                numberCancelRef.current = true
+                e.currentTarget.blur()
+                onExitList()
+              }
+            }} />
+        ) : (
+          <button type="button"
+            className={`kb-be-marker kb-be-marker-number${block.numberLabel ? ' custom' : ''}`}
+            title="点击自定义编号；在正文开头按退格可退出列表"
+            onClick={() => {
+              setNumberDraft(block.numberLabel ? numberLabel.replace(/\.$/, '') : String(numberLabel.replace(/\.$/, '') || 1))
+              setNumberEditing(true)
+            }}>{numberLabel}</button>
+        ))}
         {block.type === 'quote' && <span className="kb-be-quote-marker" />}
         {isRich ? (
           <div ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
@@ -1170,8 +1236,23 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     updateBlock(id, {
       type: 'text', html: '', text: '', checked: undefined, language: undefined, rows: undefined,
       src: undefined, href: undefined, docId: undefined, attachments: undefined, imgWidth: undefined, align: undefined,
+      numberLabel: undefined,
     })
     focusBlock(id)
+  }
+
+  /** 光标在列表项正文起点按退格：取消列表块类型，正文与行内格式原样保留 */
+  const exitList = (id: string) => {
+    const el = getBlockEl(containerRef.current, id)
+    const html = el?.innerHTML ?? ''
+    const text = (el?.innerText ?? '').replace(/\n$/, '')
+    updateBlock(id, { type: 'text', html, text, numberLabel: undefined })
+    requestAnimationFrame(() => {
+      const next = getBlockEl(containerRef.current, id)
+      if (!next?.isContentEditable) return
+      next.focus({ preventScroll: true })
+      setCaretAtTextOffset(next, 0)
+    })
   }
 
   /**
@@ -1302,7 +1383,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (CONVERT_SLASH_TYPES.includes(item.type)) {
         const html = el?.innerHTML ?? ''
         const text = (el?.innerText ?? '').replace(/\n$/, '')
-        updateBlock(slash.blockId, { type: item.type, html, text })
+        updateBlock(slash.blockId, { type: item.type, html, text, numberLabel: undefined })
         setSlash(null)
         focusBlock(slash.blockId)
         return
@@ -1328,6 +1409,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     // 空白块：直接转换为所选类型，先清空 DOM 避免残留「/xxx」文本
     if (el) el.innerHTML = ''
     const patch: Partial<DocBlock> = { type: item.type, html: '', text: '' }
+    if (item.type !== 'number') patch.numberLabel = undefined
     if (item.type === 'todo') patch.checked = false
     if (item.type === 'code') patch.language = 'javascript'
     if (item.type === 'table') patch.rows = [['', ''], ['', '']]
@@ -1567,16 +1649,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const el = getBlockEl(containerRef.current, blockId)
     const html = el?.innerHTML ?? ''
     const text = (el?.innerText ?? '').replace(/\n$/, '')
-    updateBlock(blockId, { type, html, text })
+    const previous = blocksRef.current.find((block) => block.id === blockId)
+    updateBlock(blockId, { type, html, text, numberLabel: type === 'number' ? previous?.numberLabel : undefined })
     focusBlock(blockId)
   }
 
-  // 连续 number 块派生显示序号；遇到非 number 块则打断序列，下一个列表重新从 1 开始
-  let numberSeq = 0
-  const numberedBlocks = blocks.map((block) => {
-    numberSeq = block.type === 'number' ? numberSeq + 1 : 0
-    return { block, numberIndex: numberSeq }
-  })
+  // 连续 number 块派生显示序号；自定义数字序号成为后续自动编号的新起点
+  const displayLabels = numberLabels(blocks)
+  const numberedBlocks = blocks.map((block, index) => ({ block, numberLabel: displayLabels[index] ?? '' }))
 
   return (
     <>
@@ -1600,8 +1680,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
         if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
       }}>
-      {numberedBlocks.map(({ block, numberIndex }) => (
-        <BlockItem key={block.id} block={block} numberIndex={numberIndex} total={blocks.length} docs={docs} fileDocs={fileDocs}
+      {numberedBlocks.map(({ block, numberLabel }) => (
+        <BlockItem key={block.id} block={block} numberLabel={numberLabel} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
           mentionActive={mention?.blockId === block.id}
           autoOpenAttach={autoOpenAttachId === block.id}
@@ -1619,6 +1699,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           onUpdate={(patch) => updateBlock(block.id, patch)}
           onDelete={() => deleteBlock(block.id)}
           onRestoreToText={() => restoreToText(block.id)}
+          onExitList={() => exitList(block.id)}
           onInsertAfter={(type) => insertAfter(block.id, type)}
           onEnter={() => handleEnter(block)}
           onSlash={setSlash}
