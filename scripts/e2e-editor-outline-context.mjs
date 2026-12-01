@@ -1,0 +1,144 @@
+// 文档大纲层级树（加粗/折叠/···菜单）+ 选中文字右键菜单 + 斜杠有序列表移除
+import { chromium } from 'playwright-core'
+
+const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  permissions: ['clipboard-read', 'clipboard-write'],
+})
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+await page.addInitScript(() => {
+  if (sessionStorage.getItem('e2e-outline-context-seeded')) return
+  sessionStorage.setItem('e2e-outline-context-seeded', '1')
+  localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([{
+    id: 'e2e-outline-context-doc', title: '大纲与右键菜单测试', content: '', category: '', tags: [],
+    kind: 'page', createdAt: Date.now(), updatedAt: Date.now(),
+    blocks: [
+      { id: 'h1a', type: 'h1', html: '专题一 《求是》文章', text: '专题一 《求是》文章' },
+      { id: 'h2a1', type: 'h2', html: '一、《加强普惠性、基础性》', text: '一、《加强普惠性、基础性》' },
+      { id: 'h2a2', type: 'h2', html: '二、《以更高标准、更实举措》', text: '二、《以更高标准、更实举措》' },
+      { id: 'h1b', type: 'h1', html: '专题二 重要会议', text: '专题二 重要会议' },
+      { id: 'h2b1', type: 'h2', html: '一、庆祝中华人民共和国成立', text: '一、庆祝中华人民共和国成立' },
+      { id: 'h2b2', type: 'h2', html: '二、纪念中国工农红军长征', text: '二、纪念中国工农红军长征' },
+      { id: 'body', type: 'text', html: '右键选中这段文字测试', text: '右键选中这段文字测试' },
+    ],
+  }]))
+  localStorage.setItem('xingce-kb-selected', 'e2e-outline-context-doc')
+})
+await page.goto(BASE + '#/knowledge?doc=e2e-outline-context-doc')
+await page.waitForSelector('.fw-outline-item', { timeout: 10000 })
+
+const r = {}
+const rows = () => page.locator('.fw-outline-item').count()
+const caret = () => page.locator('.fw-outline-caret:not(.placeholder)').first()
+
+// 1) 层级树：父级加粗、子级常规，只有父级有折叠三角
+r.outlineRows = await rows()
+r.parentWeights = await page.locator('.fw-outline-item.level-1').evaluateAll((els) => els.map((el) => getComputedStyle(el).fontWeight))
+r.childWeights = await page.locator('.fw-outline-item.level-2').evaluateAll((els) => els.map((el) => getComputedStyle(el).fontWeight))
+r.carets = await page.locator('.fw-outline-caret:not(.placeholder)').count()
+r.activeHighlight = await page.locator('.fw-outline-item.active').count()
+
+// 2) 三角折叠 / 展开
+await caret().click()
+await page.waitForTimeout(120)
+r.rowsAfterCollapse = await rows()
+await caret().click()
+await page.waitForTimeout(120)
+r.rowsAfterExpand = await rows()
+
+// 3) 右上角 ··· 菜单：全部折叠 / 全部展开 / 复制大纲
+await page.locator('.fw-outline-more').click()
+await page.waitForTimeout(100)
+r.moreMenu = await page.locator('.fw-outline-more-menu button').allInnerTexts()
+await page.locator('.fw-outline-more-menu button', { hasText: '全部折叠' }).click()
+await page.waitForTimeout(120)
+r.rowsAfterCollapseAll = await rows()
+await page.locator('.fw-outline-more').click()
+await page.locator('.fw-outline-more-menu button', { hasText: '全部展开' }).click()
+await page.waitForTimeout(120)
+r.rowsAfterExpandAll = await rows()
+
+// 4) 斜杠工具列表不再有「有序列表」
+const body = page.locator('.kb-be-content').last()
+await body.click()
+await page.keyboard.type('/')
+await page.waitForTimeout(120)
+r.slashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
+r.noOrderedList = !r.slashNames.includes('有序列表')
+await page.keyboard.press('Escape')
+await page.keyboard.press('ControlOrMeta+A')
+await page.keyboard.press('Backspace')
+await page.keyboard.type('右键选中这段文字测试')
+await page.waitForTimeout(120)
+
+// 5) 选中文字右键菜单：复制 / 剪切 / 粘贴 / 删除 / 全选本段
+const selectSome = async () => {
+  // 先单击折叠旧选区，避免从已选文字上拖动触发浏览器拖放而非重新选择
+  await body.click()
+  const box = await body.boundingBox()
+  await page.mouse.move(box.x + 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(80)
+  return page.evaluate(() => window.getSelection()?.toString() ?? '')
+}
+const rightClick = async () => {
+  const box = await body.boundingBox()
+  await page.mouse.click(box.x + 60, box.y + box.height / 2, { button: 'right' })
+  await page.waitForSelector('.kb-be-context-menu', { timeout: 4000 })
+}
+const selected = await selectSome()
+r.selected = selected
+await rightClick()
+r.contextItems = await page.locator('.kb-be-context-menu button').allInnerTexts()
+await page.locator('.kb-be-context-menu button', { hasText: '复制' }).click()
+await page.waitForTimeout(120)
+r.clipboard = await page.evaluate(() => navigator.clipboard.readText())
+
+await selectSome()
+await rightClick()
+await page.locator('.kb-be-context-menu button', { hasText: '删除' }).click()
+await page.waitForTimeout(150)
+r.afterDelete = await body.innerText()
+
+// 粘贴：恢复完整文字 -> 写入剪贴板 -> 选中 -> 右键粘贴
+await body.click()
+await page.keyboard.press('ControlOrMeta+A')
+await page.keyboard.press('Backspace')
+await page.keyboard.type('右键选中这段文字测试')
+await page.waitForTimeout(120)
+await page.evaluate(() => navigator.clipboard.writeText('粘贴内容'))
+const beforePaste = await body.innerText()
+await selectSome()
+await rightClick()
+await page.locator('.kb-be-context-menu button', { hasText: '粘贴' }).click()
+// DocWorkspace 自动保存为 800ms 防抖，等落盘后再重载校验
+await page.waitForTimeout(1100)
+r.beforePaste = beforePaste
+r.afterPaste = await body.innerText()
+r.htmlClean = !/kb-be-context-menu/.test(await body.innerHTML())
+
+// 6) 重载后内容保留
+await page.reload()
+await page.waitForSelector('.kb-be-content', { timeout: 10000 })
+r.afterReload = await page.locator('.kb-be-content').last().innerText()
+
+const ok = errors.length === 0
+  && r.outlineRows === 6 && r.parentWeights.every((w) => Number(w) >= 600)
+  && r.childWeights.every((w) => Number(w) <= 400) && r.carets === 2 && r.activeHighlight === 1
+  && r.rowsAfterCollapse === 4 && r.rowsAfterExpand === 6
+  && r.moreMenu.length === 3 && r.rowsAfterCollapseAll === 2 && r.rowsAfterExpandAll === 6
+  && r.noOrderedList && r.contextItems.length === 5 && r.clipboard === selected
+  && r.afterDelete.length < selected.length && r.afterPaste.includes('粘贴内容')
+  && r.htmlClean && r.afterReload === r.afterPaste
+console.log(JSON.stringify({ r, errors }, null, 2))
+console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
+await browser.close()
+process.exit(ok ? 0 : 1)

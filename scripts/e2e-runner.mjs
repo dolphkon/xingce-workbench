@@ -19,6 +19,7 @@ const SCRIPTS = [
   'e2e-editor-number-list.mjs',
   'e2e-doc-sketch.mjs',
   'e2e-editor-images-outline.mjs',
+  'e2e-editor-outline-context.mjs',
   'e2e-editor-attach.mjs',
   'e2e-editor-immersive.mjs',
   'e2e-sidebar-tree.mjs',

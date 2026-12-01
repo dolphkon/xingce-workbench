@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 10 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 文档手写草稿 / 图片大纲超链接 / 插入文件弹窗与在线文档 / 全屏单实例 / Obsidian 文件树）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 12 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 有序列表编号 / 文档手写草稿 / 图片大纲超链接 / 大纲层级树与右键菜单 / 插入文件弹窗与在线文档 / 全屏单实例 / Obsidian 文件树）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -203,6 +203,7 @@ xingce-workbench/
 │   ├── test-template-draft.mjs       # 结构化套卷模版草稿回归测试（8 项）
 │   ├── test-bank-seed.mjs            # 题库种子签名增量合并回归测试（8 项）
 │   ├── test-block-numbers.mjs        # 有序列表自定义序号纯函数回归（6 组断言）
+│   ├── e2e-editor-outline-context.mjs # 大纲层级树/折叠/···菜单 + 选中文字右键菜单 + 斜杠无有序列表
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：阅读态零画布/手写态无草稿框且PDF正文撑满/正文可批注/Word笔迹即时显示与持久化/切换无残留/工具栏避让
 │   ├── e2e-editor-attach.mjs         # 插入文件弹窗：深色双 tab/无大小限制/本地上传/在线文档引用与持久化
@@ -288,7 +289,7 @@ src/
     │   ├── DocEditor.tsx             # 旧路由重定向组件
     │   ├── DocWorkspace.tsx          # 右侧编辑区 / 全屏阅读（单实例+大纲）/ 正文与大纲分栏
     │   ├── BlockEditor.tsx           # FlowUs 式块编辑器（约 1400 行），含正文内嵌图片装饰层
-    │   ├── DocOutline.tsx            # 文档右侧大纲：按 h1/h2/h3 生成层级目录，点击跳转 + 滚动高亮（主界面与全屏阅读共用）
+    │   ├── DocOutline.tsx            # 文档右侧大纲：h1~h4 层级树（父级加粗/子级常规）+ 三角折叠 + ···菜单 + 点击跳转/滚动高亮（主界面与全屏共用）
     │   ├── FileViewer.tsx            # 应用内多格式文件阅读器（648 行）
     │   └── DocSketch.tsx             # 文档手写批注层
     ├── paper/
@@ -646,7 +647,9 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
     - **文件名说明隐藏**：本地上传不再把 `file.name` 写入 `block.text`；`isGeneratedImageCaption()` 识别历史自动文件名说明并在渲染时置空（用户手写的说明保留），说明区无内容时无占位灰字。
     - `htmlToMarkdown` 补 `IMG` 分支：内嵌图片此前导出静默丢失，现输出 `![](src)`。
     - **顺带修复**：块内容 div 移除 `key={content-${block.type}}`，避免 markdown 快捷输入（如 `# `）触发 React 重建 DOM、丢失焦点导致后续标题文字打不进去。
-  - **右侧文档大纲**（2026-11-30 夜，深夜扩展 h4）：`DocWorkspace` 正文与 `.fw-doc-outline` 分栏；`DocOutline.tsx` 按 h1/h2/h3/h4 块生成层级目录（层级缩进、超长省略），点击 `scrollIntoView` 跳转并高亮，监听 `.fw-doc-scroll` 滚动把视口上方最近标题记为当前；文件类文档不显示大纲，≤900px 隐藏。E2E `e2e-editor-images-outline.mjs` 验证：斜杠菜单含正文与 H1~H4、四级标题进大纲、图片说明区斜杠菜单、图片无工具条/文件名、内嵌图片缩略图/点击大图、超链接两条路径。
+  - **右侧文档大纲**（2026-11-30 夜，深夜扩展 h4；**2026-12-01 晚 1:1 复刻**）：`DocWorkspace` 正文与 `.fw-doc-outline` 分栏；`DocOutline.tsx` 按 h1/h2/h3/h4 块生成层级目录，点击 `scrollIntoView` 跳转并高亮，监听 `.fw-doc-scroll` 滚动把视口上方最近标题记为当前；文件类文档不显示大纲，≤900px 隐藏。**本轮按参考图重做视觉与交互**：`buildTree()` 把平铺标题按 level 组织成树（跳级挂最近上级）；父级 `.level-1` 字重 700 + 小三角 `▾`（折叠时 `rotate(-90deg)`），子级字重 400、缩进 24px，超长 `text-overflow: ellipsis`；当前标题为圆角灰底（深色主题 `#303030`、浅色 `#e7eaf0`），面板深色主题 `#1c1c1c`；右上角 `···` 打开「全部展开 / 全部折叠 / 复制大纲」菜单。折叠集合存 `xingce-kb-outline-collapsed`，展开有 140ms 淡入动画。E2E `e2e-editor-outline-context.mjs` 验证父级 700 / 子级 400、三角数、折叠 6→4→6、全部折叠→2、··· 菜单项。E2E `e2e-editor-images-outline.mjs` 验证：斜杠菜单含正文与 H1~H4、四级标题进大纲、图片说明区斜杠菜单、图片无工具条/文件名、内嵌图片缩略图/点击大图、超链接两条路径。
+  - **选中文字右键菜单**（2026-12-01 晚）：`BlockEditor` 的 `.kb-be-editor` 在「选区非空且首尾节点都在编辑器内」时 `preventDefault` 原生右键，改用固定定位的 `.kb-be-context-menu`（复制 / 剪切 / 粘贴 / 删除 / 全选本段）。右键瞬间用 `readSelectionSnapshot()` 锁进 `contextTargetRef`，点击菜单/await 剪贴板后按快照 `restoreSelection(true)` 重建 Range；复制/剪切走 `navigator.clipboard.writeText`（失败回退 `execCommand('copy')`），粘贴走 `readText()` + Range 直插文本节点（无权限时保留选区交给 ⌘V），删除/剪切用 Range 直删后 `syncSelectionBlock`，全选本段只选当前 `contentEditable` 块避免跨块误操作。菜单不进入 contentEditable、导出 HTML 无残留；外部点击 / Esc / 滚动收起。未选中文字时保留浏览器原生菜单。
+  - **斜杠有序列表移除**（2026-12-01 晚）：从 `SLASH_ITEMS` 删除 `{ id: 'number' }`，斜杠工具列表不再出现「有序列表」（当前 14 项）；历史文档中已有的 number 块、Markdown 导入的 `1. 内容`、Ctrl/Cmd+Shift+7 与自定义编号能力全部保留，不影响既有文档。E2E `e2e-editor-outline-context.mjs` 断言 `slashNames` 不含「有序列表」。
   - **有序列表上下文感知编辑**（2026-11-30 晚）：编号不再是硬编码 `1.`，而是渲染时按「连续 number 块」派生序号（遇到非 number 块打断则重新从 1 起），序号不持久化避免移动块后错乱。**2026-12-01 自定义编号 + 退格退出列表**：新增 `DocBlock.numberLabel`，序号由只读 span 改为可点击按钮（`.kb-be-marker-number`），点击后原地输入并持久化到块；纯数字自动补 `.`（输入 5 → 5.），支持 `①`/`a)`/`2.1` 等任意短文本（≤16 字符），清空则恢复自动编号。数字自定义序号成为后续自动项起点（5. → 6. → 7.），非数字只影响本项。直接输入「7. 内容」也写入自定义序号；Markdown/HTML 导出与导入保留起点和逐项值（`<ol start>` / `<li value>`）。序号不在 contentEditable 内，光标在正文起点（视觉上紧跟序号）按 Backspace 时浏览器默认无字符可删，现由 `handleKeyDown` 显式接管：调用 `exitList()` 把块转为 text，正文与行内格式原样保留、光标留在开头；空列表项同样先转文本而非删块（不再丢内容）。`numberLabels.ts` 纯函数 + `test-block-numbers.mjs`（6 组断言）+ `e2e-editor-number-list.mjs`（自定义/续号/重置/退格保留/重载持久化）覆盖。回车统一走 `handleEnter` 做场景判断：① 空块回车（2026-11-30 深夜再调整）→ 带格式的空块（列表/标题/引用/特殊块等）还原为普通文本块，空文本块则在下方插入一个空文本块形成留白行并聚焦（恢复留空行能力，但空块不显示任何提示与块操作 gutter）；② 光标在块中间回车 → 用 DOM Range 把光标后的内容拆到新块，当前块保留前半段，拆分与插入合并为一次 `commit`（撤销栈只记一步）；③ 光标在末尾回车 → 下方新建同类块。`handleKeyDown` 开头检查 `event.nativeEvent.isComposing`，中文等输入法组合输入期间的回车/空格不触发块操作（避免打字选字误建块）。
   - `@` 提及全库文档生成不可编辑 chip（`data-doc-id`）。
   - **选中文字浮动工具栏**（2026-11-30 扩展）：加粗/倾斜/下划线/删除线 + 左中右/两端对齐（写入 `DocBlock.align` 持久化）+ 超链接（弹层输入地址/显示文字；2026-11-30 深夜修复：选中文字后点按钮/按 Cmd+K/输入框回车原会失效或生成 `<div><br>`，改为统一走 `insertHTML` 替换选区，确保生成带 `target="_blank" rel="noreferrer"` 的 `<a>`，显示文字优先级「输入值 > 选中文字 > URL」，弹层输入框 Enter/Escape 均 `preventDefault+stopPropagation` 避免冒泡进编辑器）+ 文字颜色/背景色 + 行内公式（弹层输入，支持 `^` 上标、`_` 下标、`\frac{}{}`、`\sqrt{}`、希腊字母，实时预览，插入为 `.kb-be-formula` inline span）+ 符号（`SymbolPicker`）+ 行内代码。工具栏按钮 `onMouseDown` 阻止默认行为以保留选区；格式命令前用 `restoreSelection(true)` 恢复选区——**2026-11-30 深夜再次修复**：旧逻辑先恢复 Range 再 `el.focus()`，focus 会把光标折叠到末尾导致 `insertHTML` 未作用于选区；现在先从 Range 定位块、让编辑器 `focus({preventScroll:true})`，再放回 Range，并按 `blockId` 精准 `syncSelectionBlock`（有序列表内选中文字也生效）。弹层输入框聚焦时不关闭弹层；编辑器内选中文字时阻止浏览器原生右键搜索弹窗。**2026-11-30 21:30 再修复**：旧逻辑只保存裸 `Range`，弹层输入框聚焦 / React 重渲染后 Range 指向失效 DOM 节点，选区文字仍然丢。现改为 `SelectionSnapshot { blockId, start, end, range }`——选区出现时记录「块 id + 块内纯文本偏移」，执行格式前先 `focus({preventScroll:true})`，再由 `rangeFromSnapshot` 在最新 DOM 上按偏移重建 Range（裸 Range 仅作跨块兜底）；链接弹层用 `linkTargetRef` 锁定打开瞬间的快照，输入 URL/显示文字期间不被输入框的 selectionchange 覆盖，显示文字优先级「输入值 > 选中文字 > URL」不变。光标在已有 `<a>` 内时自动把整条链接文字作为替换范围，避免嵌套链接。**2026-11-30 22:00 再修复（真正根因）**：前几轮只解决「选区恢复」，但插入动作仍依赖 `document.execCommand('insertHTML')`——弹层输入框夺取焦点后，该命令在 WorkBuddy 内嵌 WebView 中会静默失败（Range 已恢复、DOM 却没写入）。现在 `applyLink` 改为纯 DOM 操作：恢复 Range → 命中已有 `<a>` 则整条选中 → 用 `document.createElement('a')` 构造 `<a href target rel>` → `range.deleteContents()` + `range.insertNode(anchor)` → 光标移到链接之后 → `syncSelectionBlock`（统一走 `cleanDecoratedHtml`）。不再依赖 `execCommand`，选中文字、斜杠行内路径、点击「插入」按钮与回车路径全部生效；显示文字优先级不变。
@@ -833,7 +836,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 11 组 E2E，任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 12 组 E2E，任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -859,9 +862,9 @@ PORT=5173 npm run dev
 - 通过 `page.goto('http://localhost:5173/#/...')` 访问 HashRouter 路由，`page.evaluate` 检查 DOM/localStorage/IndexedDB，`page.screenshot` 人工核对。
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
-- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 11 组：题库导入/套卷/种子/图片顺序/编辑器占位/有序列表编号/手写/图片大纲/附件弹窗/全屏阅读/侧栏树）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-01）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言、typecheck + vite build、E2E 11/11。
-- `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、右键菜单项与无数据库项、收藏/范围查找、排序/显隐/折叠全部；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块。
+- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 12 组：题库导入/套卷/种子/图片顺序/编辑器占位/有序列表编号/手写/图片大纲/大纲层级树与右键菜单/附件弹窗/全屏阅读/侧栏树）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 最新全量验证（2026-12-01 晚）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言、typecheck + vite build、E2E **12/12**。
+- `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、右键菜单项与无数据库项、收藏/范围查找、排序/显隐/折叠全部；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠无有序列表、选中文字右键菜单复制/删除/粘贴与重载持久化。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
 ---
@@ -906,6 +909,8 @@ PORT=5173 npm run dev
 **再本轮（2026-12-01 下午 · 编辑器去块控件）**：按截图取消块编辑器红框标记的悬浮控件——左侧拖拽手柄 / 「+」与右侧「×」从 DOM 移除，任何 hover / 斜杠状态都不显示；输入 `/` 继续唤起工具列表（标题改为「工具列表」，不再出现「基础块」字样），且继续打字不丢字、不抢焦点（E2E 实测 `/标题` 菜单筛选 H1~H4，Esc 后原文完整保留）。为不影响原有能力，排序改为 `Ctrl/Cmd+Alt+↑/↓`，删块改为 `Ctrl/Cmd+Shift+Backspace` + 空块 Backspace，新增块继续用 Enter；这些快捷键都带 modifier，不占用普通输入。E2E 依赖 `+` 的步骤改为 Enter，`npm run test:all` 全绿（E2E 11/11）。
 
 **再本轮（2026-12-01 下午 · 空白落光标 + 图片删除图标）**：修复「文档只有文档引用块时点击正文下方空白没有光标、无法输入」——在正文滚动容器挂 click 监听，点击非块/非控件区域时聚焦末尾空文本块，末尾已有内容则自动补一个空文本块，主编辑区与全屏沉浸区同时生效。优化图片删除：两类图片的删除按钮从 hover 才显示改为常驻右上角（深色半透明底 + 阴影），独立图片块的按钮移入图片 stage 以贴合图片实际右边缘；缩放手柄仍保持 hover 出现，导出 HTML 不受影响。`npm run test:all` 全绿（E2E 11/11）。
+
+**再本轮（2026-12-01 晚 · 大纲 1:1 复刻 + 右键菜单 + 斜杠去有序列表）**：右侧大纲从平铺按钮改为层级树——父级 700 加粗带 `▾` 三角、子级 400 常规缩进、当前项圆角灰底、超长省略、右上角 `···` 展开「全部展开/全部折叠/复制大纲」，折叠状态持久化，深色主题面板 `#1c1c1c` 按参考图复刻。选中文字右键不再只屏蔽原生菜单，改为自定义 `.kb-be-context-menu`（复制/剪切/粘贴/删除/全选本段），用 `contextTargetRef` 锁定选区快照，剪贴板与 Range 直插/直删保证 WebView 下生效，未选中文字时保留原生菜单。从 `SLASH_ITEMS` 移除「有序列表」，历史 number 块与 Markdown `数字.` 快捷输入、自定义编号仍完整保留。新增 `scripts/e2e-editor-outline-context.mjs` 覆盖字重/折叠/菜单/右键剪贴板与斜杠清单，`npm run test:all` 全绿（E2E **12/12**）。
 
 ### 16.1 功能状态
 
