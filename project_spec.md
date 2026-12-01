@@ -1096,6 +1096,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+09ac9da perf: 手写工具栏入槽并实现PDF与画布按需渲染
 53f316a fix: PDF手写态直接滚动并将批注颜色精简为红色
 fa398c4 feat: 文档页标题居中并改为仿Typora排版
 fc10a59 docs: 同步手写PDF精简改动提交记录
