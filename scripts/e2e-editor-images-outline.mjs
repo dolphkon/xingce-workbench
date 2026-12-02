@@ -114,6 +114,9 @@ r.inlineImgTools = await page.locator('.kb-inline-img-bar button, .kb-inline-img
 r.inlineDeleteOpacity = await page.locator('.kb-inline-img-bar').first().evaluate((el) => getComputedStyle(el).opacity)
 await page.locator('.kb-inline-img img').first().hover()
 await page.waitForTimeout(180)
+r.inlineDeleteOnImageHover = await page.locator('.kb-inline-img-bar').first().evaluate((el) => getComputedStyle(el).opacity)
+await page.locator('.kb-inline-img-bar button').first().hover()
+await page.waitForTimeout(180)
 r.inlineDeleteOnHover = await page.locator('.kb-inline-img-bar').first().evaluate((el) => getComputedStyle(el).opacity)
 const inlineImgBox = await page.locator('.kb-inline-img img').first().boundingBox()
 const inlineDelBox = await page.locator('.kb-inline-img-bar button').first().boundingBox()
@@ -256,7 +259,7 @@ const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && r.widthAfter > r.widthBefore && r.widthAfterReload === r.widthAfter
   && r.captionSlashMenu === 1
   && r.inlineImgCount === 1 && r.inlineImgTools === 2
-  && r.inlineDeleteOpacity === '0' && r.inlineDeleteOnHover === '1' && r.inlineDeleteAtTopRight === true
+  && r.inlineDeleteOpacity === '0' && r.inlineDeleteOnImageHover === '0' && r.inlineDeleteOnHover === '1' && r.inlineDeleteAtTopRight === true
   && r.inlineThumbHeight <= 220 && r.lightboxOnClick === 1
   && r.inlineWidthAfter > 100 && r.inlineAfterDelete === 0 && r.htmlClean && r.htmlCleanAfterReload
   && r.outlineVisible === 1

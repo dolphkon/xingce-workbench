@@ -883,8 +883,8 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 /* 删除按钮常驻图片右上角：不依赖 hover，浅色/深色图片上都能看清；缩放手柄仍只在 hover 出现。 */
 .kb-inline-img-bar, .kb-be-image-tools { position: absolute; z-index: 3; display: flex; gap: 2px; opacity: 1; }
 /* 正文内嵌图片：右上角删除按钮默认隐藏，指针移入图片或按钮获得焦点才出现，与右下角缩放手柄一致 */
-.kb-inline-img-bar { top: 4px; right: 4px; opacity: 0; transition: opacity .12s; }
-.kb-inline-img:hover .kb-inline-img-bar, .kb-inline-img-bar:focus-within { opacity: 1; }
+.kb-inline-img-bar { top: -6px; right: -6px; padding: 10px; opacity: 0; transition: opacity .12s; }
+.kb-inline-img-bar:hover, .kb-inline-img-bar:focus-within { opacity: 1; }
 .kb-be-image-tools { top: 4px; right: 4px; }
 .kb-inline-img-bar button, .kb-be-image-tools button { width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: rgba(24, 24, 24, .78); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; padding: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, .24); }
 .kb-inline-img-bar button:hover, .kb-be-image-tools button:hover { background: var(--danger); }
