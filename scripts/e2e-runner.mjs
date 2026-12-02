@@ -23,6 +23,7 @@ const SCRIPTS = [
   'e2e-cross-block-realops.mjs',
   'e2e-slash-menu.mjs',
   'e2e-editing-keys.mjs',
+  'e2e-heading-hint-formula.mjs',
   'e2e-editor-number-list.mjs',
   'e2e-enter-ordered-list.mjs',
   'e2e-doc-sketch.mjs',

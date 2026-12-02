@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as Reac
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { pasteLines, sliceAtCaret } from './blockEditing'
+import { normalizeFormulaText } from './formulaText'
+import { recognizeImage } from '../../lib/ocr'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
 import { formatBytes } from '../../lib/docFile'
 import { uid } from '../../lib/utils'
@@ -466,6 +468,8 @@ interface BlockItemProps {
   /** 可作为附件引用的文件类文档 */
   fileDocs: KnowledgeDoc[]
   slashActive: boolean
+  /** 光标在标题段首或选中文字时显示轻量级别注释（H1~H6），只读不占排版 */
+  showHeadingLevel: boolean
   /** 该块被用户主动关掉工具列表时已输入的查询词；继续在这串字后面打字就不再弹回 */
   slashDismissedQuery: string | null
   onSlashDismiss: (query: string) => void
@@ -502,7 +506,7 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, numberLabel, docs, fileDocs, slashActive, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList,
+  block, total, numberLabel, docs, fileDocs, slashActive, showHeadingLevel, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList,
   onMergeWithPrevious, onMergeWithNext, onPastePlainText, onMove, onEnter,
   onSlash, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
@@ -1225,6 +1229,9 @@ function BlockItem({
       data-block-id={block.id}
       tabIndex={!isRich && block.type !== 'attachment' ? 0 : undefined}
       onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}>
+      {showHeadingLevel && /^h[1-6]$/.test(block.type)
+        ? <span className="kb-be-level-hint" aria-hidden="true">{block.type.toUpperCase()}</span>
+        : null}
       <div className="kb-be-main">
         {block.type === 'todo' && (
           <input type="checkbox" className="kb-be-check" checked={Boolean(block.checked)}
@@ -1348,6 +1355,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const colorTargetRef = useRef<SelectionSnapshot | null>(null)
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
   const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
+  const [formulaOcrBusy, setFormulaOcrBusy] = useState(false)
+  const [formulaOcrNote, setFormulaOcrNote] = useState('')
+  /** 公式弹层（尤其文件选择器）会夺走焦点，打开时锁住选区快照，识别完仍插回原位置 */
+  const formulaTargetRef = useRef<SelectionSnapshot | null>(null)
+  const formulaFileRef = useRef<HTMLInputElement>(null)
+  /** 当前需要显示级别注释的标题块；由 selectionchange 单点更新，避免每个块各自监听 */
+  const [levelHintBlockId, setLevelHintBlockId] = useState<string | null>(null)
+  const levelHintRef = useRef<string | null>(null)
   const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
   /** 文字样式下拉：当前块类型来自 toolbar.blockId，点选后就地转换块类型 */
   const [styleMenu, setStyleMenu] = useState<{ left: number; top: number; blockId: string } | null>(null)
@@ -1478,7 +1493,32 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   })
 
   useEffect(() => {
+    /** 标题级别注释：只在「光标位于段首」或「有选中文字」时出现。
+     *  挂在父级唯一监听上，逐块组件不各自响应 selectionchange。 */
+    const updateLevelHint = () => {
+      let next: string | null = null
+      const selection = window.getSelection()
+      if (selection?.rangeCount && !crossRangeRef.current) {
+        const range = selection.getRangeAt(0)
+        const node = range.startContainer.nodeType === Node.ELEMENT_NODE
+          ? range.startContainer as HTMLElement
+          : range.startContainer.parentElement
+        const host = node?.closest<HTMLElement>('[contenteditable]')
+        const blockId = host?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+        const block = blockId ? blocksRef.current.find((item) => item.id === blockId) : null
+        if (host && block && /^h[1-6]$/.test(block.type)) {
+          const atStart = textOffsetIn(host, range.startContainer, range.startOffset) === 0
+          next = !selection.isCollapsed || atStart ? block.id : null
+        }
+      }
+      // selectionchange 在拖拽/全选期间高频触发：值不变就不 setState，避免无谓重渲染打断原生选区
+      if (levelHintRef.current !== next) {
+        levelHintRef.current = next
+        setLevelHintBlockId(next)
+      }
+    }
     const handler = () => {
+      updateLevelHint()
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
         // 弹层输入框聚焦会让编辑器选区折叠，此时不能关闭弹层
@@ -3124,11 +3164,45 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     setLinkPopover(null)
   }
 
-  const insertFormula = () => {
-    const value = formulaPopover?.value.trim()
+  /** 打开公式弹层时锁住选区：输入框、文件选择器都会让原生选区折叠 */
+  const openFormulaPopover = (left: number, top: number) => {
+    const snapshot = readSelectionSnapshot()
+    formulaTargetRef.current = snapshot
+    if (snapshot) selectionRef.current = snapshot
+    setFormulaOcrNote('')
+    setFormulaOcrBusy(false)
+    setFormulaPopover({ left: Math.max(160, Math.min(left, window.innerWidth - 160)), top: Math.max(80, Math.min(top, window.innerHeight - 260)), value: '' })
+  }
+
+  const insertFormula = (override?: string) => {
+    const value = (override ?? formulaPopover?.value ?? '').trim()
     if (!value) { setFormulaPopover(null); return }
+    if (formulaTargetRef.current) selectionRef.current = formulaTargetRef.current
     insertAtSelection(`<span class="kb-be-formula" data-formula="${escapeHtml(value)}">${formulaToHtml(value)}</span>`)
+    formulaTargetRef.current = null
+    setFormulaOcrNote('')
     setFormulaPopover(null)
+  }
+
+  /** 图片公式识别：本地 OCR → 归一化成渲染器语法 → 直接插入正文，失败时保留可手动输入的弹层 */
+  const recognizeFormulaImage = async (file: File) => {
+    if (!file.type.startsWith('image/')) { setFormulaOcrNote('请选择公式图片'); return }
+    setFormulaOcrBusy(true)
+    setFormulaOcrNote('正在识别公式图片…')
+    try {
+      const dataUrl = await readImageFile(file)
+      const raw = await recognizeImage(dataUrl, (_progress, stage) => {
+        if (stage) setFormulaOcrNote(stage)
+      })
+      const value = normalizeFormulaText(raw)
+      if (!value) throw new Error('未识别到公式内容')
+      setFormulaOcrNote('已识别并插入，可继续编辑或撤销')
+      insertFormula(value)
+    } catch (error) {
+      setFormulaOcrNote(`识别失败：${error instanceof Error ? error.message : '请重试或手动输入'}`)
+    } finally {
+      setFormulaOcrBusy(false)
+    }
   }
 
   /** 文字对齐写入块数据而非 DOM style，保证重新渲染与保存后仍生效 */
@@ -3175,6 +3249,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       {numberedBlocks.map(({ block, numberLabel }) => (
         <BlockItem key={block.id} block={block} numberLabel={numberLabel} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
+          showHeadingLevel={levelHintBlockId === block.id}
           slashDismissedQuery={slashDismissRef.current?.blockId === block.id ? slashDismissRef.current.query : null}
           onSlashDismiss={(query) => { slashDismissRef.current = query ? { blockId: block.id, query } : null }}
           mentionActive={mention?.blockId === block.id}
@@ -3281,7 +3356,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           <button title="颜色" className={colorPanel ? 'active' : ''}
             onClick={() => openColorPanel(toolbar.left, toolbar.top + 10)}><span className="kb-be-color-glyph">A</span></button>
           <span className="kb-be-tool-sep" />
-          <button title="行内公式" onClick={() => setFormulaPopover({ left: toolbar.left, top: toolbar.top + 10, value: '' })}>∑</button>
+          <button title="行内公式" onClick={() => openFormulaPopover(toolbar.left, toolbar.top + 10)}>∑</button>
           <SymbolPicker compact title="插入符号" onPick={(symbol) => insertAtSelection(`<span>${escapeHtml(symbol)}</span>`)} />
           <button title="行内代码 (⌘E)" onClick={insertInlineCode}>{'<>'}</button>
         </div>
@@ -3325,16 +3400,37 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       )}
 
       {formulaPopover && (
-        <div className="kb-be-popover" style={{ left: formulaPopover.left, top: formulaPopover.top }}>
-          <div className="kb-be-popover-title">插入行内公式</div>
+        <div className="kb-be-popover" style={{ left: formulaPopover.left, top: formulaPopover.top }}
+          onPaste={(event) => {
+            // 直接粘贴公式截图：与本页图片粘贴走同一条识别链路
+            const file = Array.from(event.clipboardData?.items ?? [])
+              .filter((item) => item.type.startsWith('image/'))
+              .map((item) => item.getAsFile())
+              .find((item): item is File => Boolean(item))
+            if (!file) return
+            event.preventDefault()
+            void recognizeFormulaImage(file)
+          }}>
+          <div className="kb-be-popover-title">插入行内公式 · 可输入或粘贴公式截图识别</div>
           <input autoFocus className="kb-be-input" placeholder="x^2 + \\frac{a}{b} + \\alpha" value={formulaPopover.value}
             onChange={(e) => setFormulaPopover({ ...formulaPopover, value: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter') insertFormula(); if (e.key === 'Escape') setFormulaPopover(null) }} />
-          <div className="kb-be-formula-preview" dangerouslySetInnerHTML={{ __html: formulaToHtml(formulaPopover.value) }} />
+          <div className="kb-be-formula-preview" dangerouslySetInnerHTML={{ __html: `<span class="kb-be-formula">${formulaToHtml(formulaPopover.value)}</span>` }} />
           <div className="kb-be-popover-actions">
+            <input ref={formulaFileRef} type="file" accept="image/*" hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void recognizeFormulaImage(file)
+                e.target.value = ''
+              }} />
+            <button className="btn btn-sm" disabled={formulaOcrBusy} title="上传公式截图自动识别"
+              onClick={() => formulaFileRef.current?.click()}>
+              <Icon name="image" size={12} /> {formulaOcrBusy ? '识别中…' : '图片识别'}
+            </button>
             <button className="btn btn-sm" onClick={() => setFormulaPopover(null)}>取消</button>
-            <button className="btn btn-primary btn-sm" onClick={insertFormula}>插入</button>
+            <button className="btn btn-primary btn-sm" onClick={() => insertFormula()}>插入</button>
           </div>
+          {formulaOcrNote ? <div className="kb-be-formula-ocr-note">{formulaOcrNote}</div> : null}
         </div>
       )}
 

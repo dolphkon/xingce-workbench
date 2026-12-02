@@ -32,7 +32,8 @@ const resetDoc = async (lines) => {
   for (const text of lines) {
     await page.keyboard.type(text)
     await page.keyboard.press('Enter')
-    await page.waitForTimeout(15)
+    // 回车后焦点切换走 requestAnimationFrame，等待过短会让下一行前几个字落到上一块
+    await page.waitForTimeout(120)
   }
   await page.waitForTimeout(250)
 }

@@ -216,6 +216,7 @@ xingce-workbench/
 │   ├── e2e-enter-ordered-list.mjs   # Word 风格回车：选区替换/列表续项/空项退出/软换行/斜杠有序列表与持久化
 │   ├── e2e-slash-menu.mjs            # 斜杠工具列表：仅行首 / 触发、继续输入不匹配即自动收起（文字光标零位移）、Esc 后不弹回、行中 / 不弹
 │   ├── e2e-editing-keys.mjs          # 回车/删除/复制/粘贴/剪切：块首退格与块尾删除合并、回车拆分光标落点、多行粘贴拆块、跨块选区粘贴与既有回归
+│   ├── e2e-heading-hint-formula.mjs  # 标题级别轻量注释（段首/选区时出现）+ 公式图片识别入口、渲染可读性与刷新持久化
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
@@ -304,6 +305,7 @@ src/
     │   ├── DocWorkspace.tsx          # 右侧编辑区 / 正文与大纲分栏（全屏沉浸模式已于 2026-12-01 晚移除，改侧栏折叠）
     │   ├── BlockEditor.tsx           # FlowUs 式块编辑器（约 3200 行），含正文内嵌图片装饰层、跨块选区、键盘/剪贴板操作
     │   ├── blockEditing.ts           # 块编辑纯 DOM 辅助：sliceAtCaret 光标切片 / pasteLines 纯文本分行，不依赖 React
+    │   ├── formulaText.ts            # 公式 OCR 文本归一化纯函数：全角转半角、√ 分组、Unicode 数学符号 → 渲染器语法
     │   ├── DocOutline.tsx            # 文档右侧大纲：h1~h6 层级树（父级加粗/子级常规）+ 三角折叠 + ···菜单 + 点击跳转/滚动高亮（主界面使用）
     │   ├── FileViewer.tsx            # 应用内多格式文件阅读器（PDF 改 pdf.js 逐页渲染）
     │   ├── PdfPages.tsx              # pdf.js 占位槽保持滚动高度 + IntersectionObserver 视口附近按需渲染（并发 2），手写态可直接滚动
@@ -653,6 +655,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **DocWorkspace.tsx**：右侧编辑区，块编辑器 800ms debounce 自动保存 + Ctrl/Cmd+S；文件类文档内嵌阅读；下载/删除（独立全屏沉浸模式已于 2026-12-01 晚移除）。**文档信息功能已移除**（2026-11-30 22:00）：设置图标入口、`fw-info-panel`（所属文件夹/标签/保存信息/绑定腾讯文档）、腾讯文档绑定弹层与相关 state/函数/样式全部清理；保存时保留原有 `doc.tags`，已有 `tencentUrl` 的顶部快捷打开入口仍可用。面包屑仍按 `folderId` 展示所在路径。**2026-12-01 晚补充**：独立全屏沉浸模式（state/深链/顶部「全屏阅读」按钮/整块 `.kb-immersive` JSX/Esc 退出/body overflow 锁）全部移除，只保留左侧面板开合；文件类文档连顶部 `.fw-doc-header`（面包屑 + 删除）都不渲染，右侧仅 FileReader 工具栏（浏览缩放 / 手写 / 下载），正文从顶栏下整页铺满；文本文档仍保留标题输入与删除按钮。历史 `.kb-immersive-*` CSS 仅作兼容残留，不再有入口。**2026-12-01 深夜补充（仿 Typora 文档页）**：移除文本文档顶部 `.fw-doc-header` 整块（面包屑、32px 左对齐标题、保存状态与「输入 / 唤出块命令」提示）及 KnowledgePage 底部 `.fw-statusbar`（内容块数、更新时间、快捷键提示）；标题输入移入 `.fw-doc-canvas` 内并居中，删除/腾讯文档入口收进标题行右侧、仅悬停显现。保存自动落盘不变，删除确认框仍可用。
   - **文件类平铺布局**（2026-11-30，参照 Obsidian 双栏）：`.fw-main.flat-file` 下把 `.fw-doc-header` 压成面包屑 + 操作图标单行（隐藏重复的 32px 大标题、meta、重复的全屏/下载入口），`.fw-doc-scroll` padding 归零，`fr-paper` 去掉 900px 限宽/内边距/圆角/阴影、`fr-frame` 高度 100%——文件像 Obsidian 那样整页铺满右侧。文本文档（块编辑器）改为 760px 仿 Typora 写作宽度：`.fw-doc-scroll` 上下左右 56px 页边距、编辑器左右 18px 内边距、16px 基准字号 × `font-scale`、正文 1.9 行距、普通段落顶格不强制首行缩进（2026-12-02 起 `text-indent: 0`，相邻正文块 10px 段间距替代缩进来区分段落）、块间 3~4px 留白、标题逐级上方留白；手机端 ≤900px 有对应紧凑 padding 覆盖。复用全屏阅读已验证的铺满样式，不重复造轮子。**2026-12-02 晚改为 FlowUs 式写作视觉**：新增 `--fw-canvas-bg / --fw-side-bg / --fw-ink / --fw-line / --fw-hover / --fw-active` 一组仅知识库工作台使用的中性灰阶变量（暗色 `#191919` 画布 / `#1c1c1c` 侧栏与大纲 / `#d4d4d4` 正文；浅色 `#ffffff` / `#f7f7f5` / `#37352f`），三栏背景统一；`.fw-doc-canvas` 画布 860px、`.fw-doc-scroll` padding `48px 40px 80px`、标题 28px；正文基准 15px × `font-scale`、行距 1.75、字间距 .15px、段距 6px、标题上距 24/20/16/12px，段首仍顶格零缩进。文件类平铺与该组变量互不干扰。
 - **BlockEditor.tsx**（核心）：
+  - **标题注释 / 图片删除悬停 / 公式识别**（2026-12-05）：标题块在段首或选区时显示轻量 `H1`~`H6` 注释；正文内嵌图片右上角删除按钮改为悬停显示；公式弹层支持上传或粘贴截图做本地 OCR，归一化后插入正文，公式字号与对比度提升；预览区与正文公式外观统一。相关纯函数见 `formulaText.ts`。
   - **键盘与剪贴板操作优化**（2026-12-04）：块首退格 / 块尾删除与相邻块合并（`mergeAdjacentBlocks`，光标停在交界处，特殊块只转移焦点不吞内容）；回车拆分后光标落在新块开头；多行纯文本粘贴拆成独立段落块（转义防 XSS、保留 head/tail 与格式）；跨块选区粘贴先删选区再走同一粘贴路径，删除键后光标回起点。`BlockItem` 新增 `onMergeWithPrevious/onMergeWithNext/onPastePlainText` 三个回调，父组件以 `pasteAtCaretRef` 让全局 paste 捕获调用到最新函数。纯 DOM 逻辑抽到 `blockEditing.ts`，回车拆分与块首/块尾判定共用 `sliceAtCaret`。E2E `e2e-editing-keys.mjs` 覆盖 11 组场景。
   - **导出编号**（2026-11-30 晚）：`blocksToMarkdown` 按连续 number 序列输出真实递增编号（1./2./3.，被打断则重新从 1 起），不再全是 `1.`；`blocksToHtml` 把连续 number 块合并为单个 `<ol>`（否则每项独立 `<ol>` 导出后都从 1 开始）。
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`## `→h2、`### `→h3、`#### `→h4、`- `→bullet、`[] `→todo、``` →code 等）。
@@ -866,8 +869,8 @@ font-family: -apple-system, "PingFang SC", ...
 ```bash
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
-npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 24 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作），任何一组失败即整轮失败
+npm run test:blocks   # 有序列表自定义序号（6 组断言）+ 1~6 级标题往返 + 公式 OCR 文本归一化（6 组）纯函数回归
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 25 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作、标题级别注释与公式识别入口），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -896,7 +899,9 @@ PORT=5173 npm run dev
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
 - 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 21 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/跨块高亮收尾/有序列表编号/回车逻辑与斜杠有序列表/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与浏览器默认右键/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-04 · 块编辑键盘与剪贴板操作优化）：`npm run test:all` 全绿——typecheck + vite build + E2E **24/24**。先写临时探针按真实操作序列实测，定位并修复六处问题（不靠猜测）：①块首按 Backspace 无反应（独立 editing host 下浏览器原生无合并行为）→ 新增 `mergeAdjacentBlocks`，把当前块内容接到上一块末尾、删除当前块、光标停在交界处；②块尾按 Delete 同理，新增 `mergeWithNext`；③块中回车拆分后 `focusBlock` 把光标放到新块末尾，打字接到 tail 后面（`CDE` → `CDEXYZ`）→ `focusBlock(id, preventScroll, atStart)` 增加起点落光标，拆分时传 `atStart=true`（`XYZCDE`）；④多行纯文本粘贴挤在同一块内（`AAA行1\n行2\n行3`）→ 新增 `pasteLinesIntoBlock`，拆成独立文本块、保留光标前格式与 tail、转义防 XSS，光标落在最后粘贴行末尾；⑤跨块选区粘贴不接管（`BBBXYZ`，旧选区仍在）→ 全局 paste 捕获先 `deleteCrossSelection` 再把光标落回起点，复用同一条粘贴路径；⑥跨块选区按删除键后光标未同步 → 与剪切一致落回起点。代码质量：抽出 `src/features/knowledge/blockEditing.ts`（`sliceAtCaret` 光标切片 + `pasteLines` 分行），回车拆分与块首/块尾判定共用，替代原先内联的三处 Range 样板；**关键教训——DOM `Range.collapsed` 在 `(el,0)` 与 `(textNode,0)` 这种跨节点边界点恒为 false，块首/块尾判定必须用 `head.toString().length === 0`，否则永远不命中**。图片/附件说明区多行粘贴不拆块，带真实标签的富文本粘贴放行浏览器默认。新增 `scripts/e2e-editing-keys.mjs`（11 组场景）接入 runner，含空块退格、列表块首退格、跨块复制/剪切等既有回归。
+- 最新全量验证（2026-12-05 · 标题级别提示 / 图片删除按钮悬停 / 公式图片识别）：`npm run test:all` 全绿——typecheck + vite build + E2E **25/25**，test:blocks 新增 6 组公式归一化断言。①**标题级别注释**：光标位于 h1~h6 段首或存在选中文字时，在块左侧留白显示极淡 `H1`~`H6`（`aria-hidden`、不占排版、鼠标穿透）；父级唯一 `selectionchange` 监听统一计算，用 ref 守卫避免高频拖拽期间无谓 setState 打断原生选区。②**正文内嵌图片删除按钮**：`.kb-inline-img-bar` 默认 `opacity:0`，`.kb-inline-img:hover` 或按钮 `focus-within` 才显形，与右下角缩放手柄一致；独立图片块的工具条保持常显不变。③**公式图片识别**：公式弹层新增「图片识别」按钮与隐藏 file input，弹层支持直接粘贴截图；复用现有 `lib/ocr` 本地识别 → `formulaText.ts` 归一化（全角转半角、`√(...)`→`\sqrt{}`、Unicode 数学符号转 LaTeX 命令）→ 直接插入正文，锁住打开弹层时的选区快照保证插回原位置，失败时弹层保留可手输。公式正文字号 1.14em、对比度用正文色、浅底弱描边，预览区与正文共用同一 `.kb-be-formula` 外观。新增 `scripts/e2e-heading-hint-formula.mjs` 接入 runner，`e2e-editor-images-outline.mjs` 同步改为「默认 0 → 悬停 1」。**测试稳定性教训**：跨块用例 `resetDoc` 每行后只等 15ms，回车后焦点切换走 rAF，下一行前几个字会落到上一块，造成复制文本错乱的假故障；统一改 120ms 并增加 `clip === 高亮文本` 断言。
+
+- 全量验证（2026-12-04 · 块编辑键盘与剪贴板操作优化）：`npm run test:all` 全绿——typecheck + vite build + E2E **24/24**。先写临时探针按真实操作序列实测，定位并修复六处问题（不靠猜测）：①块首按 Backspace 无反应（独立 editing host 下浏览器原生无合并行为）→ 新增 `mergeAdjacentBlocks`，把当前块内容接到上一块末尾、删除当前块、光标停在交界处；②块尾按 Delete 同理，新增 `mergeWithNext`；③块中回车拆分后 `focusBlock` 把光标放到新块末尾，打字接到 tail 后面（`CDE` → `CDEXYZ`）→ `focusBlock(id, preventScroll, atStart)` 增加起点落光标，拆分时传 `atStart=true`（`XYZCDE`）；④多行纯文本粘贴挤在同一块内（`AAA行1\n行2\n行3`）→ 新增 `pasteLinesIntoBlock`，拆成独立文本块、保留光标前格式与 tail、转义防 XSS，光标落在最后粘贴行末尾；⑤跨块选区粘贴不接管（`BBBXYZ`，旧选区仍在）→ 全局 paste 捕获先 `deleteCrossSelection` 再把光标落回起点，复用同一条粘贴路径；⑥跨块选区按删除键后光标未同步 → 与剪切一致落回起点。代码质量：抽出 `src/features/knowledge/blockEditing.ts`（`sliceAtCaret` 光标切片 + `pasteLines` 分行），回车拆分与块首/块尾判定共用，替代原先内联的三处 Range 样板；**关键教训——DOM `Range.collapsed` 在 `(el,0)` 与 `(textNode,0)` 这种跨节点边界点恒为 false，块首/块尾判定必须用 `head.toString().length === 0`，否则永远不命中**。图片/附件说明区多行粘贴不拆块，带真实标签的富文本粘贴放行浏览器默认。新增 `scripts/e2e-editing-keys.mjs`（11 组场景）接入 runner，含空块退格、列表块首退格、跨块复制/剪切等既有回归。
 
 - 全量验证（2026-12-04 · 斜杠工具列表弹窗与隐藏语义收紧）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **23/23**。本轮改动（`BlockEditor.tsx`）：①触发条件由「任意位置 `/`」收紧为「`/` 必须是该行首字符」（`before.slice(0, slashIdx).trim() === ''`），正文中 `24/7`、`a/b`、路径、正则不再误弹；②弹出后继续输入与任何工具名都不匹配的字符（如 `/标a`）立即自动收起，且**绝不挪动光标**（早期实现会在关窗时 `setCaretAtTextOffset` 把光标挪到 `/` 之后，导致 `/24` 渲染成 `/42`）；③`SlashState` 增加 `tokenStart/tokenEnd` 记录查询词在块纯文本中的区间，替换掉原先 `slashOffset + 1 + query.length` 的推算；④`textBeforeCaret` 改为按节点顺序显式累加，替代在文本节点末尾会失真的 `Range.toString()`；⑤Esc / 点空白主动关窗记抑制点 `slashDismissRef = { blockId, query }`，按「查询词内容前缀」抑制（`query.startsWith(dismissedQuery)`），长度变短或换词即解除；**空查询词不记抑制点**（`startsWith('')` 恒真会永久封死该块菜单）；⑥弹窗头部显示「工具列表 · 筛选 /查询词」，底部提示改为「↑↓ 选择 · ↵ 插入 · Esc 关闭 · 继续输入自动收起」。新增 `scripts/e2e-slash-menu.mjs`（9 组场景）接入 runner；受新语义影响同步修正 `e2e-editor-placeholder.mjs`/`e2e-editor-outline-context.mjs`/`e2e-enter-ordered-list.mjs`/`e2e-editor-images-outline.mjs`（块清空改用 `innerHTML='' + dispatch input`，行中斜杠改为断言不弹）。
 

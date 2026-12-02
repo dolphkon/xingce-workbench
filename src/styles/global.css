@@ -882,7 +882,9 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 .kb-inline-img > img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; cursor: zoom-in; background: var(--surface-muted); }
 /* 删除按钮常驻图片右上角：不依赖 hover，浅色/深色图片上都能看清；缩放手柄仍只在 hover 出现。 */
 .kb-inline-img-bar, .kb-be-image-tools { position: absolute; z-index: 3; display: flex; gap: 2px; opacity: 1; }
-.kb-inline-img-bar { top: 4px; right: 4px; }
+/* 正文内嵌图片：右上角删除按钮默认隐藏，指针移入图片或按钮获得焦点才出现，与右下角缩放手柄一致 */
+.kb-inline-img-bar { top: 4px; right: 4px; opacity: 0; transition: opacity .12s; }
+.kb-inline-img:hover .kb-inline-img-bar, .kb-inline-img-bar:focus-within { opacity: 1; }
 .kb-be-image-tools { top: 4px; right: 4px; }
 .kb-inline-img-bar button, .kb-be-image-tools button { width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: rgba(24, 24, 24, .78); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; padding: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, .24); }
 .kb-inline-img-bar button:hover, .kb-be-image-tools button:hover { background: var(--danger); }
@@ -1037,10 +1039,16 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 .kb-be-popover-title { font-size: calc(12px * var(--font-scale)); font-weight: 600; color: var(--text-muted); }
 .kb-be-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .kb-be-formula-preview { min-height: 32px; padding: 6px 8px; border-radius: 6px; background: var(--surface-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(14px * var(--font-scale)); color: var(--text); }
-.kb-be-formula { display: inline-block; padding: 0 3px; font-family: Georgia, "Times New Roman", serif; font-style: italic; color: var(--primary-dark); }
-.kb-be-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; font-size: .9em; }
-.kb-be-frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 2px; }
-.kb-be-sqrt { border-top: 1px solid currentColor; }
+.kb-be-formula-ocr-note { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--font-scale)); color: var(--text-muted); }
+/* 正文公式：比周边文字略大、对比度足够；浅底色只用极弱描边，避免像控件一样抢眼 */
+.kb-be-formula { display: inline-block; padding: 1px 5px 2px; margin: 0 1px; border-radius: 4px; background: var(--surface-muted); font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 1.14em; line-height: 1.5; color: var(--text); vertical-align: baseline; white-space: nowrap; }
+.kb-be-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.25; font-size: .92em; }
+.kb-be-frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 3px 1px; }
+.kb-be-frac > span:last-child { padding-top: 1px; }
+.kb-be-sqrt { border-top: 1px solid currentColor; padding: 0 2px; }
+/* 标题级别注释：光标在段首或选中文字时显示，只读、半透明、位于左侧留白内，不参与正文排版 */
+.kb-be-level-hint { position: absolute; left: -30px; top: .35em; z-index: 2; font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; color: var(--text-muted); opacity: .45; pointer-events: none; user-select: none; }
+@media (max-width: 900px) { .kb-be-level-hint { left: auto; right: 4px; top: 2px; } }
 .kb-be-doc .card-body { padding: 24px 72px; }
 .kb-immersive-paper .kb-be-editor { max-width: 720px; }
 @media (max-width: 900px) {

@@ -29,7 +29,8 @@ const resetDoc = async (lines, title) => {
   for (const text of lines) {
     await page.keyboard.type(text)
     await page.keyboard.press('Enter')
-    await page.waitForTimeout(15)
+    // 回车后焦点切换走 requestAnimationFrame，等待过短会让下一行前几个字落到上一块
+    await page.waitForTimeout(120)
   }
   await page.waitForTimeout(200)
 }
@@ -179,6 +180,7 @@ r.crossPaste = await texts()
 // ── 8. 跨块复制/剪切回归：剪贴板完整、高亮收回 ──
 await resetDoc(['第一段 ALPHA', '第二段 BRAVO'], '跨块复制剪切')
 await drag(await point(0, false), await point(1, true))
+r.copyBeforeHl = await page.evaluate(() => [...(CSS.highlights?.get('kb-cross-selection') ?? [])].map((s) => s.toString()).filter(Boolean).join('\n'))
 await page.keyboard.press('Meta+c')
 await page.waitForTimeout(200)
 r.copyClip = await readClip()
@@ -232,7 +234,7 @@ const ok =
   && r.pasteLinesAfterTyping[2] === '行3!BCDE'
   && r.inlinePaste[0] === 'XYZ CCC'
   && r.crossPaste[0] === 'ONE' && r.crossPaste[1] === 'TWO' && r.crossPaste.some((t) => t === 'CCC')
-  && r.copyClip.includes('第一段 ALPHA') && r.copyClip.includes('第二段 BRAVO')
+  && r.copyClip.includes('第一段 ALPHA') && r.copyClip.includes('第二段 BRAVO') && r.copyClip === r.copyBeforeHl
   && r.copyHighlight === 0 && r.cutHighlight === 0
   && r.emptyBackspace.length === 2 && r.emptyBackspace[0] === 'AAA'
   && r.listTypeBefore.includes('number') && !r.listTypeAfter.includes('number')
