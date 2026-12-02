@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 16 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 有序列表编号 / 文档手写草稿逐页渲染与直接滚动 / 图片大纲超链接 / 大纲层级树与右键菜单 / 文字工具栏样式下拉与清除格式 / 工具栏与图片删除一致性 / 插入文件弹窗与在线文档 / 左侧面板折叠占满 / Obsidian 文件树 / 手机端知识库分组列表与文档全屏）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 17 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 反向拖选与图片拖拽滚动稳定性 / 有序列表编号 / 文档手写草稿逐页渲染与直接滚动 / 图片大纲超链接 / 大纲层级树与右键菜单 / 文字工具栏样式下拉与清除格式 / 工具栏与图片删除一致性 / 插入文件弹窗与在线文档 / 左侧面板折叠占满 / Obsidian 文件树 / 手机端知识库分组列表与文档全屏）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -209,6 +209,7 @@ xingce-workbench/
 │   ├── e2e-editor-format-delete.mjs  # 清除格式确定性剥离/破图无删除控件/图片粘贴显示/文档引用与代码块删除
 │   ├── e2e-editor-typora.mjs         # 文档页仿 Typora：标题居中/冗余信息清零/正文留白行距首行缩进/编辑与删除保留
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
+│   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
@@ -649,7 +650,7 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **斜杠菜单分场景 + 标题层级补全**（2026-11-30 深夜）：**空白块** `/` 显示 15 个基础块——正文、一级标题、二级标题、三级标题、四级标题、待办、有序列表、无序列表、引用、代码块、超链接、插入图片、插入文档、插入表格、分割线；**文字后**输入 `/` 提供正文/四级标题等「就地转换」项与图片/文档「插到下方」项；超链接已改为行内格式（见「斜杠超链接行内插入」）。`CONVERT_SLASH_TYPES`（text/h1/h2/h3/h4）选中后先移除 `/query` 再转换当前块类型并保留文字，其余类型仍在下方插新块。菜单标题统一为「工具列表」（2026-12-01 下午起不再出现「基础块」字样）；跳过 `https://` 中的 `//` 避免误触发。`BlockType` 新增 `h4`，`blocks.ts` 的 Markdown 导入/导出（`#### `）与 HTML 导出、CSS `.kb-be-content-h4`、大纲 level-4 同步补齐；视频仍走 Markdown 快捷输入。
   - **插入文件弹窗**（2026-11-30 22:20；**22:35 移除斜杠入口**）：斜杠基础块曾临时新增「插入文件」项，按用户要求已从 `SLASH_ITEMS` 移除，斜杠菜单回到 15 项；弹窗、附件块渲染与在线文档引用代码保留，仅供历史文档通过「＋ 添加文件」继续追加。原内联面板改为居中深色 `.kb-be-attach-modal`，视觉参考上传弹窗——顶部「上传 / 引用文件」双 tab（选中灰底）、提示行、**蓝色整行「选择文件(支持多选)」按钮**，不显示任何「2MB / 升级上传」等大小限制文案，代码也不做大小拦截。上传 tab 走 `FileReader` 转 DataURL 存附件；引用文件 tab 新增「在线文档链接 + 显示名称（可选）」输入，回车或点「插入在线文档」写入 `DocAttachment.url`（自动补 `https://`，缺省名称取域名），并在下方保留知识库已有文件类文档的引用列表。在线文档附件显示「在线文档」标识、点击新标签打开；本地附件仍在应用内阅读。已有附件也可再次点「＋ 添加文件」继续追加；Esc / 点遮罩 / 关闭按钮取消，空块取消仍交回父级转文本块。E2E `e2e-editor-attach.mjs` 覆盖弹窗配色与双 tab、无大小限制、两种插入路径与保存后重载持久化。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
-  - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类保留用于回车语义判断；**2026-12-01 下午起块操作 gutter（拖拽手柄 / `+`）与右侧删除 `×` 从 DOM 中彻底移除**，不再只是 hover 隐藏，任何时刻都不渲染红框标记的控件，正文区域始终为纯输入。工具列表只由输入 `/` 唤出。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover / 斜杠菜单打开时控件数均为 0、`/标题` 继续输入后文字保留且菜单能筛选标题项。**点击正文空白落光标**（2026-12-01 下午）：`BlockEditor` 在正文滚动容器（`.fw-doc-scroll` / `.kb-immersive-scroll`）挂原生 click 监听；点击不在任何块/按钮/浮层内时调用 `focusTrailingBlock()`——末尾是空文本块则直接聚焦，末尾已有正文或特殊块（如文档引用块）则补一个空文本块再聚焦。修复截图场景「文档只有文档引用块，点击下方空白没有光标、无法输入」；E2E 验证点空白输入「空白点击可输入」成功，末尾有字时再点空白会新增块而非续写到上一块。
+  - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类保留用于回车语义判断；**2026-12-01 下午起块操作 gutter（拖拽手柄 / `+`）与右侧删除 `×` 从 DOM 中彻底移除**，不再只是 hover 隐藏，任何时刻都不渲染红框标记的控件，正文区域始终为纯输入。工具列表只由输入 `/` 唤出。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover / 斜杠菜单打开时控件数均为 0、`/标题` 继续输入后文字保留且菜单能筛选标题项。**点击正文空白落光标**（2026-12-01 下午）：`BlockEditor` 在正文滚动容器（`.fw-doc-scroll` / `.kb-immersive-scroll`）挂原生 click 监听；点击不在任何块/按钮/浮层内时调用 `focusTrailingBlock()`——末尾是空文本块则直接聚焦，末尾已有正文或特殊块（如文档引用块）则补一个空文本块再聚焦。修复截图场景「文档只有文档引用块，点击下方空白没有光标、无法输入」；E2E 验证点空白输入「空白点击可输入」成功，末尾有字时再点空白会新增块而非续写到上一块。**2026-12-02 修复反向拖选跳底部**：上述 click 监听在跨块拖选、标题拖到正文外抬起、图片缩放拖拽时会收到「mousedown 与 mouseup 共同祖先」派发的合成 click（目标为 `.kb-be-editor` / `.fw-doc-canvas`），旧逻辑误判为点击空白并 `focus()` 末尾块，页面被 WebView 自动滚到文末。现在 `focusBlock(id, preventScroll=false)` 可禁用原生滚动，空白点击用 `focus({preventScroll:true})` + `scrollIntoView({block:'nearest'})` 做最小滚动；同时在滚动容器记录 mousedown 的目标与坐标，只有「原地按下—原地抬起、位移 ≤4px、选区已折叠」才认定为真实空白点击。块内反向拖选、跨块拖选、标题拖选/拖出、内嵌图片缩放手柄拖拽均不再改变 `scrollTop`，真实点击空白仍能落光标并输入（E2E `e2e-selection-stability.mjs`）。
   - **图片干净展示 + 说明区输入开通**（2026-11-30 深夜，取代此前「缩放工具条全覆盖」方案）：
     - 图片块的 `figcaption` 改为 `.kb-be-caption` 可编辑区，接入统一 `processInput`/`handleKeyDown`，输入 `/` 可唤起斜杠菜单、`@` 可引用文档、选中文字可用格式工具栏；`getBlockEl` 同时匹配 `.kb-be-content`/`.kb-be-caption`。
     - **正文内嵌图片**（Markdown/粘贴插入的 `<img>`）渲染时由 `decorateInlineImages` 包一层 `.kb-inline-img`：缩略图（max-height 220px）+ 点击打开 `ImageLightbox`。**2026-12-01 按新需求恢复轻量操作控件**：删除按钮常驻图片右上角（不依赖 hover，深色半透明底 + 阴影保证浅色图上可见），右下角拖拽缩放手柄仍 hover 出现；缩放按正文宽度换算百分比存到 `wrap.dataset.w`，删除直接移除包装，二者都通过 `commitImageEdit()` 写回块 HTML，保存前 `cleanDecoratedHtml` 剥掉控件不污染导出。独立图片块 `.kb-be-image` 的删除按钮已移入 `.kb-be-image-stage` 以贴合图片右上角（图片宽度小于 100% 时不再跑到 figure 右边缘），同样常驻显示；缩放手柄更新 `block.imgWidth`，拖动期间只改 DOM、抬手提交一次。装饰只作用于渲染 DOM，保存前 `cleanDecoratedHtml` 剥掉包装并保留 `data-w`，避免污染数据。
@@ -847,7 +848,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 16 组 E2E（含手机端知识库），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 17 组 E2E（含手机端知识库与选区稳定性），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -875,8 +876,8 @@ PORT=5173 npm run dev
 - 通过 `page.goto('http://localhost:5173/#/...')` 访问 HashRouter 路由，`page.evaluate` 检查 DOM/localStorage/IndexedDB，`page.screenshot` 人工核对。
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
-- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 16 组：题库导入/套卷/种子/图片顺序/编辑器占位/有序列表编号/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-01 23:45 · 手机端知识库适配）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **16/16**。
+- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 17 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/有序列表编号/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 最新全量验证（2026-12-02 13:00 · 选区稳定性修复）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **17/17**。
 - `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、精简后的右键菜单（无白板/副本/范围查找/收藏/访达显示，文档新增「下载」）、文档行无重命名与三点按钮、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠无有序列表、选中文字右键菜单复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留；`e2e-editor-typora.mjs` 覆盖标题文本居中且位于画布内、顶部/底部冗余信息为 0、正文字号行距首行缩进与标题/块间距、标题与正文编辑重载持久化、悬停删除入口与确认框。因首行缩进改变选区起点，`e2e-editor-outline-context.mjs` 与 `e2e-sidebar-collapse.mjs` 的拖拽选字起点改为按实际 `text-indent` 计算。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
@@ -938,6 +939,8 @@ PORT=5173 npm run dev
 **再本轮（2026-12-01 23:30 · 工具栏入槽 + PDF/手写流畅性）**：按用户截图把 `.ds-tools` 从视口最右侧移到红框标注的空白槽位（`right:18px → 126px`），手写态右侧预留同步加到 220px，确保不压 PDF 页面；顶部书写/下载/缩放入口与红色单色、撤销/擦除/清空/退出按钮不变。性能方面定位两处卡顿源：① 旧 `PdfPages` 把所有页渲染完才显示，改占位槽 + IntersectionObserver 按需渲染（前后预热一页、并发 2、单页像素上限、卸载取消任务），24 页首屏 388ms 且仅渲染 3 页，滚动到中部补到 8 页；② 手写画布按整篇文档高度分配 backing store，24 页达 1400 万像素，现封顶 600 万（保底 0.48）+ 缓存 rect + 过滤亚像素点 + 抬笔跳过不必要的全量重绘。E2E 新增 24 页文档懒渲染/滚动补渲染/画布像素上限、工具栏右间距 110~145px 且不压纸张、6 页阅读态仅渲染部分页面等断言；`npm run test:all` 全绿（E2E **15/15**），合成 5 笔 × 120 move 自测 14ms、零 long task。
 
 **再本轮（2026-12-01 深夜 · 手机端知识库适配）**：按参考截图适配移动手机端。≤900px 使用 `useIsMobile` 切换出独立移动抽屉，文档按「置顶 / 7 天内 / 历史月份」分组，顶部胶囊搜索 + 新建入口，底部账户条与「···」快捷菜单；点文档后抽屉收起，右侧正文占满视口，左上角保留悬浮列表按钮。桌面端 Obsidian 文件树与全部右键菜单不变；暗色主题下正文/标题/抽屉统一使用主题变量。`DocWorkspace` 切换文档时立即落盘，避免手机端快速切回列表丢失刚输入的标题。新增 `scripts/e2e-mobile-knowledge.mjs` 并接入 runner（16 组），暗色 390×844 实测抽屉宽度 328px、文档全屏宽度 390px、置顶/月份/搜索/菜单全通过；`npm run test:all` 全绿（E2E **16/16**），PDF 手写、桌面侧栏与编辑器全部回归通过。
+
+**再本轮（2026-12-02 中午 · 反向拖选/图片拖拽光标跳底部修复）**：用户反馈正文或标题「从末到始」拖选后抬起鼠标，光标与页面偶发跳到文末空白，拖拽图片或点击某些区域也复现。用 Playwright 事件探针确认根因：跨块反向拖选时 `mousedown` 落在块 A、`mouseup` 落在块 B，浏览器把 `click` 派发到共同祖先 `.kb-be-editor`；标题拖到正文外抬起时共同祖先是 `.fw-doc-canvas`。两者都被 2026-12-01 加的「点击正文空白落光标」监听捕获，误判为空白点击 → `focusTrailingBlock()` → `focusBlock()` 用裸 `el.focus()` 触发 WebView 自动滚动到文末。修复分两层：① `focusBlock(id, preventScroll=false)` 支持 `focus({preventScroll})`，空白点击路径改用 `scrollIntoView({block:'nearest'})` 只在目标不可见时最小滚动；② 滚动容器同时监听 `mousedown`，只有 click 目标与按下目标一致、位移 ≤4px、`window.getSelection()` 已折叠时才认定为真实空白点击。新增 `scripts/e2e-selection-stability.mjs`：块内/跨块/中部滚动反向拖选、标题内与标题拖出、内嵌图片缩放拖拽全部断言 `scrollTop` 不变且选区保留；同时验证真实空白点击仍聚焦末块并可输入。`npm run test:all` 全绿（E2E **17/17**）。
 
 ### 16.1 功能状态
 

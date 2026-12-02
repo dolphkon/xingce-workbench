@@ -1467,42 +1467,78 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     commit(blocksRef.current.map((block) => block.id === id ? { ...block, ...patch } : block), key)
   }
 
-  const focusBlock = (id: string) => {
+  /** 聚焦某个块。preventScroll=true 时只移动光标不改滚动位置：
+   *  裸 focus() 会让 WebView 把最近的块滚进视口，反向拖选产生的 click 冒泡到滚动容器时
+   *  会被误判成「点击空白」，进而把页面甩到文末空块——这是光标自动跳底部的根因。 */
+  const focusBlock = (id: string, preventScroll = false) => {
     requestAnimationFrame(() => {
       const el = getBlockEl(containerRef.current, id)
-      if (el?.isContentEditable) { el.focus(); setCaret(el, el.childNodes.length); return }
+      if (el?.isContentEditable) { el.focus({ preventScroll }); setCaret(el, el.childNodes.length); return }
       // 代码/表格/分割线/图片等非编辑块：聚焦块容器，使其可直接按 Backspace/空格
-      containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)?.focus()
+      containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)?.focus({ preventScroll })
     })
   }
 
   /** 点击正文下方空白：聚焦末尾空文本块；末尾已有内容/特殊块则补一个空文本块。
    *  修复截图场景——文档只有文档引用块时点击下方空白没有 contentEditable 可落光标。 */
-  const focusTrailingBlock = () => {
+  const focusTrailingBlock = (preventScroll = false) => {
     const last = blocksRef.current[blocksRef.current.length - 1]
     if (!last) return
     const lastEl = getBlockEl(containerRef.current, last.id)
-    if (last.type === 'text' && isBlockEmpty(last, lastEl)) { focusBlock(last.id); return }
-    const blank = makeBlock('text')
-    commit([...blocksRef.current, blank])
-    focusBlock(blank.id)
+    let targetId = last.id
+    if (last.type === 'text' && isBlockEmpty(last, lastEl)) {
+      focusBlock(targetId, preventScroll)
+    } else {
+      const blank = makeBlock('text')
+      commit([...blocksRef.current, blank])
+      targetId = blank.id
+      focusBlock(targetId, preventScroll)
+    }
+    // 真实空白点击仍要让用户看见光标：仅在目标块不在视口内时做最小滚动，
+    // 不再用裸 focus() 把页面猛地甩到文末。
+    if (preventScroll) {
+      requestAnimationFrame(() => {
+        getBlockEl(containerRef.current, targetId)?.scrollIntoView({ block: 'nearest' })
+      })
+    }
   }
 
   useEffect(() => {
     // 挂到正文滚动容器而非编辑器本身：点击编辑器下方的留白区也要能落光标。
-    const scroll = containerRef.current?.closest('.fw-doc-scroll, .kb-immersive-scroll')
+    const scroll = containerRef.current?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
     if (!scroll) return
-    const onClickBlank = (event: Event) => {
+    // 拖选跨块、图片缩放、标题拖到正文外抬起时，浏览器会把 click 派发到
+    // mousedown/mouseup 的共同祖先（.kb-be-editor / .fw-doc-canvas）。
+    // 记录按下时的目标与坐标，只接受「原地按下—原地抬起」的真实空白点击。
+    let downTarget: EventTarget | null = null
+    let downX = 0
+    let downY = 0
+    const onDown = (event: MouseEvent) => {
+      downTarget = event.target
+      downX = event.clientX
+      downY = event.clientY
+    }
+    const onClickBlank = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null
       if (!target) return
+      // 拖选/拖拽产生的合成 click 目标不再是按下时的元素，直接忽略
+      if (target !== downTarget) return
+      // 极小的抖动允许，明显位移视为拖选/拖拽
+      if (Math.hypot(event.clientX - downX, event.clientY - downY) > 4) return
+      // 已有非折叠选区（含标题里的选区）时，用户意图是选中文字而不是落光标
+      if (!window.getSelection()?.isCollapsed) return
       // 块内部、可交互控件与各类浮层交给各自 handler，不在这里抢焦点
       if (target.closest('.kb-be-block')) return
       if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
       if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
-      focusTrailingBlock()
+      focusTrailingBlock(true)
     }
+    scroll.addEventListener('mousedown', onDown, true)
     scroll.addEventListener('click', onClickBlank)
-    return () => scroll.removeEventListener('click', onClickBlank)
+    return () => {
+      scroll.removeEventListener('mousedown', onDown, true)
+      scroll.removeEventListener('click', onClickBlank)
+    }
   }, [])
 
   const deleteBlock = (id: string) => {
