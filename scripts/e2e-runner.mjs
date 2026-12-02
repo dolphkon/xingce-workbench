@@ -20,6 +20,7 @@ const SCRIPTS = [
   'e2e-cross-block-selection.mjs',
   'e2e-cross-block-no-highlight.mjs',
   'e2e-cross-block-highlight-lifecycle.mjs',
+  'e2e-cross-block-realops.mjs',
   'e2e-editor-number-list.mjs',
   'e2e-enter-ordered-list.mjs',
   'e2e-doc-sketch.mjs',

@@ -212,6 +212,7 @@ xingce-workbench/
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
 │   ├── e2e-cross-block-selection.mjs # 跨块 Shift+点击/方向键/鼠标拖拽自由选区、跨块复制/删除/持久化、块内拖拽回归、滚动稳定
 │   ├── e2e-cross-block-no-highlight.mjs # 无 CSS Custom Highlight API 的 WebView：覆盖层高亮 + 跨块复制/扩展/全选/删除/滚动
+│   ├── e2e-cross-block-realops.mjs   # 跨块选区「真实操作序列」：剪切/剪后即打/反向拖选/Cmd+A 后剪切/复制/十一种退出动作/长文档滚动/连续两轮剪切
 │   ├── e2e-enter-ordered-list.mjs   # Word 风格回车：选区替换/列表续项/空项退出/软换行/斜杠有序列表与持久化
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
@@ -861,7 +862,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 21 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、回车/有序列表），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 22 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -890,7 +891,7 @@ PORT=5173 npm run dev
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
 - 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 21 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/跨块高亮收尾/有序列表编号/回车逻辑与斜杠有序列表/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与浏览器默认右键/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-02 晚 · 跨块高亮生命周期收尾）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **21/21**（跨块选区在 Highlight API 可用与禁用两种环境双路径验证 + 高亮收尾含复制/剪切的十一条退出路径）。
+- 最新全量验证（2026-12-03 · 跨块剪切与跨块格式化修复）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **22/22**。本轮经实测定位并修复：①跨块剪切失败（Chrome 在派发 `cut` 之前已执行原生删除，`onCopy` 改为先取文本与分段再 preventDefault 接管，剪后光标回原起点可继续输入）；②Cmd+A 在焦点离开编辑器后失效（引入 `focusInDoc` 判定并接管原生）；③⌘/Ctrl+方向键后高亮残留；④滚动后高亮残留（改为「选区完全移出视口才收回，否则仅重绘」）；⑤跨块选区下工具栏加粗/清除格式空跑（`execFormatAcross` 按 `rangeSegments` 逐块临时挪原生选区执行 `execCommand`，`clearFormatInBlock` 抽出复用）。新增 `e2e-cross-block-realops.mjs` 覆盖真实操作序列。
 - `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条 30×30 等大 + 折叠按钮主色底醒目 + 无侧栏在线题库入口、文件夹右键 8 项管理菜单、文档右键仅「复制路径/导出.md/删除」、文件夹/未分类/文档行内无操作按钮、选中态无蓝色左边线、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠含有序列表、右键 `contextmenu` 未被拦截且无自定义菜单、浏览器默认复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留；`e2e-editor-typora.mjs` 覆盖标题文本居中且位于画布内、顶部/底部冗余信息为 0、FlowUs 排版参数（字号 ≥15、行距比 ≥1.7、段落顶格 `text-indent=0`、段间距 ≥4、标题/块间距、页边距 ≥40、编辑器内边距 ≥2）、标题与正文编辑重载持久化、悬停删除入口与确认框。`e2e-editor-outline-context.mjs` 与 `e2e-sidebar-collapse.mjs` 的拖拽选字起点按实际 `text-indent` 动态计算（顶格时为 0），取消缩进后仍可从文字开头拖选。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
@@ -1284,3 +1285,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 **再本轮（2026-12-02 深夜 · 跨块选区彻底重写）**：放弃继续修补原生拖拽链路，改为**元素级几何自建选区**——端点用「块 id + 块内可见字符偏移」表达，mousedown 只记锚点、移动超 3px 且跨块才锁原生选区进入拖拽态，每次 mousemove 用 `rangeSegments` 按块拆子 Range 重绘（Highlight API 优先、绝对定位覆盖层兜底并按块绘制，消除块间色带），原生光标折叠到焦点端消除「跳文末」；Shift+点击与 Shift+方向键改为「块内放行原生、越界才接管」（`willLeaveBlock` + `adoptNativeSelection`）；复制/剪切/删除沿子 Range 逐块执行，仅真正跨块时才拦截 Enter/Backspace/Delete，保住图片/代码/文档引用等特殊块快捷键。修复过程中顺带解决 `rangeSegments` 用 `>=` 丢弃整块、Shift+点击块内被误接管、方向键基准取自已清空锚点、跨块残留选区吞掉特殊块删除键等 4 处回归。`npm run test:all` 全绿，E2E **20/20**。
 **再再本轮（2026-12-02 晚 · 跨块高亮收尾）**：用户反馈「鼠标已经取消选中了，文字还是高亮」。根因是自绘高亮与原生选区解耦后，原生选区早已折叠，浏览器不再派发任何选区变化通知，于是点留白/标题/文档外、按方向键、切页签都会留下残留。修复：`onDown` 捕获阶段判断是否落在块内（不落在就收回）、新增 `onSelectionChange` 兜底（折叠即收回，并识别「块内重新选字」让位）、无修饰方向键/Home/End/PageUp/PageDown 显式收回、`window blur` 收回；用 `suppressSelectionChangeRef` 计数吞掉「自己折叠原生选区」引发的回调，避免刚画好的高亮被误清；覆盖层加独立合成层消除 `getClientRects()` 的首帧 0 尺寸竞态。新增 `e2e-cross-block-highlight-lifecycle.mjs`，E2E **21/21** 全绿。
 **再再再本轮（2026-12-02 晚二期 · 复制后高亮残留）**：用户反馈「复制后高亮无法取消」。根因是 `onCopy` 只负责写剪贴板、没有任何收尾，自绘高亮与剪贴板生命周期完全脱钩。修复：复制完成后延后一拍（`setTimeout 0`，确保浏览器已取走选区数据）——焦点仍在编辑器则先把原生光标折叠到选区末端再 `clearCrossSelection()`；剪切沿用 `deleteCrossSelection()`；并在 `keydown` 捕获阶段对 Ctrl/Cmd+C 预登记 `suppressSelectionChangeRef`，防止工具栏复制按钮的 `mousedown` 提前清掉高亮。`e2e-cross-block-highlight-lifecycle.mjs` 扩到 11 条路径，E2E **21/21** 全绿。
+
+**再再再再本轮（2026-12-03 · 跨块剪切失败 + 跨块格式化空跑，全部实测定位）**：用户反馈「以上问题还未被修复，且跨区剪切失败」，要求不得猜测、必须实测复现。用 Playwright 探针逐条验证后确认 5 处真实缺陷并修复：
+1. **跨块剪切失败**（核心）：实测事件序列为 `input`（两块各一次）→ `cut`。即 **Chrome 在派发 `cut` 之前就已执行原生删除**，`cut` 回调里 `getSelection().isCollapsed === true`、DOM 已清空，旧代码此时再调 `deleteCrossSelection()` 已无从下手，且 `crossSelectionText()` 也可能取到空串。修复：`onCopy` 一律**先**取 `text` 与 `segmentsBefore`，再 `preventDefault` + 写剪贴板；剪切分支按「选区是否还有内容」分两条路——有内容则 `deleteCrossSelection()` 并 `syncNativeCaret` 到返回的安全落点，无内容（原生已删）则把光标停回**原起点块的原偏移**并 `focus({ preventScroll: true })`。旧的 `setTimeout(…, 0)` 收尾改为同步执行，避免与原生删除时序竞争。
+2. **Cmd+A 在焦点离开编辑器后失效**：点过标题/空白后 `event.target` 是 `body`，`inEditor=false` 导致整条快捷键被跳过。修复：引入 `focusInDoc`（焦点是否在 `.fw-doc-canvas / .kb-immersive-page` 内）与 `nativeInEditor` 两个判据，并 `preventDefault()` 接管原生全选，改为自绘整篇选区。
+3. **⌘/Ctrl + 方向键 / Home / End 后高亮残留**：`movesCaret` 原本排除了 `metaKey/ctrlKey`，但 ⌘+↓ 实际会移动光标并折叠原生选区。修复：去掉这两个排除项，导航类按键一律 `clearCrossSelection()`。
+4. **滚动后高亮残留 vs 纯滚动不该取消选择**：原判据「原生选区折叠即收回」在自绘跨块选区下恒真（原生本来就是折叠的），导致任何滚动都清高亮；而完全不管又会让滚出视口的旧高亮一直挂着。最终规则：**滚动后选区若完全移出 `scrollHost` 视口才收回，仍在视口内则保留并重绘覆盖层**。
+5. **跨块选区下工具栏加粗/清除格式空跑**：`execFormat`/`clearFormat` 依赖 `restoreSelection()`，而它只认单块 `selectionRef` 快照；跨块自绘选区下原生选区是折叠的，快照为空 → 命令直接返回。修复：新增 `execFormatAcross(command, value)`，按 `rangeSegments` **逐块** `root.focus()` + 把原生选区临时挪进该块 + `execCommand` + 立即 `updateBlock(cleanDecoratedHtml(root))`，全部执行完再按块文本长度收敛端点并重建高亮（加粗会包裹文本节点，旧 Range 失效）；`clearFormat` 的块内清理逻辑抽成可复用的 `clearFormatInBlock(el, range, snapshot)`，跨块时逐段调用。
+6. **工具栏 `selectionchange` 回声保护**：`applyCrossSelection` 里的 `syncNativeCaret` 会立刻补发一条 `selectionchange`，把刚设的 toolbar 置空；改为 `setTimeout(…, 0)` 延后一拍，并在 `selectionchange` handler 里 `if (crossRangeRef.current) return` — 自绘选区期间的回声不得关工具栏。
+
+回归：新增 `scripts/e2e-cross-block-realops.mjs`（不测孤立动作，而按用户真实操作顺序连贯验证：跨块剪切 + 剪后立即打字、反向拖选剪切、Cmd+A → Cmd+X、点标题后再 Cmd+A、拖选复制、11 种退出动作、Esc 后重拖、连续两轮剪切、25 段长文档滚动）。`npm run test:all` **22/22 全绿**。
