@@ -2148,6 +2148,11 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const inEditor = Boolean(target && editor.contains(target))
+      // Ctrl/Cmd+C：保留高亮直到 onCopy 的收尾逻辑处理（部分浏览器会先派发 mousedown 类焦点变更）
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+        && event.key.toLowerCase() === 'c' && crossRangeRef.current) {
+        suppressSelectionChangeRef.current += 1
+      }
       // Ctrl/Cmd+A：编辑器内全选（跨块）。原生只能选中当前 editing host 中的一块。
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.shiftKey
         && (inEditor || Boolean(crossRangeRef.current))) {
@@ -2262,7 +2267,26 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (!crossRangeRef.current) return
       event.preventDefault()
       event.clipboardData?.setData('text/plain', crossSelectionText())
-      if (event.type === 'cut') deleteCrossSelection()
+      if (event.type === 'cut') { deleteCrossSelection(); return }
+      // 复制完即收尾：与浏览器原生「复制后释放选区」的行为一致。
+      // 自绘高亮不随剪贴板操作消失，用户会看到鼠标早已松开却还蓝着一片。
+      window.setTimeout(() => {
+        if (document.activeElement && editor.contains(document.activeElement)) {
+          // 焦点仍在编辑器：把原生光标落在选区末端，保留锚点继续编辑
+          const current = crossRangeRef.current
+          if (current) {
+            const segments = rangeSegments(current.from, current.to)
+            const tail = segments[segments.length - 1]
+            if (tail) {
+              suppressSelectionChangeRef.current += 1
+              syncNativeCaret(tail.endContainer, tail.endOffset)
+            }
+          } else {
+            suppressSelectionChangeRef.current += 1
+          }
+        }
+        clearCrossSelection()
+      }, 0)
     }
 
     // 覆盖层随滚动容器同步：Range 的屏幕坐标会变，容器坐标需重新换算

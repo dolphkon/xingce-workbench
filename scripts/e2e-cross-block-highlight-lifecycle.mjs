@@ -111,15 +111,40 @@ r.escape = (await hl()).text
 await crossDrag()
 r.redraw = (await hl()).text
 
+
+// 9) 快捷键复制后：高亮立刻收回（剪贴板内容不受影响）
+await crossDrag()
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(250)
+r.copyShortcut = (await hl()).text
+r.copyClipboard = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
+
+// 10) 剪切后：高亮收回且内容被删掉
+await crossDrag()
+await page.keyboard.press('Meta+x')
+await page.waitForTimeout(250)
+r.cutShortcut = (await hl()).text
+r.cutBody = await page.evaluate(() => document.querySelector('.kb-be-editor').innerText)
+
+// 11) 收回后仍能重新拖选
+await page.reload()
+await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
+await page.waitForTimeout(400)
+await crossDrag()
+r.copyRedraw = (await hl()).text
+
 r.errors = errors
 
 const ok = r.afterDrag.includes('第一段 ALPHA BRAVO') && r.afterDrag.includes('第二段 CHARLIE')
   && r.clickBlank === '' && r.clickTitle === '' && r.clickBlock === ''
   && r.arrow === '' && r.arrowMarks === 0 && r.home === '' && r.blur === '' && r.escape === ''
   && r.redraw.includes('第一段 ALPHA BRAVO') && r.redraw.includes('第二段 CHARLIE')
+  && r.copyShortcut === ''
+  && r.cutShortcut === '' && !r.cutBody.includes('ALPHA')
+  && r.copyRedraw.includes('第一段') && r.copyRedraw.includes('第二段')
   && r.errors.length === 0
 
 console.log(JSON.stringify(r, null, 2))
-console.log(ok ? '\nE2E PASS: 跨块高亮在点空白/标题/其他块、方向键、Home、失焦、Esc 后均正确收回' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: 跨块高亮在点空白/标题/其他块、方向键、Home、失焦、Esc、复制/剪切后均正确收回' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)
