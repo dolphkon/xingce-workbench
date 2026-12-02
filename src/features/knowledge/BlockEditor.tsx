@@ -1268,9 +1268,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [colorPanel, setColorPanel] = useState<{ left: number; top: number } | null>(null)
   /** 文字样式下拉：当前块类型来自 toolbar.blockId，点选后就地转换块类型 */
   const [styleMenu, setStyleMenu] = useState<{ left: number; top: number; blockId: string } | null>(null)
-  /** 选中文字右键菜单：位置固定定位，选区用快照锁住，避免点击菜单时丢失 */
-  const [contextMenu, setContextMenu] = useState<{ left: number; top: number } | null>(null)
-  const contextTargetRef = useRef<SelectionSnapshot | null>(null)
   const [lastTextColor, setLastTextColor] = useState<string | null>(null)
   const [lastBgColor, setLastBgColor] = useState<string | null>(null)
   const [viewingFile, setViewingFile] = useState<DocAttachment | null>(null)
@@ -1522,7 +1519,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       // 块内部、可交互控件与各类浮层交给各自 handler，不在这里抢焦点
       if (target.closest('.kb-be-block')) return
       if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
-      if (target.closest('.kb-be-toolbar, .kb-be-context-menu, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
+      if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
       // 阻止浏览器把焦点挪到滚动容器等区块，避免后续焦点/滚动抖动
       event.preventDefault()
       focusTrailingBlock()
@@ -1705,7 +1702,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (event.button !== 0) return
       const target = event.target as HTMLElement | null
       // 控件、浮层、图片缩放手柄不接管，避免影响既有交互
-      if (target?.closest('button, input, select, textarea, a, .kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-context-menu, .kb-be-attach-modal, .kb-be-image-grip, .kb-inline-img-grip')) {
+      if (target?.closest('button, input, select, textarea, a, .kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .kb-be-image-grip, .kb-inline-img-grip')) {
         if (!event.shiftKey) clearCrossSelection()
         return
       }
@@ -2121,89 +2118,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (el) updateBlock(id, { html: cleanDecoratedHtml(el), text: el.innerText })
   }
 
-  /** 右键菜单：点击外部 / Esc / 滚动时收起并释放锁定的选区 */
-  useEffect(() => {
-    if (!contextMenu) return
-    const close = () => { setContextMenu(null); contextTargetRef.current = null }
-    const onDown = (event: MouseEvent) => {
-      if (!(event.target as HTMLElement).closest?.('.kb-be-context-menu')) close()
-    }
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', close, true)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('scroll', close, true)
-    }
-  }, [contextMenu])
-
-  /** 删除当前选区：Range 直删，避免 execCommand('delete') 在内嵌 WebView 中偶发不生效 */
-  const deleteSelection = () => {
-    const selection = window.getSelection()
-    if (!selection?.rangeCount) return
-    const range = selection.getRangeAt(0)
-    const { startContainer, startOffset } = range
-    range.deleteContents()
-    const caret = document.createRange()
-    caret.setStart(startContainer, Math.min(startOffset, startContainer.textContent?.length ?? startOffset))
-    caret.collapse(true)
-    selection.removeAllRanges()
-    selection.addRange(caret)
-  }
-
-  /** 选中文字右键菜单动作；所有动作都先按快照恢复选区，再执行 */
-  const runContextAction = async (action: 'copy' | 'cut' | 'paste' | 'delete' | 'selectAll') => {
-    const snap = contextTargetRef.current
-    const blockId = snap ? restoreSelection(true) : null
-    setContextMenu(null)
-    contextTargetRef.current = null
-    if (action === 'selectAll') {
-      const el = blockId ? getBlockEl(containerRef.current, blockId) : null
-      if (!el) return
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const selection = window.getSelection()
-      selection?.removeAllRanges()
-      selection?.addRange(range)
-      rememberSelection()
-      return
-    }
-    if (!blockId) return
-    if (action === 'paste') {
-      let text = ''
-      try { text = await navigator.clipboard.readText() } catch { /* 无权限时保留选区，用户可用 ⌘V */ }
-      if (!text) return
-      // await 之后焦点可能已变化，按快照再恢复一次
-      if (snap) { selectionRef.current = snap; restoreSelection(true) }
-      const selection = window.getSelection()
-      if (!selection?.rangeCount) return
-      const range = selection.getRangeAt(0)
-      range.deleteContents()
-      const node = document.createTextNode(text)
-      range.insertNode(node)
-      const caret = document.createRange()
-      caret.setStartAfter(node)
-      caret.collapse(true)
-      selection.removeAllRanges()
-      selection.addRange(caret)
-      syncSelectionBlock(blockId)
-      rememberSelection()
-      return
-    }
-    const selected = window.getSelection()?.toString() ?? ''
-    if (action === 'copy' || action === 'cut') {
-      try { await navigator.clipboard.writeText(selected) }
-      catch { document.execCommand('copy') }
-    }
-    if (action === 'cut' || action === 'delete') {
-      deleteSelection()
-      syncSelectionBlock(blockId)
-      rememberSelection()
-    }
-  }
-
   const execFormat = (command: string, value?: string) => {
     const blockId = restoreSelection(true)
     if (!blockId) return
@@ -2378,27 +2292,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   return (
     <>
     <div className="kb-be-editor" ref={containerRef}
-      // 选中文字右键：唤起自定义菜单（复制/粘贴/剪切/删除等）；未选中时保留浏览器原生菜单
-      onContextMenu={(event) => {
-        const selection = window.getSelection()
-        const hasSelection = Boolean(selection && !selection.isCollapsed && selection.rangeCount
-          && containerRef.current?.contains(selection.anchorNode)
-          && containerRef.current?.contains(selection.focusNode))
-        if (!hasSelection) { setContextMenu(null); return }
-        event.preventDefault()
-        const snap = readSelectionSnapshot()
-        if (snap) { selectionRef.current = snap; contextTargetRef.current = snap }
-        setSlash(null)
-        setMention(null)
-        setToolbar(null)
-        setLinkPopover(null)
-        setFormulaPopover(null)
-        setColorPanel(null)
-        setContextMenu({
-          left: Math.max(8, Math.min(event.clientX, window.innerWidth - 168)),
-          top: Math.max(8, Math.min(event.clientY, window.innerHeight - 232)),
-        })
-      }}
       onClick={(event) => {
         // 点击正文内嵌图片 → 打开大图灯箱；不渲染缩放工具条/拖拽手柄，保持图片区域干净
         const inlineImg = (event.target as HTMLElement).closest?.('.kb-inline-img img') as HTMLImageElement | null
@@ -2532,28 +2425,6 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
               <span className="kb-be-style-tag">{item.cls === 'body' ? '正文' : `H${item.cls.slice(1)}`}</span>
             </button>
           ))}
-        </div>
-      )}
-
-      {contextMenu && (
-        <div className="kb-be-context-menu" style={{ left: contextMenu.left, top: contextMenu.top }}
-          onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-          <button type="button" onClick={() => void runContextAction('copy')}>
-            <span className="kb-be-context-icon">⧉</span>复制<span className="kb-be-context-key">⌘C</span>
-          </button>
-          <button type="button" onClick={() => void runContextAction('cut')}>
-            <span className="kb-be-context-icon">✂</span>剪切<span className="kb-be-context-key">⌘X</span>
-          </button>
-          <button type="button" onClick={() => void runContextAction('paste')}>
-            <span className="kb-be-context-icon">⎘</span>粘贴<span className="kb-be-context-key">⌘V</span>
-          </button>
-          <button type="button" onClick={() => void runContextAction('delete')}>
-            <span className="kb-be-context-icon">⌫</span>删除<span className="kb-be-context-key">Del</span>
-          </button>
-          <span className="kb-be-context-sep" />
-          <button type="button" onClick={() => void runContextAction('selectAll')}>
-            <span className="kb-be-context-icon">▤</span>全选本段
-          </button>
         </div>
       )}
 

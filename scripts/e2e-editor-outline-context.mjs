@@ -1,4 +1,4 @@
-// 文档大纲层级树（加粗/折叠/···菜单）+ 选中文字右键菜单 + 斜杠有序列表移除
+// 文档大纲层级树（加粗/折叠/···菜单）+ 右键复制粘贴走浏览器默认 + 斜杠有序列表移除
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -77,7 +77,7 @@ await page.keyboard.press('Backspace')
 await page.keyboard.type('右键选中这段文字测试')
 await page.waitForTimeout(120)
 
-// 5) 选中文字右键菜单：复制 / 剪切 / 粘贴 / 删除 / 全选本段
+// 5) 右键复制粘贴走浏览器默认：不拦截 contextmenu、无自定义菜单，Ctrl/Cmd+C/V/Del 生效
 const selectSome = async () => {
   // 先单击折叠旧选区，避免从已选文字上拖动触发浏览器拖放而非重新选择
   await body.click()
@@ -91,26 +91,32 @@ const selectSome = async () => {
   await page.waitForTimeout(80)
   return page.evaluate(() => window.getSelection()?.toString() ?? '')
 }
+await page.evaluate(() => {
+  window.__ctxPrevented = null
+  document.addEventListener('contextmenu', (event) => { window.__ctxPrevented = event.defaultPrevented }, false)
+})
 const rightClick = async () => {
   const box = await body.boundingBox()
   await page.mouse.click(box.x + 60, box.y + box.height / 2, { button: 'right' })
-  await page.waitForSelector('.kb-be-context-menu', { timeout: 4000 })
+  await page.waitForTimeout(80)
 }
 const selected = await selectSome()
 r.selected = selected
 await rightClick()
-r.contextItems = await page.locator('.kb-be-context-menu button').allInnerTexts()
-await page.locator('.kb-be-context-menu button', { hasText: '复制' }).click()
+r.customMenuCount = await page.locator('.kb-be-context-menu').count()
+r.contextPrevented = await page.evaluate(() => window.__ctxPrevented)
+// 浏览器默认复制：右键后用快捷键，剪贴板应拿到选中文字
+await page.keyboard.press('ControlOrMeta+C')
 await page.waitForTimeout(120)
 r.clipboard = await page.evaluate(() => navigator.clipboard.readText())
 
+// 浏览器默认删除：选中后按 Delete
 await selectSome()
-await rightClick()
-await page.locator('.kb-be-context-menu button', { hasText: '删除' }).click()
+await page.keyboard.press('Delete')
 await page.waitForTimeout(150)
 r.afterDelete = await body.innerText()
 
-// 粘贴：恢复完整文字 -> 写入剪贴板 -> 选中 -> 右键粘贴
+// 浏览器默认粘贴：恢复完整文字 -> 写入剪贴板 -> 选中 -> Ctrl/Cmd+V 替换选中文字
 await body.click()
 await page.keyboard.press('ControlOrMeta+A')
 await page.keyboard.press('Backspace')
@@ -119,8 +125,7 @@ await page.waitForTimeout(120)
 await page.evaluate(() => navigator.clipboard.writeText('粘贴内容'))
 const beforePaste = await body.innerText()
 await selectSome()
-await rightClick()
-await page.locator('.kb-be-context-menu button', { hasText: '粘贴' }).click()
+await page.keyboard.press('ControlOrMeta+V')
 // DocWorkspace 自动保存为 800ms 防抖，等落盘后再重载校验
 await page.waitForTimeout(1100)
 r.beforePaste = beforePaste
@@ -137,8 +142,8 @@ const ok = errors.length === 0
   && r.childWeights.every((w) => Number(w) <= 400) && r.carets === 2 && r.activeHighlight === 1
   && r.rowsAfterCollapse === 4 && r.rowsAfterExpand === 6
   && r.moreMenu.length === 3 && r.rowsAfterCollapseAll === 2 && r.rowsAfterExpandAll === 6
-  && r.hasOrderedList && r.contextItems.length === 5 && r.clipboard === selected
-  && r.afterDelete.length < selected.length && r.afterPaste.includes('粘贴内容')
+  && r.hasOrderedList && r.customMenuCount === 0 && r.contextPrevented === false
+  && r.clipboard === selected && r.afterDelete.length < selected.length && r.afterPaste.includes('粘贴内容')
   && r.htmlClean && r.afterReload === r.afterPaste
 console.log(JSON.stringify({ r, errors }, null, 2))
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
