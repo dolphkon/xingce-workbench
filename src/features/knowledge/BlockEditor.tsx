@@ -1259,6 +1259,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const crossRangeRef = useRef<Range | null>(null)
   const crossAnchorRef = useRef<{ node: Node; offset: number } | null>(null)
   const crossForwardRef = useRef(true)
+  /** 无 CSS Custom Highlight API 的 WebView（如 WorkBuddy 内嵌）用覆盖层画跨块高亮，不依赖原生选区 */
+  const crossOverlayRef = useRef<HTMLDivElement | null>(null)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
@@ -1543,10 +1545,38 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const CROSS_HIGHLIGHT = 'kb-cross-selection'
   const highlightSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
 
+  /** 覆盖层画高亮：Range.getClientRects() 在跨 editing host 时仍返回全部行矩形，
+   *  不写原生 selection、不依赖 CSS.highlights，Webview/老浏览器同样可见。 */
+  const paintCrossOverlay = (range: Range) => {
+    const host = containerRef.current?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
+    if (!host) return
+    let overlay = crossOverlayRef.current
+    if (!overlay || overlay.parentElement !== host) {
+      overlay = document.createElement('div')
+      overlay.className = 'kb-cross-overlay'
+      host.appendChild(overlay)
+      crossOverlayRef.current = overlay
+    }
+    overlay.textContent = ''
+    const base = host.getBoundingClientRect()
+    for (const rect of Array.from(range.getClientRects())) {
+      if (rect.width < 0.5 || rect.height < 0.5) continue
+      const mark = document.createElement('span')
+      mark.className = 'kb-cross-mark'
+      mark.style.left = `${rect.left - base.left + host.scrollLeft}px`
+      mark.style.top = `${rect.top - base.top + host.scrollTop}px`
+      mark.style.width = `${rect.width}px`
+      mark.style.height = `${rect.height}px`
+      overlay.appendChild(mark)
+    }
+  }
+
   const clearCrossSelection = () => {
     crossRangeRef.current = null
     crossAnchorRef.current = null
     if (highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
+    const overlay = crossOverlayRef.current
+    if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
   }
 
   /** 文档序位置：以 body 内纯文本长度衡量，用于判断两个 DOM point 谁在前 */
@@ -1596,18 +1626,23 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return null
   }
 
-  /** 把 Range 呈现为跨块选区：CSS Highlight 提供完整跨块视觉，原生 selection 同步承载供复制/右键使用 */
+  /** 把 Range 呈现为跨块选区：CSS Highlight 可用时走原生高亮，否则用绝对定位覆盖层。
+   *  两条路径都只负责视觉；复制/剪切/删除始终由 crossRangeRef 接管，不塞进原生 selection。 */
   const paintCrossSelection = (range: Range, anchorOffset?: number) => {
     crossRangeRef.current = range
-    if (highlightSupported) CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(range))
+    if (highlightSupported) {
+      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(range))
+      crossOverlayRef.current?.remove()
+      crossOverlayRef.current = null
+    } else {
+      paintCrossOverlay(range)
+    }
     // 记录锚点在起点端还是终点端，供 Shift+方向键扩展时定位焦点端
     if (anchorOffset !== undefined) {
       const nodes = crossTextNodes()
       const startOffset = crossOffsetOf(nodes, range.startContainer, range.startOffset)
       crossForwardRef.current = anchorOffset <= startOffset + 1 && anchorOffset >= startOffset - 1
     }
-    // 不把跨块 Range 塞进原生 selection：跨 editing host 时浏览器会截断它，
-    // 导致后续 Range 操作只作用于首块。选区视觉交给 CSS Highlight，复制/删除由本模块接管。
     setToolbar(null)
   }
 
@@ -1768,6 +1803,32 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // Ctrl/Cmd+A 在编辑器内全选全文（跨块）：原生只会选中当前 editing host 的一块。
+      const target = event.target as HTMLElement | null
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a'
+        && target?.isContentEditable && editor.contains(target)) {
+        const nodes = crossTextNodes()
+        if (nodes.length) {
+          const first = nodes[0]
+          const last = nodes[nodes.length - 1]
+          const all = document.createRange()
+          all.setStart(first, 0)
+          all.setEnd(last, last.textContent?.length ?? 0)
+          // 不设 crossAnchorRef：全选后 Shift+方向键若继续扩展会从文档首开始，
+          // 语义混乱；用户如需调整只需普通点击重设锚点。
+          // 不 preventDefault：让浏览器原生全选当前块，工具栏/格式命令照常工作；
+          // 跨块视觉与整段复制/删除由 crossRangeRef 接管。此处不调用 paintCrossSelection，
+          // 因为它会 setToolbar(null) 关掉格式工具条。
+          crossRangeRef.current = all
+          crossForwardRef.current = true
+          if (!highlightSupported) {
+            window.setTimeout(() => { if (crossRangeRef.current === all) paintCrossOverlay(all) }, 0)
+          } else {
+            window.setTimeout(() => { if (crossRangeRef.current === all) CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(all)) }, 0)
+          }
+        }
+        return
+      }
       const range = crossRangeRef.current
       if (!range) return
       if (event.key === 'Escape') { clearCrossSelection(); return }
@@ -1816,12 +1877,19 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (event.type === 'cut') deleteCrossSelection()
     }
 
+    // 覆盖层随滚动容器同步：Range 的屏幕坐标会变，容器坐标需重新换算
+    const scrollHost = editor.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
+    const onScroll = () => {
+      if (!highlightSupported && crossRangeRef.current) paintCrossOverlay(crossRangeRef.current)
+    }
+
     editor.addEventListener('mousedown', onDown, true)
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
     document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('copy', onCopy, true)
     document.addEventListener('cut', onCopy, true)
+    scrollHost?.addEventListener('scroll', onScroll, true)
     return () => {
       editor.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('mousemove', onMove, true)
@@ -1829,6 +1897,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       document.removeEventListener('keydown', onKeyDown, true)
       document.removeEventListener('copy', onCopy, true)
       document.removeEventListener('cut', onCopy, true)
+      scrollHost?.removeEventListener('scroll', onScroll, true)
       clearCrossSelection()
     }
   }, [])

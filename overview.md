@@ -1,29 +1,25 @@
-# 本轮改动概览（2026-12-02 晚 · 修复鼠标拖拽跨块选区失效）
+# 本轮改动概览（2026-12-02 晚 · WorkBuddy WebView 跨段选区彻底修复）
 
 ## 需求
-修复「Shift+光标全选 / 光标移动自由选失效」的 bug，且不影响其他功能。
+上一轮「鼠标拖拽跨块」修复无效：Shift+点击、拖拽、方向键、Ctrl+A、标题到正文**所有跨段选区都失效**，且现象是**完全无高亮 + 光标跳文末**。
 
-## 诊断结论
-Playwright 逐场景复现后定位：
-- `Shift+点击` 跨块（含连续点击扩展三段）与 `Shift+方向键` 扩展**本身正常**，现有 E2E 每次先普通点击重置锚点所以未暴露问题。
-- 真正失效的是**按住鼠标左键从一块拖到另一块**：正向拖拽后原生与 Highlight 选区均为空，反向拖拽只选中起点块。
-- 根因：跨块选区层只在 `mousedown` 记锚点，缺少 `mousemove` 拖拽扩展；浏览器在每个独立 `contenteditable` 块的边界处折叠原生选区。
-- 连锁 bug：跨块拖拽后原生选区残留在起点块，紧接着在同一位置按下被浏览器解释成「拖拽已有选区」而非重新选择，导致块内拖拽也选不中文字。
+## 根因（复现确认）
+在 Playwright 里注入 `CSS.highlights = undefined` 后完美复现用户现象。WorkBuddy 内嵌 WebView **缺失 CSS Custom Highlight API**，而此前跨块选区的视觉**唯一来源**就是 `CSS.highlights.set()`——代码拦了浏览器原生选区，却没画出任何替代高亮，所以表现为「什么都没发生」。独立 Chrome 有该 API，所以 19 组 E2E 全绿却掩盖了问题。
 
 ## 改动
 - `src/features/knowledge/BlockEditor.tsx`
-  - 跨块选区 effect 内新增 `crossDragging` 标记与 document 捕获 `mousemove`：左键按住且锚点块与当前指针块不同时 `preventDefault()`，用 `crossRangeBetween` + `paintCrossSelection` 持续重建 Range/CSS Highlight；仍在锚点块则清除跨块层，交还原生选区避免双重高亮。
-  - 普通 `mousedown` 时主动 `removeAllRanges()` 折叠残留选区，修复跨块拖拽后块内拖拽失效。
-  - 控件、浮层、图片缩放手柄继续由 `crossIgnored` 排除；块内拖拽完全走浏览器原生。
-- `scripts/e2e-cross-block-selection.mjs`
-  - 从 8 组扩到 12 组：新增连续 Shift+点击扩展、正向/反向拖拽跨块、拖拽后跨块复制、块内拖拽原生选区回归。
-- `project_spec.md`：新增功能说明与历史记录，更新 E2E 覆盖描述。
+  - `paintCrossSelection` 改双路径：API 可用仍走 CSS Highlight；不可用则按 `Range.getClientRects()` 在滚动容器内画绝对定位覆盖层（`.kb-cross-overlay > .kb-cross-mark`），逐行矩形高亮，跟随滚动重绘，不写原生 selection、不改 DOM。
+  - Ctrl/Cmd+A 在编辑器内改为跨块全选全文（原生只能选当前块）。
+  - 保留上轮的 mousemove 拖拽扩展与残留选区清理。
+- `src/styles/global.css`：滚动容器加 `position:relative`；新增覆盖层样式（浅色蓝底 + 下划线，深色对应，pointer-events 透传）。
+- `scripts/e2e-cross-block-no-highlight.mjs`（新增并接入 runner，20 组）：禁用 CSS Highlight API 后验证覆盖层高亮、连续 Shift 扩展、方向键扩展、Ctrl+A 全选、正反向拖拽、复制、滚动跟随、删除与重载持久化。
+- `project_spec.md`、`e2e-runner.mjs`：同步功能说明、E2E 清单与历史记录。
 
 ## 验证结果
-- 单组 E2E 实测：跨块 Shift 选区、连续扩展、正反向拖拽、拖拽后复制、块内拖拽、删除与刷新持久化全部通过，页面错误 0。
-- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **19/19**。
+- 无 API 环境专项 E2E：Shift 点击 2 块高亮、拖拽 4 块高亮、连续扩展 2→4、方向键 2→4、Ctrl+A 4 块全选、剪贴板含完整三段文本、滚动跟随、删除与重载持久化全部通过，页面错误 0。
+- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **20/20**。
 
 ## 改动文件
-- `src/features/knowledge/BlockEditor.tsx`
-- `scripts/e2e-cross-block-selection.mjs`
+- `src/features/knowledge/BlockEditor.tsx`、`src/styles/global.css`
+- `scripts/e2e-cross-block-no-highlight.mjs`（新增）、`scripts/e2e-runner.mjs`
 - `project_spec.md`、`overview.md`
