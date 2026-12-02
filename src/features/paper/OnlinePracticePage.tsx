@@ -358,14 +358,13 @@ export default function OnlinePracticePage() {
             <p className="muted">近5年真题 · 分类专项突破</p>
           </div>
         </div>
-        <span className="op-home-badge">本地优先 · 自动记录</span>
       </div>
 
       {/* ① 顶部快捷入口：功能开发中，仅作占位提示 */}
       <section className="op-home-quick" aria-label="快捷入口">
         {TOP_ACTIONS.map((action) => (
           <button type="button" className="op-home-quick-card" key={action.label} onClick={() => showToast('开发中')}>
-            <span className={`op-home-quick-icon op-home-qi-${action.tone}`}><Icon name={action.icon} size={22} /></span>
+            <span className={`op-home-quick-icon op-home-qi-${action.tone}`}><Icon name={action.icon} size={26} /></span>
             <span className="op-home-quick-text">
               <h3>{action.label}</h3>
               <p>{action.desc}</p>
