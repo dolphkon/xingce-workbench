@@ -82,7 +82,7 @@ const selectSome = async () => {
   // 先单击折叠旧选区，避免从已选文字上拖动触发浏览器拖放而非重新选择
   await body.click()
   const box = await body.boundingBox()
-  // 仿 Typora 首行缩进 2em：起点要跨过缩进，否则只选中空白而不是文字
+  // 正文段落顶格（无首行缩进）；起点按实际 textIndent 计算，顶格时从文字开头起选
   const indent = await body.evaluate((el) => parseFloat(getComputedStyle(el).textIndent) || 0)
   await page.mouse.move(box.x + indent + 2, box.y + box.height / 2)
   await page.mouse.down()

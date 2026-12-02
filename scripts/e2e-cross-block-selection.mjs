@@ -36,7 +36,9 @@ const point = (index, atEnd) => page.evaluate(({ index, atEnd }) => {
   range.setStart(node, atEnd ? len - 1 : 0)
   range.setEnd(node, atEnd ? len : 1)
   const rect = range.getBoundingClientRect()
-  return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }
+  // 取字符外侧边缘而非中心：段落顶格后中心点会被浏览器吸附到相邻字符边界，导致首尾字符漏选
+  const x = atEnd ? rect.right - 1 : rect.left + 1
+  return { x: Math.round(x), y: Math.round(rect.top + rect.height / 2) }
 }, { index, atEnd })
 const click = async (p) => { await page.mouse.click(p.x, p.y); await page.waitForTimeout(80) }
 const shiftClick = async (p) => {

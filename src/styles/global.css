@@ -1203,9 +1203,11 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-children { animation: fw-outline-expand .14s ease-out; }
 @keyframes fw-outline-expand { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .fw-doc-canvas-file { max-width: 100%; }
-/* Typora 式正文：舒适页边距、首行缩进、段间留白与标题上下呼吸感 */
+/* Typora 式正文：舒适页边距、段落顶格（不强制首行缩进两格）、段间距区分段落与标题上下呼吸感 */
 .fw-doc-canvas .kb-be-editor { max-width: 760px; padding: 0 18px; }
-.fw-doc-canvas .kb-be-text .kb-be-content { text-indent: 2em; }
+.fw-doc-canvas .kb-be-text .kb-be-content { text-indent: 0; }
+/* 取消首行缩进后，用相邻正文块间距保持段落区分与阅读节奏 */
+.fw-doc-canvas .kb-be-text + .kb-be-text { margin-top: 10px; }
 .fw-doc-canvas .kb-be-h1 { margin-top: 28px; }
 .fw-doc-canvas .kb-be-h2 { margin-top: 22px; }
 .fw-doc-canvas .kb-be-h3 { margin-top: 18px; }

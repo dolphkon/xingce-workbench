@@ -46,7 +46,7 @@ if (outlineItems.length) {
 }
 const paper = page.locator('.kb-be-editor .kb-be-content').last()
 const box = await paper.boundingBox()
-// 正文首行缩进 2em；按实际缩进计算拖拽起点，保证选中完整文字
+// 正文段落顶格（无首行缩进）；按实际缩进计算拖拽起点，保证选中完整文字
 const indent = await paper.evaluate((el) => parseFloat(getComputedStyle(el).textIndent) || 0)
 await page.mouse.move(box.x + indent + 2, box.y + box.height / 2)
 await page.mouse.down()
