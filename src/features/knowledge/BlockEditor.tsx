@@ -1698,11 +1698,17 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const editor = containerRef.current
     if (!editor) return
 
+    /** 控件、浮层、图片缩放手柄不接管，避免影响既有交互 */
+    const crossIgnored = (target: HTMLElement | null) =>
+      Boolean(target?.closest('button, input, select, textarea, a, .kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .kb-be-image-grip, .kb-inline-img-grip'))
+    /** 左键按下期间：mousemove 用锚点持续扩展跨块选区 */
+    let crossDragging = false
+
     const onDown = (event: MouseEvent) => {
       if (event.button !== 0) return
       const target = event.target as HTMLElement | null
-      // 控件、浮层、图片缩放手柄不接管，避免影响既有交互
-      if (target?.closest('button, input, select, textarea, a, .kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .kb-be-image-grip, .kb-inline-img-grip')) {
+      if (crossIgnored(target)) {
+        crossDragging = false
         if (!event.shiftKey) clearCrossSelection()
         return
       }
@@ -1714,6 +1720,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         // 跨块 Shift+点击：拦截浏览器默认（它会把选区折叠到终点块），自行构造 Range
         event.preventDefault()
         event.stopPropagation()
+        crossDragging = false
         const range = crossRangeBetween(anchor, point)
         if (range) paintCrossSelection(range, crossOffsetOf(crossTextNodes(), anchor.node, anchor.offset))
         return
@@ -1721,12 +1728,38 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       // 普通点击：清掉上一段跨块选区，并直接用按下坐标记锚点。
       // 不依赖 mouseup 的 isCollapsed 判断——点击落在已有选区内部时选区不折叠，会漏记锚点。
       clearCrossSelection()
+      // 跨块拖拽后原生选区可能残留在起点块：不清掉会让浏览器把下一次按下解释成
+      // 「拖拽已有选区」而不是重新选择，导致紧跟着的块内拖拽选不中文字。
+      const selection = window.getSelection()
+      if (selection?.rangeCount && !selection.isCollapsed) selection.removeAllRanges()
+      crossDragging = true
       if (point && editor.contains(point.node)) {
         crossAnchorRef.current = point
       }
     }
 
+    /** 按住鼠标跨块拖拽：每个块是独立 editing host，浏览器拖到块边界就折叠选区，
+     *  这里用锚点 + 当前指针持续构造 Range + Highlight 接管；块内拖拽完全放行原生选区。 */
+    const onMove = (event: MouseEvent) => {
+      if (!crossDragging || !(event.buttons & 1)) return
+      if (crossIgnored(event.target as HTMLElement | null)) return
+      const anchor = crossAnchorRef.current
+      const point = crossPointAt(event.clientX, event.clientY)
+      if (!anchor || !point || !editor.contains(point.node)) return
+      const anchorBlock = crossBlockId(anchor.node)
+      const pointBlock = crossBlockId(point.node)
+      if (!anchorBlock || !pointBlock || anchorBlock === pointBlock) {
+        // 拖回锚点块：浏览器原生选区已覆盖该段，交还原生避免双重高亮
+        if (crossRangeRef.current) clearCrossSelection()
+        return
+      }
+      event.preventDefault()
+      const range = crossRangeBetween(anchor, point)
+      if (range) paintCrossSelection(range)
+    }
+
     const onUp = (event: MouseEvent) => {
+      crossDragging = false
       if (event.button !== 0 || event.shiftKey) return
       const selection = window.getSelection()
       if (selection?.isCollapsed && selection.anchorNode && editor.contains(selection.anchorNode)) {
@@ -1784,12 +1817,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     }
 
     editor.addEventListener('mousedown', onDown, true)
+    document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
     document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('copy', onCopy, true)
     document.addEventListener('cut', onCopy, true)
     return () => {
       editor.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('mousemove', onMove, true)
       document.removeEventListener('mouseup', onUp, true)
       document.removeEventListener('keydown', onKeyDown, true)
       document.removeEventListener('copy', onCopy, true)

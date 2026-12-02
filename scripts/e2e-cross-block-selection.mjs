@@ -89,7 +89,13 @@ await page.waitForTimeout(100)
 r.arrowBefore = beforeArrow
 r.arrowAfter = (await crossText()).length
 
-// 5) 跨块复制：剪贴板应拿到完整两段文本
+// 5) 连续 Shift+点击扩展：块0 首 → 块1 末 → 块2 末，锚点不丢
+await click(await point(0, false))
+await shiftClick(await point(1, true))
+await shiftClick(await point(2, true))
+r.shiftExtend = await crossText()
+
+// 6) 跨块复制：剪贴板应拿到完整两段文本
 await click(await point(0, false))
 await shiftClick(await point(1, true))
 await page.waitForTimeout(80)
@@ -97,7 +103,34 @@ await page.keyboard.press('Meta+c')
 await page.waitForTimeout(100)
 r.clipboard = await page.evaluate(() => navigator.clipboard.readText())
 
-// 6) 跨块删除：两块都被清掉选中部分，未选中块保留
+/** 按住左键拖拽：块内走浏览器原生，跨块由 Highlight 接管 */
+const drag = async (from, to) => {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 12 })
+  await page.mouse.up()
+  await page.waitForTimeout(120)
+}
+
+// 7) 鼠标拖拽跨块：块0 首 → 块1 末，Highlight 应含两段完整文本
+await drag(await point(0, false), await point(1, true))
+r.dragCross = await crossText()
+
+// 8) 反向拖拽跨块：块2 末 → 块0 首，Highlight 应含三段
+await drag(await point(2, true), await point(0, false))
+r.dragCrossReverse = await crossText()
+
+// 9) 拖拽后跨块复制：剪贴板应拿到完整两段
+await drag(await point(0, false), await point(1, true))
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(100)
+r.dragClipboard = await page.evaluate(() => navigator.clipboard.readText())
+
+// 10) 块内拖拽仍走浏览器原生选区（跨块增强不干扰既有行为）
+await drag(await point(0, false), await point(0, true))
+r.dragInline = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+
+// 11) 跨块删除：两块都被清掉选中部分，未选中块保留
 await click(await point(0, false))
 await shiftClick(await point(1, true))
 await page.waitForTimeout(80)
@@ -105,7 +138,7 @@ await page.keyboard.press('Backspace')
 await page.waitForTimeout(1200)
 r.afterDelete = await blocks()
 
-// 7) 删除后刷新持久化正确
+// 12) 删除后刷新持久化正确
 await page.reload()
 await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
 await page.waitForTimeout(200)
@@ -117,7 +150,12 @@ const ok = r.inlineSelection === '第一段 ALPHA BRAVO'
   && r.crossClick.includes('第一段 ALPHA BRAVO') && r.crossClick.includes('第二段 CHARLIE')
   && r.reverseCrossClick.includes('第三段 ECHO') && r.reverseCrossClick.includes('第一段 ALPHA')
   && r.arrowAfter > r.arrowBefore
+  && r.shiftExtend.includes('第一段 ALPHA') && r.shiftExtend.includes('第三段 ECHO')
   && r.clipboard.includes('第一段 ALPHA BRAVO') && r.clipboard.includes('第二段 CHARLIE')
+  && r.dragCross.includes('第一段 ALPHA BRAVO') && r.dragCross.includes('第二段 CHARLIE')
+  && r.dragCrossReverse.includes('第三段 ECHO FOXTROT') && r.dragCrossReverse.includes('第一段 ALPHA')
+  && r.dragClipboard.includes('第一段 ALPHA BRAVO') && r.dragClipboard.includes('第二段 CHARLIE')
+  && r.dragInline === '第一段 ALPHA BRAVO'
   && r.afterDelete[0] === '' && !r.afterDelete[1].includes('CHARLIE')
   && r.afterDelete[2].includes('第三段 ECHO FOXTROT')
   && r.afterReload[1] === r.afterDelete[1] && r.afterReload[2].includes('第三段')
