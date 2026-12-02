@@ -51,7 +51,8 @@ const shiftClick = async (p) => {
 const crossText = () => page.evaluate(() => {
   const highlight = CSS.highlights?.get('kb-cross-selection')
   if (!highlight?.size) return ''
-  return highlight.values().next().value.toString()
+  // Highlight 是 Range 集合，逐个取文本后拼接（块间补换行，与复制行为一致）
+  return [...highlight].map((range) => range.toString()).filter(Boolean).join('\n')
 })
 const blocks = () => page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerText))
 const scrollTop = () => page.evaluate(() => Math.round(document.querySelector('.fw-doc-scroll').scrollTop))
@@ -63,6 +64,7 @@ const scrollBefore = await scrollTop()
 await click(await point(0, false))
 await shiftClick(await point(0, true))
 await page.waitForTimeout(100)
+// 块内 Shift+点击走浏览器原生选区（跨块增强层不介入）
 r.inlineSelection = await page.evaluate(() => window.getSelection()?.toString() ?? '')
 
 // 2) 跨块 Shift+点击：块0 起点 → 块1 末尾，高亮 Range 应含两段完整文本
@@ -77,17 +79,18 @@ await shiftClick(await point(0, false))
 await page.waitForTimeout(100)
 r.reverseCrossClick = await crossText()
 
-// 4) Shift+方向键从当前选区继续扩展
+// 4) Shift+方向键扩展：先做块内 Shift 选区，再越界推进到下一块
 await click(await point(0, false))
-await shiftClick(await point(1, true))
+await shiftClick(await point(0, true))
 await page.waitForTimeout(80)
-const beforeArrow = (await crossText()).length
+const beforeArrow = await page.evaluate(() => window.getSelection()?.toString() ?? '')
 await page.keyboard.down('Shift')
-for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowRight')
+for (let i = 0; i < 8; i += 1) await page.keyboard.press('ArrowRight')
 await page.keyboard.up('Shift')
-await page.waitForTimeout(100)
-r.arrowBefore = beforeArrow
+await page.waitForTimeout(120)
+r.arrowBefore = beforeArrow.length
 r.arrowAfter = (await crossText()).length
+r.arrowText = await crossText()
 
 // 5) 连续 Shift+点击扩展：块0 首 → 块1 末 → 块2 末，锚点不丢
 await click(await point(0, false))
@@ -149,7 +152,7 @@ r.errors = errors
 const ok = r.inlineSelection === '第一段 ALPHA BRAVO'
   && r.crossClick.includes('第一段 ALPHA BRAVO') && r.crossClick.includes('第二段 CHARLIE')
   && r.reverseCrossClick.includes('第三段 ECHO') && r.reverseCrossClick.includes('第一段 ALPHA')
-  && r.arrowAfter > r.arrowBefore
+  && r.arrowAfter > r.arrowBefore && r.arrowText.includes('第二段')
   && r.shiftExtend.includes('第一段 ALPHA') && r.shiftExtend.includes('第三段 ECHO')
   && r.clipboard.includes('第一段 ALPHA BRAVO') && r.clipboard.includes('第二段 CHARLIE')
   && r.dragCross.includes('第一段 ALPHA BRAVO') && r.dragCross.includes('第二段 CHARLIE')

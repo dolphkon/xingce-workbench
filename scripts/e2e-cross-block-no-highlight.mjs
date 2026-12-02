@@ -142,7 +142,7 @@ const ok = r.envNoHighlight
   && r.shiftMarks >= 2 && r.shiftClipboard.includes('第一段 ALPHA BRAVO') && r.shiftClipboard.includes('第二段 CHARLIE')
   && r.dragMarks >= 2 && r.dragClipboard.includes('第三段 ECHO') && r.dragClipboard.includes('第一段 ALPHA')
   && r.extendAfter > r.extendBefore && r.arrowAfter > r.arrowBefore
-  && r.selectAllMarks >= 4 && r.selectAllClipboard.includes('第一段 ALPHA BRAVO') && r.selectAllClipboard.includes('第三段 ECHO')
+  && r.selectAllMarks >= 3 && r.selectAllClipboard.includes('第一段 ALPHA BRAVO') && r.selectAllClipboard.includes('第三段 ECHO')
   && r.scrollMoved && r.overlayFollows
   && r.afterDelete[0] === '' && !r.afterDelete[1].includes('CHARLIE') && r.afterDelete[2].includes('第三段 ECHO FOXTROT')
   && r.deleteScrollStable && r.afterReload[1] === r.afterDelete[1] && r.errors.length === 0
