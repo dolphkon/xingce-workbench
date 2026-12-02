@@ -31,16 +31,22 @@ r.blockControls = await page.locator('.kb-be-gutter, .kb-be-handle, .kb-be-add, 
 r.noDocInfo = await page.locator('[title="文档信息"], .fw-info-panel').count() === 0
 
 // 1) 空块斜杠必须含「正文 + 一至四级标题」
-await page.locator('.kb-be-content').first().click()
+const firstBlock = page.locator('.kb-be-content').first()
+await firstBlock.click()
+// 斜杠只在行首触发：先清空首块（可能有模板残留）
+await firstBlock.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
+await firstBlock.click()
 await page.keyboard.type('/')
-await page.waitForTimeout(120)
+await page.waitForTimeout(150)
 r.slashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
 await page.keyboard.press('Escape')
-await page.keyboard.press('ControlOrMeta+A')
-await page.keyboard.press('Backspace')
+await page.waitForTimeout(100)
+await firstBlock.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
 
 // 2) 斜杠菜单插入四级标题，右侧大纲同步生成
-await page.locator('.kb-be-content').first().click()
+await firstBlock.click()
 await page.keyboard.type('/四级标题')
 await page.waitForTimeout(150)
 await page.locator('.kb-be-slash-item', { hasText: '四级标题' }).click()
@@ -83,6 +89,10 @@ r.widthAfter = await stage.evaluate((el) => parseFloat(el.style.width) || 100)
 
 // 4) 图片说明区输入 / 仍可唤起斜杠菜单（文件名不再自动写入说明）
 const caption = page.locator('.kb-be-caption').first()
+await caption.click()
+// 斜杠只在行首触发：先确保说明区为空
+await caption.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
 await caption.click()
 await page.keyboard.type('/')
 await page.waitForTimeout(200)
@@ -166,8 +176,17 @@ await appendTextBlock()
 await page.waitForTimeout(120)
 const slashLinkBlock = blocks.last().locator('.kb-be-content')
 await slashLinkBlock.click()
+// 行中斜杠不再弹工具列表
 await page.keyboard.type('前置/超链接')
-await page.waitForTimeout(150)
+await page.waitForTimeout(180)
+r.midLineSlashMenu = await page.locator('.kb-be-slash').count()
+// 清空后改成行首 /超链接：URL 与显示文字都填好后，插入结果是「哈哈」链接 + 光标后文字
+await slashLinkBlock.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
+await slashLinkBlock.click()
+await page.keyboard.type('/超链接')
+await page.waitForTimeout(180)
+r.headSlashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
 await page.locator('.kb-be-slash-item', { hasText: '超链接' }).click()
 await page.waitForTimeout(150)
 r.slashPopover = await page.locator('.kb-be-popover input').count()
@@ -176,7 +195,7 @@ await page.locator('.kb-be-popover input').nth(1).fill('哈哈')
 await page.locator('.kb-be-popover input').first().press('Enter')
 await page.waitForTimeout(200)
 r.slashLinkHtml = await slashLinkBlock.innerHTML()
-r.slashLinkOk = /^前置<a[^>]+href="https:\/\/example\.org\/path"[^>]*>哈哈<\/a>/.test(r.slashLinkHtml)
+r.slashLinkOk = /^<a[^>]+href="https:\/\/example\.org\/path"[^>]*>哈哈<\/a>/.test(r.slashLinkHtml)
   && !/<br|<\/p>/.test(r.slashLinkHtml)
 r.slashNoExtraBlock = (await page.locator('.kb-be-block').count()) === beforeSlashCount + 1
 
@@ -225,7 +244,8 @@ await browser.close()
 const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && ['正文', '一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashNames.includes(name))
   && r.h4Count === 1 && r.h4InOutline
-  && r.linkOk && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2
+  && r.linkOk && r.midLineSlashMenu === 0 && r.headSlashNames.includes('超链接')
+  && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2
   && r.colorButtons === 1 && r.colorPanelVisible === 1 && r.colorSwatches === 30
   && r.colorPickers === 2 && r.colorApplied && r.bgApplied && r.customApplied
   && r.imageBlockCount >= 1 && r.imageTools === 2 && r.imageCaption.trim() === ''

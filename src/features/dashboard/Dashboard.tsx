@@ -1,23 +1,17 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ConfirmDialog, Icon } from '../../components/ui'
-import { clearAll, exportAll, importAll } from '../../lib/db'
+import { Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
-import { clearPlans, loadPlans, readCachedPlans, savePlans } from '../../lib/plans'
+import { loadPlans, readCachedPlans } from '../../lib/plans'
 import { SYNC_EVENT } from '../../lib/sync'
-import { useAuth } from '../../lib/auth'
 import { pluralDays } from '../../lib/utils'
-import type { BackupData, StudyPlan } from '../../types'
+import type { StudyPlan } from '../../types'
 
 export default function Dashboard() {
   const mistakes = useCollection('mistakes')
   const docs = useCollection('docs')
   const mothers = useCollection('mothers')
   const [plans, setPlans] = useState<StudyPlan[]>(() => readCachedPlans())
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [confirmClear, setConfirmClear] = useState(false)
-  const { sync } = useAuth()
 
   useEffect(() => { void loadPlans().then(setPlans) }, [])
 
@@ -29,55 +23,6 @@ export default function Dashboard() {
 
   const recent = [...mistakes.items].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5)
   const weekCount = mistakes.items.filter((item) => Date.now() - item.createdAt < 7 * 86_400_000).length
-
-  const refreshAll = () => {
-    mistakes.refresh()
-    docs.refresh()
-    mothers.refresh()
-    void loadPlans().then(setPlans)
-  }
-
-  const handleExport = async () => {
-    try {
-      const data = await exportAll()
-      data.plans = await loadPlans()
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `行测工作台备份-${new Date().toISOString().slice(0, 10)}.json`
-      anchor.click()
-      URL.revokeObjectURL(url)
-      setNotice('备份文件已下载')
-    } catch (err) {
-      setNotice(`导出失败：${err instanceof Error ? err.message : '未知错误'}`)
-    }
-  }
-
-  const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    try {
-      const parsed = JSON.parse(await file.text()) as BackupData
-      await importAll(parsed)
-      if (Array.isArray(parsed.plans)) await savePlans(parsed.plans)
-      refreshAll()
-      void sync(true)
-      setNotice(`导入成功：错题 ${parsed.mistakes?.length ?? 0} / 文档 ${parsed.docs?.length ?? 0} / 母题 ${parsed.mothers?.length ?? 0} / 计划 ${parsed.plans?.length ?? 0}`)
-    } catch (err) {
-      setNotice(`导入失败：${err instanceof Error ? err.message : '文件格式不正确'}`)
-    }
-    event.target.value = ''
-  }
-
-  const handleClear = async () => {
-    await clearAll()
-    await clearPlans()
-    setConfirmClear(false)
-    refreshAll()
-    void sync(true)
-    setNotice('所有数据已清空')
-  }
 
   const stats = [
     { label: '错题总数', value: mistakes.items.length, icon: 'target', bg: '#eef2ff', color: '#4f46e5' },
@@ -135,12 +80,6 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
-
-      {notice && (
-        <div className="notice" onClick={() => setNotice(null)} style={{ cursor: 'pointer' }}>
-          {notice} · 点击关闭
-        </div>
-      )}
 
       <div className="stats-grid">
         {stats.map((stat) => (
@@ -208,41 +147,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">数据管理</h2>
-          <span className="small muted">数据仅存于本机浏览器，请勿清理站点数据</span>
-        </div>
-        <div className="card-body">
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button className="btn" onClick={handleExport}>
-              <Icon name="download" size={16} /> 导出备份
-            </button>
-            <button className="btn" onClick={() => fileRef.current?.click()}>
-              <Icon name="upload" size={16} /> 导入备份
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImport}
-              style={{ display: 'none' }}
-            />
-            <span className="spacer" />
-            <button className="btn btn-ghost" style={{ color: 'var(--danger)' }} onClick={() => setConfirmClear(true)}>
-              <Icon name="trash" size={16} /> 清空全部数据
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {confirmClear && (
-        <ConfirmDialog
-          message="将永久删除所有错题、知识文档、母题和学习计划，此操作不可撤销。建议先导出备份。"
-          onCancel={() => setConfirmClear(false)}
-          onConfirm={handleClear}
-        />
-      )}
     </>
   )
 }

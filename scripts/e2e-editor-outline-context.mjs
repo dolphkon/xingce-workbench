@@ -67,13 +67,19 @@ r.rowsAfterExpandAll = await rows()
 // 4) 斜杠工具列表含「有序列表」，且筛选可直接命中
 const body = page.locator('.kb-be-content').last()
 await body.click()
+// 该块可能残留上一段内容，斜杠只在行首触发，先清空确保光标在块首
+await body.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
+await body.click()
 await page.keyboard.type('/')
 await page.waitForTimeout(120)
 r.slashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
 r.hasOrderedList = r.slashNames.includes('有序列表')
 await page.keyboard.press('Escape')
-await page.keyboard.press('ControlOrMeta+A')
-await page.keyboard.press('Backspace')
+// 斜杠只在行首触发，这里必须先把上一轮的「/」彻底清掉，否则后续内容会带着残留
+await body.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+await page.waitForTimeout(100)
+await body.click()
 await page.keyboard.type('右键选中这段文字测试')
 await page.waitForTimeout(120)
 

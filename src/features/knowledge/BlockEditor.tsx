@@ -11,7 +11,8 @@ import FileViewer from './FileViewer'
 
 /** 空白块 / 文字后输入斜杠：菜单基础块集合不同 */
 type SlashContext = 'empty' | 'text'
-type SlashState = { blockId: string; query: string; left: number; top: number; context: SlashContext; slashOffset: number }
+/** token：当前查询词（块内纯文本偏移），用于「继续输入非匹配字符即关闭」时精确剔除残留 */
+type SlashState = { blockId: string; query: string; left: number; top: number; context: SlashContext; slashOffset: number; tokenStart: number; tokenEnd: number }
 type MentionState = { blockId: string; query: string; left: number; top: number }
 type ToolbarState = { blockId: string; left: number; top: number }
 type SlashItem = { id: string; name: string; icon: string; hint: string; type: BlockType; contexts: SlashContext[] }
@@ -315,10 +316,26 @@ function textBeforeCaret(el: HTMLElement): string {
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0) return ''
   const caret = selection.getRangeAt(0)
-  const range = document.createRange()
-  range.selectNodeContents(el)
-  range.setEnd(caret.startContainer, caret.startOffset)
-  return range.toString()
+  const { startContainer, startOffset } = caret
+  let out = ''
+  let done = false
+  /** 遍历：遇到光标容器就截断，遇到光标容器之外的文本节点整段累加 */
+  const walk = (parent: Node) => {
+    for (const node of Array.from(parent.childNodes)) {
+      if (done) return
+      if (node === startContainer) {
+        if (node.nodeType === Node.TEXT_NODE) out += (node.textContent ?? '').slice(0, startOffset)
+        else for (const child of Array.from(node.childNodes).slice(0, startOffset)) out += child.textContent ?? ''
+        done = true
+        return
+      }
+      if (node.nodeType === Node.TEXT_NODE) { out += node.textContent ?? ''; continue }
+      if (node.contains(startContainer)) { walk(node); continue }
+      out += node.textContent ?? ''
+    }
+  }
+  walk(el)
+  return out
 }
 
 /** 在元素内按「纯文本字符偏移」定位到具体 text node，供 Range 删除 @query 使用 */
@@ -448,6 +465,9 @@ interface BlockItemProps {
   /** 可作为附件引用的文件类文档 */
   fileDocs: KnowledgeDoc[]
   slashActive: boolean
+  /** 该块被用户主动关掉工具列表时已输入的查询词；继续在这串字后面打字就不再弹回 */
+  slashDismissedQuery: string | null
+  onSlashDismiss: (query: string) => void
   onUpdate: (patch: Partial<DocBlock>) => void
   onDelete: () => void
   /** 无内容时按空格：还原为普通文本块 */
@@ -476,7 +496,7 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, numberLabel, docs, fileDocs, slashActive, onUpdate, onDelete, onRestoreToText, onExitList, onMove, onEnter,
+  block, total, numberLabel, docs, fileDocs, slashActive, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList, onMove, onEnter,
   onSlash, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -730,17 +750,36 @@ function BlockItem({
     const slashIdx = before.lastIndexOf('/')
     const slashTail = slashIdx >= 0 ? before.slice(slashIdx + 1) : ''
     const prevChar = slashIdx > 0 ? before[slashIdx - 1] : ''
-    // 文字后可直接输入 / 唤出菜单；跳过 URL 中的 // 以免误触发
+    // 触发条件收紧：只认「/ 是该行首字符」。正文中间打 /（如 24/7、路径、正则）不再弹工具列表。
+    // 跳过 URL 里的 // 与协议头的 :// 以免误触发。
+    // 弹出后只匹配「前缀命中」：继续输入 a/ 这类与任何块类型都不匹配的字符即视为打字，自动关窗。
     const slashActiveHere = slashIdx >= 0 && !/[\s/]/.test(slashTail) && prevChar !== '/' && prevChar !== ':'
+      && Boolean(before.slice(0, slashIdx).trim()) === false
     if (slashActiveHere) {
+      const query = slashTail.toLowerCase()
+      const matched = !query || SLASH_ITEMS.some((item) => item.id.startsWith(query) || item.name.includes(query))
+      // 同一处「/查询词」已被用户主动关掉（长度 ≥ 关窗时的长度）→ 他在接着打字而不是选工具，不再弹回。
+      // 长度变短（删字/清空重来）即解除抑制，后续正常使用不受影响。
+      // 关窗时查询词为空串 ⇒ 无有效抑制点（空串前缀匹配恒真，会永久封死菜单），不抑制。
+      const stillTypingAway = Boolean(slashDismissedQuery) && query.startsWith(slashDismissedQuery as string)
+      if (!matched || stillTypingAway) {
+        // 用户已在打字而非选工具：只关窗，绝不挪光标（挪了会把刚输入的字符挤到「/」后面）
+        // 传 '' 表示解除抑制点，避免旧查询词残留影响该块后续正常使用
+        onSlashDismiss(matched ? '' : query)
+        onSlash(null)
+        onMention(null)
+        return
+      }
       const rect = caretRect()
       onSlash({
         blockId: block.id,
-        query: slashTail.toLowerCase(),
+        query,
         left: Math.max(12, Math.min(rect.left, window.innerWidth - 320)),
         top: Math.max(12, Math.min(rect.bottom + 6, window.innerHeight - 380)),
-        context: before.slice(0, slashIdx).trim() ? 'text' : 'empty',
+        context: 'empty',
         slashOffset: slashIdx,
+        tokenStart: slashIdx + 1,
+        tokenEnd: slashIdx + 1 + slashTail.length,
       })
       onMention(null)
     } else {
@@ -1266,6 +1305,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   /** 自绘选区会主动折叠原生选区，浏览器随后补发的 selectionchange 必须被吞掉，
    *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。 */
   const suppressSelectionChangeRef = useRef(0)
+  /** 用户已主动关掉斜杠菜单（Esc / 点空白）→ 记录关闭位置；光标仍在原处且查询词未被删除前不再自动弹回，
+   *  否则「Esc 收起了却一打字又冒出来」会让人觉得关不掉。回到行首重新输入 / 时立即解除。 */
+  const slashDismissRef = useRef<{ blockId: string; query: string } | null>(null)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
@@ -1394,7 +1436,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         applySlashItem(filteredSlash[Math.min(slashIndex, max - 1)])
       } else if (event.key === 'Escape') {
         event.preventDefault(); event.stopPropagation()
-        setSlash(null)
+        dismissSlash()
       }
     }
     window.addEventListener('keydown', handler, true)
@@ -2528,6 +2570,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(id)
   }
 
+  /** 用户主动关窗（Esc / 点空白 / 撤销重做）：记住抑制点，避免下一帧输入又把菜单弹回来 */
+  const dismissSlash = () => {
+    // 只有「已输入查询词」才记抑制点；空查询词关窗说明用户刚打 / 就走，
+    // 记成空串会让 query.startsWith('') 恒真，把该块后续所有斜杠输入永久封死。
+    if (slash && slash.query) slashDismissRef.current = { blockId: slash.blockId, query: slash.query }
+    setSlash(null)
+  }
+
   const applySlashItem = (item: SlashItem) => {
     if (!slash) return
     const el = getBlockEl(containerRef.current, slash.blockId)
@@ -2538,7 +2588,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (el) {
         if (slash.context === 'text') {
           const start = findTextPosition(el, slash.slashOffset)
-          const end = findTextPosition(el, slash.slashOffset + 1 + slash.query.length)
+          const end = findTextPosition(el, slash.tokenEnd)
           if (start && end) {
             const range = document.createRange()
             range.setStart(start.node, start.offset)
@@ -2563,7 +2613,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (slash.context === 'text') {
       if (el) {
         const start = findTextPosition(el, slash.slashOffset)
-        const end = findTextPosition(el, slash.slashOffset + 1 + slash.query.length)
+        const end = findTextPosition(el, slash.tokenEnd)
         if (start && end) {
           const range = document.createRange()
           range.setStart(start.node, start.offset)
@@ -2989,7 +3039,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           setViewingImage({ src: inlineImg.src, alt: inlineImg.alt || '图片' })
           return
         }
-        if (slash) setSlash(null)
+        if (slash) dismissSlash()
         if (mention) setMention(null)
         // @ 提及 chip 点击 → 打开目标文档（进入新页面）
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
@@ -2998,6 +3048,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       {numberedBlocks.map(({ block, numberLabel }) => (
         <BlockItem key={block.id} block={block} numberLabel={numberLabel} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
+          slashDismissedQuery={slashDismissRef.current?.blockId === block.id ? slashDismissRef.current.query : null}
+          onSlashDismiss={(query) => { slashDismissRef.current = query ? { blockId: block.id, query } : null }}
           mentionActive={mention?.blockId === block.id}
           autoOpenAttach={autoOpenAttachId === block.id}
           onCancelEmptyAttach={() => {
@@ -3030,7 +3082,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       {slash && (
         <div className="kb-be-slash" style={{ left: slash.left, top: slash.top }}
           onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-          <div className="kb-be-slash-head">工具列表</div>
+          <div className="kb-be-slash-head">
+            {slash.query ? '工具列表 · 筛选' : '工具列表'}
+            {slash.query ? <span className="kb-be-slash-query">/{slash.query}</span> : null}
+          </div>
           {filteredSlash.length === 0 ? <div className="kb-be-slash-empty">没有匹配的块类型</div> : filteredSlash.map((item, index) => (
             <button key={item.id} className={`kb-be-slash-item${index === slashIndex ? ' active' : ''}`}
               onMouseEnter={() => setSlashIndex(index)} onClick={() => applySlashItem(item)}>
@@ -3039,7 +3094,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
               <span className="kb-be-slash-hint">{item.hint.split(' ')[0]}</span>
             </button>
           ))}
-          <div className="kb-be-slash-foot">↑↓ 选择 · ↵ 插入 · Esc 关闭</div>
+          <div className="kb-be-slash-foot">↑↓ 选择 · ↵ 插入 · Esc 关闭 · 继续输入自动收起</div>
         </div>
       )}
 

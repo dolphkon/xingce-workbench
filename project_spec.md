@@ -214,6 +214,7 @@ xingce-workbench/
 │   ├── e2e-cross-block-no-highlight.mjs # 无 CSS Custom Highlight API 的 WebView：覆盖层高亮 + 跨块复制/扩展/全选/删除/滚动
 │   ├── e2e-cross-block-realops.mjs   # 跨块选区「真实操作序列」：剪切/剪后即打/反向拖选/Cmd+A 后剪切/复制/十一种退出动作/长文档滚动/连续两轮剪切
 │   ├── e2e-enter-ordered-list.mjs   # Word 风格回车：选区替换/列表续项/空项退出/软换行/斜杠有序列表与持久化
+│   ├── e2e-slash-menu.mjs            # 斜杠工具列表：仅行首 / 触发、继续输入不匹配即自动收起（文字光标零位移）、Esc 后不弹回、行中 / 不弹
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
@@ -239,7 +240,8 @@ src/
 │
 ├── components/                       # 公共组件（8）
 │   ├── ui.tsx                        # Icon（内联 SVG path 表）、Modal、ConfirmDialog、EmptyState
-│   ├── Layout.tsx                    # 顶部导航 + 设置面板 + GitHub/WorkBuddy 同步面板（429 行）
+│   ├── Layout.tsx                    # 顶部导航 + 设置面板 + GitHub/WorkBuddy 同步面板 + DataManagement（411 行）
+│   └── DataManagement.tsx            # 设置面板内数据管理：备份导出 / 导入 / 清空（广播 SYNC_EVENT 刷新）
 │   ├── QuestionNavigator.tsx         # 详情/做题翻页导航（← → 键）
 │   ├── QuestionImages.tsx            # 题目图片统一展示 + 灯箱：多图从左到右横排，object-fit: contain
 │   ├── QuestionStem.tsx              # 【新增】题干统一展示：两列网格（左列类别标签、右列题干+图片），图片与类别标签右侧对齐
@@ -632,7 +634,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 | `/plans` | PlansPage |
 | `*` | Dashboard（兜底） |
 
-Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / 题库管理 / 母题库 / 学习计划，右侧有 GitHub 同步按钮 + 设置面板。知识库侧栏「文档转刷题」链接指向 `/question-bank`。
+Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / 母题库 / 学习计划，右侧仅保留设置面板。2026-12-02 晚将「题库管理」（原顶部导航项）、「数据管理」（原总览页卡片）、「GitHub 同步」（原顶栏按钮）三项统一移入设置：设置面板含快捷入口（题库管理）/ 外观 / 账户 / 数据管理 / GitHub 数据同步五区。知识库侧栏「文档转刷题」链接指向 `/question-bank`。
 
 ---
 
@@ -701,7 +703,7 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 ### 9.2.1 题库后台管理（bank/）【新增】
 
-- **顶部导航入口**：Layout `navItems` 中 `/question-bank`（icon `database`），路由见 8.2。
+- **题库管理入口（2026-12-02 晚移入设置）**：Layout `navItems` 中 `/question-bank` 已移除，改由设置面板「快捷入口」区的 NavLink（icon `database`）进入，点击后自动关闭面板；路由仍见 8.2。
 - **QuestionBankPage.tsx**：顶部「智能组卷」按钮生成套卷并推送到在线刷题；题库列表 + 模块/类别/关键词筛选；「图片识别入库」弹窗——上传≤12 张图片（压缩图存储 + 原图 OCR），支持**点击选择**与 **Ctrl/⌘+V 粘贴截图**（弹窗打开时 document `paste` 监听，剪贴板图片经 `addImageFiles` 压缩入列，500ms 防抖后自动调用 `parseImagesToBank` 开始识别；连续粘贴多张只识别一次）；`runParse(batch?)` 读 `draftImagesRef` 镜像 + `parsingRef` 防重，避免异步闭包拿到旧 state；实时进度（OCR 0~35%、LLM 35~92%、规则兜底 92~100%）→ 识别结果预览（每题展示类别/模块/答案/题干/选项）→ 「确认入库」批量 `put('bank')`；「导出 JSON」；每题「查看 JSON」「编辑」「删除」「推送到错题」。
 - **BankForm.tsx**：手动新增/编辑——类别（单选/多选）、模块（六大固定）、材料（富文本编辑器）、题干、4 选项（支持 `SymbolPicker` 插入 1、2、3 或 ①②③ 等序号）、答案（>1 字母自动判多选）、解析、来源；失焦 `formatQuestionText`。**2026-11-30 与错题库编辑页解耦**：移除「题目图片上传区」（图片字段保留只读，不丢老题数据），材料工具栏通过 `showOrderedList={false}` 隐藏「有序列表 1.」工具（MistakeForm 不受影响仍保留），来源字段用 `cleanBankSource` 剥掉「官方答案/AI答案待核对」等状态后缀。
 - **材料富文本（适配图形推理/资料分析图表题）**：
@@ -744,12 +746,12 @@ Layout 顶部导航含 7 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **mothers/**：MothersPage（搜索/模块筛选，展开看解题思路/关键要点/关联错题）；MotherForm（316 行，题干 OCR + 三级分类 + 模范答案 + 关键要点）；MotherDetail（191 行）。
 - **categories/**：CategoryManager（Modal 内管理模块/题型/考点，含「题型对应考点」配置）；CategoryFields（linkMother 开关控制是否按题型选考点）。
 - **plans/**：PlansPage（周历 + 4 概览 tile + 5 视图 + 任务卡 + FAB）；PlanForm（模式/7 模块彩色选择/子任务/预计时长/日期/优先级）；PlanTimer（SVG 圆环进度 + 开始/暂停/完成 + ±5 分钟 + 补录 + 子任务状态）；PlanStats（6 统计卡 + 近 7 天柱状图 + 模块投入条 + 模式分布）。
-- **dashboard/Dashboard.tsx**：5 统计卡 + 4 模块入口 + 最近 5 错题 + 数据管理区；备份导出 `行测工作台备份-YYYY-MM-DD.json`（version:3）、导入、清空（二次确认）。
+- **dashboard/Dashboard.tsx**：5 统计卡 + 4 模块入口 + 最近 5 错题；原数据管理区 2026-12-02 晚移入设置面板 `DataManagement.tsx`，操作后广播 `SYNC_EVENT` 让总览统计即时刷新。备份导出 `行测工作台备份-YYYY-MM-DD.json`（version:3）、导入、清空（二次确认）能力不变。
 
 ### 9.5 公共组件
 
 - **ui.tsx**：`Icon` 内联 SVG path 字典（约 45 个图标名，缺省 file）、`Modal`（Esc/遮罩关闭，wide=900px）、`ConfirmDialog`、`EmptyState`。
-- **Layout.tsx**（429 行）：顶部导航（粉笔风 `.topbar/.topnav`）；`GithubConfigModal`（粘贴 Fine-grained PAT → 自动识别用户/建私有仓库/建 data 分支）；`GithubSyncPanel`；`WorkbuddySyncPanel`（微信扫码，仅 CLOUD_AVAILABLE 显示）；`TopbarSync`；`AppearanceSettings`（主题日/夜 + 三档字号）；`SettingsPanel`（外观 + 账户 + GitHub 三区）。
+- **Layout.tsx**（411 行）：顶部导航（粉笔风 `.topbar/.topnav`，6 项，右侧仅设置按钮）；`GithubConfigModal`（粘贴 Fine-grained PAT → 自动识别用户/建私有仓库/建 data 分支）；`GithubSyncPanel`；`WorkbuddySyncPanel`（微信扫码，仅 CLOUD_AVAILABLE 显示）；`AppearanceSettings`（主题日/夜 + 三档字号）；`SettingsPanel`（快捷入口 + 外观 + 账户 + 数据管理 + GitHub 五区）。`TopbarSync` 2026-12-02 晚移除，同步统一走设置面板。
 - **QuestionNavigator / QuestionImages / ImageLightbox**：翻页导航；图片题干下方从左到右横排（`flex-wrap`）、与题干文字左对齐，`object-fit: contain` 完整显示（不裁切图形推理选项）+ 灯箱（缩放/下载/Esc）。
 - **QuestionStem**：题干统一展示——两列网格 `grid-template-columns: auto minmax(0,1fr)`：左列类别标签（`.stem-category` 单选题蓝 / `.stem-category-multi` 多选题橙），右列题干文字 + 图片（`.stem-images`），因此图片落在类别标签右侧并与题干文字同起点；类别取 `questionCategory(answer)` 或显式 `category`。供 MistakeDetail、PracticePage（做题/报告）、PaperExamRunner（做题/报告）、MotherDetail 复用，图片由 `images` prop 直接传入，不再单独渲染。
 
@@ -781,7 +783,7 @@ font-family: -apple-system, "PingFang SC", ...
 
 | 前缀 | 用途 |
 |---|---|
-| `.topbar/.topnav/.topbar-sync/.settings-panel` | 顶部导航与设置 |
+| `.topbar/.topnav/.settings-panel/.settings-link/.settings-data-management` | 顶部导航与设置（`.topbar-sync` 已退役） |
 | `.btn/.modal/.card/.form-field/.chip/.notice/.segmented/.empty-state` | 通用 UI |
 | `.question-text/.question-images/.be-lightbox` | 题目与图片 |
 | `.kb-*`（旧）/ `.fw-*`（新） | 知识库工作台 |
@@ -862,7 +864,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 22 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 23 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -891,6 +893,8 @@ PORT=5173 npm run dev
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
 - 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 21 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/跨块高亮收尾/有序列表编号/回车逻辑与斜杠有序列表/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与浏览器默认右键/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 最新全量验证（2026-12-04 · 斜杠工具列表弹窗与隐藏语义收紧）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **23/23**。本轮改动（`BlockEditor.tsx`）：①触发条件由「任意位置 `/`」收紧为「`/` 必须是该行首字符」（`before.slice(0, slashIdx).trim() === ''`），正文中 `24/7`、`a/b`、路径、正则不再误弹；②弹出后继续输入与任何工具名都不匹配的字符（如 `/标a`）立即自动收起，且**绝不挪动光标**（早期实现会在关窗时 `setCaretAtTextOffset` 把光标挪到 `/` 之后，导致 `/24` 渲染成 `/42`）；③`SlashState` 增加 `tokenStart/tokenEnd` 记录查询词在块纯文本中的区间，替换掉原先 `slashOffset + 1 + query.length` 的推算；④`textBeforeCaret` 改为按节点顺序显式累加，替代在文本节点末尾会失真的 `Range.toString()`；⑤Esc / 点空白主动关窗记抑制点 `slashDismissRef = { blockId, query }`，按「查询词内容前缀」抑制（`query.startsWith(dismissedQuery)`），长度变短或换词即解除；**空查询词不记抑制点**（`startsWith('')` 恒真会永久封死该块菜单）；⑥弹窗头部显示「工具列表 · 筛选 /查询词」，底部提示改为「↑↓ 选择 · ↵ 插入 · Esc 关闭 · 继续输入自动收起」。新增 `scripts/e2e-slash-menu.mjs`（9 组场景）接入 runner；受新语义影响同步修正 `e2e-editor-placeholder.mjs`/`e2e-editor-outline-context.mjs`/`e2e-enter-ordered-list.mjs`/`e2e-editor-images-outline.mjs`（块清空改用 `innerHTML='' + dispatch input`，行中斜杠改为断言不弹）。
+
 - 最新全量验证（2026-12-03 · 跨块剪切与跨块格式化修复）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **22/22**。本轮经实测定位并修复：①跨块剪切失败（Chrome 在派发 `cut` 之前已执行原生删除，`onCopy` 改为先取文本与分段再 preventDefault 接管，剪后光标回原起点可继续输入）；②Cmd+A 在焦点离开编辑器后失效（引入 `focusInDoc` 判定并接管原生）；③⌘/Ctrl+方向键后高亮残留；④滚动后高亮残留（改为「选区完全移出视口才收回，否则仅重绘」）；⑤跨块选区下工具栏加粗/清除格式空跑（`execFormatAcross` 按 `rangeSegments` 逐块临时挪原生选区执行 `execCommand`，`clearFormatInBlock` 抽出复用）。新增 `e2e-cross-block-realops.mjs` 覆盖真实操作序列。
 - `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条 30×30 等大 + 折叠按钮主色底醒目 + 无侧栏在线题库入口、文件夹右键 8 项管理菜单、文档右键仅「复制路径/导出.md/删除」、文件夹/未分类/文档行内无操作按钮、选中态无蓝色左边线、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠含有序列表、右键 `contextmenu` 未被拦截且无自定义菜单、浏览器默认复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留；`e2e-editor-typora.mjs` 覆盖标题文本居中且位于画布内、顶部/底部冗余信息为 0、FlowUs 排版参数（字号 ≥15、行距比 ≥1.7、段落顶格 `text-indent=0`、段间距 ≥4、标题/块间距、页边距 ≥40、编辑器内边距 ≥2）、标题与正文编辑重载持久化、悬停删除入口与确认框。`e2e-editor-outline-context.mjs` 与 `e2e-sidebar-collapse.mjs` 的拖拽选字起点按实际 `text-indent` 动态计算（顶格时为 0），取消缩进后仍可从文字开头拖选。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
@@ -1295,3 +1299,5 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 6. **工具栏 `selectionchange` 回声保护**：`applyCrossSelection` 里的 `syncNativeCaret` 会立刻补发一条 `selectionchange`，把刚设的 toolbar 置空；改为 `setTimeout(…, 0)` 延后一拍，并在 `selectionchange` handler 里 `if (crossRangeRef.current) return` — 自绘选区期间的回声不得关工具栏。
 
 回归：新增 `scripts/e2e-cross-block-realops.mjs`（不测孤立动作，而按用户真实操作顺序连贯验证：跨块剪切 + 剪后立即打字、反向拖选剪切、Cmd+A → Cmd+X、点标题后再 Cmd+A、拖选复制、11 种退出动作、Esc 后重拖、连续两轮剪切、25 段长文档滚动）。`npm run test:all` **22/22 全绿**。
+
+**再再再再再本轮（2026-12-02 23:15 · 三个管理入口移入设置）**：按用户要求把「题库管理 / 数据管理 / 同步中」从主界面收进设置面板。① 顶部导航 `navItems` 移除 `/question-bank`，设置面板新增「快捷入口」区 NavLink，点击后自动关闭面板，路由与功能不变；② 总览页「数据管理」卡片整体移到设置面板，逻辑抽成 `src/components/DataManagement.tsx`（导出备份 / 导入备份 / 清空数据 + 二次确认），操作后 `emitSyncApplied()` 广播 `SYNC_EVENT` 让总览等已挂载页面即时刷新统计，不再依赖页面自身 `refreshAll`；③ 顶栏 `TopbarSync` 组件（GitHub 同步按钮 / 同步中）移除，同步统一走设置面板已有的「GitHub 数据同步」区（含立即同步 / 上传 / 恢复 / 断开）。CSS 新增 `.settings-link/.settings-data-actions/.settings-data-danger/.settings-hint/.settings-notice`；旧 `.topbar-sync` 样式保留但已无使用点。验证：`typecheck`、`test:refine`（15 项）、`build` 全绿；关键 E2E `e2e-bank-sets.mjs` 通过；Playwright 实测顶部 6 项导航、顶栏仅设置按钮、设置面板五区齐全、快捷入口跳转并关闭面板、清空二次确认、390px 无横向溢出、无 JS 报错。

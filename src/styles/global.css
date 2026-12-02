@@ -975,6 +975,8 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 
 .kb-be-slash { position: fixed; z-index: 1400; width: 300px; max-height: 380px; overflow-y: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 36px rgba(15, 23, 42, .18); }
 .kb-be-slash-head, .kb-be-slash-foot { padding: 6px 9px; font-size: calc(10px * var(--font-scale)); color: var(--text-light); letter-spacing: .4px; }
+.kb-be-slash-head { display: flex; align-items: center; gap: 6px; }
+.kb-be-slash-query { margin-left: auto; padding: 1px 6px; border-radius: 4px; background: var(--primary-light); color: var(--primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; }
 .kb-be-slash-foot { border-top: 1px solid var(--border); margin-top: 4px; }
 .kb-be-slash-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--text); font-size: calc(13px * var(--font-scale)); cursor: pointer; }
 .kb-be-slash-item:hover, .kb-be-slash-item.active { background: var(--primary-light); color: var(--primary); }
@@ -1867,6 +1869,24 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .settings-row + .settings-row { margin-top: 10px; }
 .settings-row > span { font-size: calc(12px * var(--font-scale)); font-weight: 600; color: var(--text-muted); }
 .settings-segmented button { padding: 6px 10px; }
+.settings-link {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-muted); color: var(--text); text-decoration: none;
+  font-size: calc(12px * var(--font-scale)); font-weight: 600;
+  transition: border-color .15s, color .15s;
+}
+.settings-link:hover { border-color: var(--primary); color: var(--primary); }
+.settings-link svg:last-child { margin-left: auto; opacity: .6; }
+.settings-data-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-data-actions .btn { flex: 1 1 auto; justify-content: center; }
+.settings-data-danger { color: var(--danger); }
+.settings-hint { margin: 8px 0 0; color: var(--text-light); font-size: calc(11px * var(--font-scale)); }
+.settings-notice {
+  margin-top: 8px; padding: 7px 9px; border-radius: 7px;
+  background: var(--primary-light); color: var(--primary-dark);
+  font-size: calc(11px * var(--font-scale)); cursor: pointer;
+}
 
 @media (max-width: 900px) {
   .topbar { padding: 0 12px; overflow: hidden; }

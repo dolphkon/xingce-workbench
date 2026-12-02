@@ -6,13 +6,13 @@ import { FONT_CHANGE_EVENT, FONT_SIZES, initFontSize, setFontIndex } from '../li
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../lib/theme'
 import { GITHUB_DEFAULTS, tokenCreateUrl, type GitHubConfig } from '../lib/github'
 import { Icon, Modal } from './ui'
+import DataManagement from './DataManagement'
 
 const navItems = [
   { to: '/', label: '总览', icon: 'home', end: true },
   { to: '/mistakes', label: '错题库', icon: 'target', end: false },
   { to: '/knowledge', label: '知识库', icon: 'book', end: false },
   { to: '/online-practice', label: '在线刷题', icon: 'play', end: false },
-  { to: '/question-bank', label: '题库管理', icon: 'database', end: false },
   { to: '/mothers', label: '母题库', icon: 'layers', end: false },
   { to: '/plans', label: '学习计划', icon: 'calendar', end: false },
 ]
@@ -255,35 +255,6 @@ function WorkbuddySyncPanel() {
   )
 }
 
-function TopbarSync() {
-  const { configured, syncing, sync, openConfig } = useGitHubSync()
-  if (configured) {
-    return (
-      <button
-        className="topbar-sync github"
-        onClick={() => void sync(true)}
-        disabled={syncing}
-        title={syncing ? '正在同步到 GitHub' : '立即同步到 GitHub'}
-        aria-label={syncing ? '正在同步到 GitHub' : '立即同步到 GitHub'}
-      >
-        <Icon name="github" size={17} />
-        <span>{syncing ? '同步中' : 'GitHub 同步'}</span>
-      </button>
-    )
-  }
-  return (
-    <button
-      className="topbar-sync github"
-      onClick={openConfig}
-      title="连接 GitHub 以跨设备同步数据"
-      aria-label="连接 GitHub"
-    >
-      <Icon name="github" size={17} />
-      <span>连接 GitHub</span>
-    </button>
-  )
-}
-
 function GlobalGithubConfigModal() {
   const { config, configOpen, closeConfig, saveConfig, connect } = useGitHubSync()
   if (!configOpen) return null
@@ -353,6 +324,13 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
           <button className="icon-btn" onClick={onClose} title="关闭设置" aria-label="关闭设置"><Icon name="x" size={17} /></button>
         </div>
         <div className="settings-section">
+          <div className="settings-section-title">快捷入口</div>
+          <NavLink to="/question-bank" className="settings-link" onClick={onClose}>
+            <Icon name="database" size={15} /> 题库管理
+            <Icon name="chevron" size={14} />
+          </NavLink>
+        </div>
+        <div className="settings-section">
           <div className="settings-section-title">外观</div>
           <AppearanceSettings />
         </div>
@@ -362,6 +340,10 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             <WorkbuddySyncPanel />
           </div>
         )}
+        <div className="settings-section">
+          <div className="settings-section-title">数据管理</div>
+          <DataManagement />
+        </div>
         <div className="settings-section">
           <div className="settings-section-title"><Icon name="github" size={15} /> GitHub 数据同步</div>
           <GithubSyncPanel />
@@ -411,11 +393,10 @@ export default function Layout() {
             ))}
           </nav>
           <div className="topbar-right">
-            <TopbarSync />
             <button
               className={`topbar-settings${settingsOpen ? ' active' : ''}`}
               onClick={() => setSettingsOpen((value) => !value)}
-              title="设置（外观与同步）"
+              title="设置（入口、外观、数据管理与同步）"
               aria-label="设置"
             >
               <Icon name="settings" size={18} />
