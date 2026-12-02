@@ -314,7 +314,20 @@ export default function KnowledgePage() {
 
   const copyPath = (text: string) => copyText(text)
 
-  /** 右键菜单「下载」：文件类直接下载原文件，文本文档导出 Markdown */
+  /** 右键菜单通用动作：复制当前目标路径 / 删除当前目标 */
+  const menuCopyPath = () => {
+    setTreeMenu(null)
+    void copyPath(menuFolder
+      ? folderPath(menuFolder.id, folders)
+      : `${folderPath(menuDoc?.folderId, folders)} / ${menuDoc?.title || menuDoc?.fileName || '未命名'}`)
+  }
+  const menuDelete = () => {
+    setTreeMenu(null)
+    if (menuFolder) setFolderDeleting(menuFolder)
+    else if (menuDoc) setDeletingDoc(menuDoc)
+  }
+
+  /** 右键菜单「导出」：文件类直接下载原文件，文本文档导出 Markdown */
   const downloadDoc = (doc: KnowledgeDoc) => {
     if (doc.kind === 'file' && doc.fileData) {
       const anchor = document.createElement('a')
@@ -509,12 +522,6 @@ export default function KnowledgePage() {
     refresh()
   }
 
-  const openRenameDoc = (doc: KnowledgeDoc) => {
-    setRenamingDoc(doc)
-    setRenameValue(doc.title)
-    setMoveTarget(doc.folderId && folderById.has(doc.folderId) ? doc.folderId : UNCATEGORIZED_ID)
-  }
-
   const handleRenameDoc = async () => {
     if (!renamingDoc || !renameValue.trim()) return
     const target = moveTarget === UNCATEGORIZED_ID ? undefined : moveTarget
@@ -606,13 +613,6 @@ export default function KnowledgePage() {
             <Icon name={isOpen ? 'folderopen' : 'folder'} size={14} /> <span>{folder.name}</span>
           </button>
           <span className="fw-count">{subtreeCounts.get(folder.id) ?? 0}</span>
-          <span className={`fw-row-ops${treeMenu?.id === folder.id ? ' menu-open' : ''}`}>
-            <button title={`在「${folder.name}」中新建文档`} onClick={(event) => { event.stopPropagation(); void openNewDoc(folder.id) }}><Icon name="file" size={12} /></button>
-            <button title="更多操作" onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              openTreeMenu('folder', folder.id, rect.left, rect.bottom)
-            }}><Icon name="more" size={13} /></button>
-          </span>
         </div>
         {isOpen && (
           <div className="fw-tree-children">
@@ -682,7 +682,6 @@ export default function KnowledgePage() {
                   <button onClick={() => { setMobileMenuOpen(false); void openNewDoc() }}><Icon name="notepad" size={15} /> 新建文档</button>
                   <button onClick={() => { setMobileMenuOpen(false); openCreateFolder() }}><Icon name="folderplus" size={15} /> 新建文件夹</button>
                   <Link to="/" onClick={() => { setMobileMenuOpen(false); setSidebarOpen(false) }}><Icon name="home" size={15} /> 返回总览</Link>
-                  <Link to="/question-bank" onClick={() => { setMobileMenuOpen(false); setSidebarOpen(false) }}><Icon name="play" size={15} /> 在线题库</Link>
                 </div>
               )}
             </div>
@@ -700,8 +699,10 @@ export default function KnowledgePage() {
                   onClick={() => setShowDocNodes((prev) => !prev)}><Icon name="panels" size={16} /></button>
                 <button title="折叠全部文件夹" onClick={() => setExpanded(new Set())}><Icon name="collapse" size={16} /></button>
               </div>
-              <button className="fw-side-toggle" onClick={toggleSidebar} title={sidebarOpen ? '收起文件栏' : '展开文件栏'}>
-                <Icon name={sidebarOpen ? 'back' : 'chevron'} size={15} />
+              <button className="fw-side-toggle" onClick={toggleSidebar}
+                title={sidebarOpen ? '收起文件栏' : '展开文件栏'}
+                aria-label={sidebarOpen ? '收起文件栏' : '展开文件栏'}>
+                <Icon name={sidebarOpen ? 'back' : 'chevron'} size={18} />
               </button>
             </div>
             <div className="fw-side-search">
@@ -709,9 +710,6 @@ export default function KnowledgePage() {
               <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索文档…" aria-label="搜索文档" />
               {keyword && <button title="清空" onClick={() => setKeyword('')}><Icon name="x" size={13} /></button>}
             </div>
-            <Link className="fw-side-online-practice" to="/question-bank" title="进入在线题库">
-              <Icon name="play" size={15} /> 在线题库 <Icon name="chevron" size={13} />
-            </Link>
             <div className="fw-tree">
               {keyword.trim() ? (
                 <>
@@ -729,9 +727,6 @@ export default function KnowledgePage() {
                   <div className={`fw-root-row${selected === UNCATEGORIZED_ID ? ' active' : ''}`}>
                     <button onClick={() => setSelected(UNCATEGORIZED_ID)}><Icon name="folder" size={14} /> <span>未分类</span></button>
                     <span className="fw-count">{uncategorizedCount}</span>
-                    <span className="fw-row-ops">
-                      <button title="在未分类中新建文档" onClick={() => void openNewDoc(null)}><Icon name="file" size={12} /></button>
-                    </span>
                   </div>
                   {selected === UNCATEGORIZED_ID && showDocNodes && <div className="fw-tree-section">未分类文档</div>}
                   {selected === UNCATEGORIZED_ID
@@ -755,7 +750,7 @@ export default function KnowledgePage() {
 
       {sidebarOpen && <div className="fw-side-backdrop" onClick={toggleSidebar} aria-hidden="true" />}
       {!sidebarOpen && (
-        <button className="fw-side-restore" onClick={toggleSidebar} title="展开文件栏"><Icon name="chevron" size={14} /></button>
+        <button className="fw-side-restore" onClick={toggleSidebar} title="展开文件栏" aria-label="展开文件栏"><Icon name="chevron" size={16} /></button>
       )}
 
       <main className={`fw-main${activeDoc?.kind === 'file' && activeDoc.fileData ? ' flat-file' : ''}`}>
@@ -846,55 +841,54 @@ export default function KnowledgePage() {
         </Modal>
       )}
 
-      {/* 右键菜单只保留文件浏览与文档操作：去掉白板/副本/范围查找/收藏等无效入口 */}
+      {/* 文件夹右键保留管理项；文档右键仅保留复制路径 / 导出.md / 删除 */}
       {treeMenu && (menuFolder || menuDoc) && (
         <div className="fw-tree-menu" style={{ left: treeMenu.left, top: treeMenu.top }}
           onClick={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
-          <button data-menu-item="new-note" onClick={() => { setTreeMenu(null); void openNewDoc(menuFolder?.id ?? menuDoc?.folderId ?? null) }}>
-            <Icon name="notepad" size={14} /> 新建笔记
-          </button>
-          <button data-menu-item="new-folder" onClick={() => { setTreeMenu(null); openCreateFolder(menuFolder?.id ?? menuDoc?.folderId ?? null) }}>
-            <Icon name="folderplus" size={14} /> 新建文件夹
-          </button>
-          {menuFolder && (
-            <button data-menu-item="upload" onClick={() => startFolderUpload(menuFolder.id)}>
-              <Icon name="upload" size={14} /> 上传本地文件
-            </button>
+          {menuFolder ? (
+            <>
+              <button data-menu-item="new-note" onClick={() => { setTreeMenu(null); void openNewDoc(menuFolder.id) }}>
+                <Icon name="notepad" size={14} /> 新建笔记
+              </button>
+              <button data-menu-item="new-folder" onClick={() => { setTreeMenu(null); openCreateFolder(menuFolder.id) }}>
+                <Icon name="folderplus" size={14} /> 新建文件夹
+              </button>
+              <button data-menu-item="upload" onClick={() => startFolderUpload(menuFolder.id)}>
+                <Icon name="upload" size={14} /> 上传本地文件
+              </button>
+              <button data-menu-item="move-folder" onClick={() => {
+                setMovingFolder(menuFolder)
+                setMoveFolderTarget(normalizeParentId(menuFolder.parentId) ?? '')
+                setTreeMenu(null)
+              }}><Icon name="folder" size={14} /> 将文件夹移动到…</button>
+              <div className="fw-menu-sep" />
+              <button data-menu-item="copy-path" onClick={menuCopyPath}>
+                <Icon name="link" size={14} /> 复制路径
+              </button>
+              <button data-menu-item="copy-link" onClick={() => void copyPath(menuFolder.name)}>
+                <Icon name="copy" size={14} /> 复制 Markdown 链接
+              </button>
+              <div className="fw-menu-sep" />
+              <button data-menu-item="rename" onClick={() => { setTreeMenu(null); openRenameFolder(menuFolder) }}>
+                <Icon name="edit" size={14} /> 重命名
+              </button>
+              <button data-menu-item="delete" className="danger" onClick={menuDelete}>
+                <Icon name="trash" size={14} /> 删除
+              </button>
+            </>
+          ) : (
+            <>
+              <button data-menu-item="copy-path" onClick={menuCopyPath}>
+                <Icon name="link" size={14} /> 复制路径
+              </button>
+              <button data-menu-item="download" onClick={() => { setTreeMenu(null); if (menuDoc) downloadDoc(menuDoc) }}>
+                <Icon name="download" size={14} /> 导出.md
+              </button>
+              <button data-menu-item="delete" className="danger" onClick={menuDelete}>
+                <Icon name="trash" size={14} /> 删除
+              </button>
+            </>
           )}
-          {menuFolder && (
-            <button data-menu-item="move-folder" onClick={() => {
-              setMovingFolder(menuFolder)
-              setMoveFolderTarget(normalizeParentId(menuFolder.parentId) ?? '')
-              setTreeMenu(null)
-            }}><Icon name="folder" size={14} /> 将文件夹移动到…</button>
-          )}
-          <div className="fw-menu-sep" />
-          <button data-menu-item="copy-path" onClick={() => void copyPath(menuFolder
-            ? folderPath(menuFolder.id, folders)
-            : `${folderPath(menuDoc?.folderId, folders)} / ${menuDoc?.title || menuDoc?.fileName || '未命名'}`)}>
-            <Icon name="link" size={14} /> 复制路径 <Icon name="chevron" size={12} className="fw-menu-arrow" />
-          </button>
-          <button data-menu-item="copy-link" onClick={() => void copyPath(menuFolder
-            ? menuFolder.name
-            : `[${menuDoc?.title || menuDoc?.fileName || '未命名'}](${window.location.origin}${window.location.pathname}#/knowledge?doc=${menuDoc?.id})`)}>
-            <Icon name="copy" size={14} /> 复制 Markdown 链接
-          </button>
-          {menuDoc && (
-            <button data-menu-item="download" onClick={() => downloadDoc(menuDoc)}>
-              <Icon name="download" size={14} /> 下载
-            </button>
-          )}
-          <div className="fw-menu-sep" />
-          <button data-menu-item="rename" onClick={() => {
-            setTreeMenu(null)
-            if (menuFolder) openRenameFolder(menuFolder)
-            else if (menuDoc) openRenameDoc(menuDoc)
-          }}><Icon name="edit" size={14} /> 重命名</button>
-          <button data-menu-item="delete" className="danger" onClick={() => {
-            setTreeMenu(null)
-            if (menuFolder) setFolderDeleting(menuFolder)
-            else if (menuDoc) setDeletingDoc(menuDoc)
-          }}><Icon name="trash" size={14} /> 删除</button>
         </div>
       )}
 

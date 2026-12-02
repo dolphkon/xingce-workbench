@@ -1071,31 +1071,20 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 }
 html[data-theme='dark'] .fw-sidebar { --tree-line: #3a3a3a; --tree-hover: #2c2c2c; --tree-active: #23364f; }
 .fw-sidebar.collapsed { width: 0; flex-basis: 0; border-right: 0; }
-.fw-side-head { height: 48px; flex: 0 0 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; }
+.fw-side-head { height: 50px; flex: 0 0 50px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; }
 .fw-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: calc(16px * var(--font-scale)); color: var(--text); }
-.fw-side-toggle { width: 26px; height: 26px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-light); border-radius: 6px; cursor: pointer; }
-.fw-side-toggle:hover { background: var(--tree-hover); color: var(--text); }
+.fw-side-toggle { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border: 1px solid var(--primary-light); background: var(--primary-light); color: var(--primary); border-radius: 7px; cursor: pointer; padding: 0; transition: background .12s, color .12s; }
+.fw-side-toggle:hover { background: var(--primary); color: #fff; }
 .fw-side-search { margin: 4px 12px 10px; height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; color: var(--text-light); }
 .fw-side-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: calc(12px * var(--font-scale)); color: var(--text); }
 .fw-side-search input::placeholder { color: var(--text-light); }
 .fw-side-search button { border: 0; background: transparent; color: var(--text-light); padding: 0; display: grid; place-items: center; cursor: pointer; }
 /* Obsidian 文件资源管理器顶部工具条：等宽图标按钮，选中态浅灰底 */
-.fw-side-tools { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 1px; }
-.fw-side-tools > button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-light); cursor: pointer; padding: 0; }
+.fw-side-tools { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
+.fw-side-tools > button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--text-light); cursor: pointer; padding: 0; }
 .fw-side-tools > button:hover { background: var(--tree-hover); color: var(--text); }
 .fw-side-tools > button.active { background: var(--tree-hover); color: var(--text); }
-.fw-new-doc, .fw-new-folder { width: 26px !important; height: 26px !important; background: transparent !important; color: var(--text-light) !important; border: 0 !important; }
-.fw-side-online-practice {
-  display: flex; align-items: center; gap: 8px;
-  margin: 0 12px 10px; padding: 9px 11px;
-  border: 1px solid var(--primary-light); border-radius: 7px;
-  background: var(--primary-light); color: var(--primary);
-  font-size: calc(13px * var(--font-scale)); font-weight: 600;
-  text-decoration: none;
-}
-.fw-side-online-practice:hover { background: #e4efff; border-color: var(--primary); }
-.fw-side-online-practice svg:last-child { margin-left: auto; }
-html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
+.fw-new-doc, .fw-new-folder { width: 30px !important; height: 30px !important; background: transparent !important; color: var(--text-light) !important; border: 0 !important; }
 .fw-search-scope { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: -2px 12px 8px; padding: 4px 8px; border-radius: 6px; background: var(--tree-active); color: var(--primary); font-size: calc(11px * var(--font-scale)); }
 .fw-search-scope button { border: 0; background: transparent; color: inherit; padding: 0; display: grid; place-items: center; cursor: pointer; }
 .fw-tree { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 16px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
@@ -1105,11 +1094,10 @@ html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
 .fw-tree-empty { padding: 14px 10px; font-size: calc(12px * var(--font-scale)); color: var(--text-light); }
 .fw-root-row, .fw-folder-row, .fw-doc-row { display: flex; align-items: center; gap: 3px; height: 26px; border-radius: 5px; padding-right: 5px; color: var(--text-muted); font-size: calc(12.5px * var(--font-scale)); line-height: 1.4; }
 .fw-root-row:hover, .fw-folder-row:hover, .fw-doc-row:hover { background: var(--tree-hover); color: var(--text); }
-.fw-root-row.active, .fw-folder-row.active, .fw-doc-row.active { background: var(--tree-active); color: var(--primary); font-weight: 600; box-shadow: inset 2px 0 0 var(--primary); }
+.fw-root-row.active, .fw-folder-row.active, .fw-doc-row.active { background: var(--tree-active); color: var(--text); }
 .fw-root-row > button:first-child, .fw-folder-name, .fw-doc-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit; font-size: calc(12.5px * var(--font-scale)); text-align: left; padding: 0; cursor: pointer; overflow: hidden; }
 .fw-root-row > button:first-child span, .fw-folder-name span, .fw-doc-row-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-root-row > button:first-child svg, .fw-folder-name svg, .fw-doc-row-main svg { flex: 0 0 auto; color: var(--text-light); }
-.fw-root-row.active svg, .fw-folder-row.active svg, .fw-doc-row.active svg { color: var(--primary); }
 .fw-folder-row { padding-left: 4px; }
 .fw-tree-branch { position: relative; }
 /* Obsidian 式层级引导线：挂在每个展开目录的子节点容器上，随 --depth 精确对齐 */
@@ -1119,10 +1107,6 @@ html[data-theme='dark'] .fw-side-online-practice:hover { background: #1d3555; }
 .fw-caret:hover { color: var(--text); background: var(--tree-hover); }
 .fw-caret.open { transform: rotate(90deg); }
 .fw-count { font-size: calc(10px * var(--font-scale)); color: var(--text-light); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-.fw-row-ops { position: relative; display: flex; gap: 1px; opacity: 0; flex: 0 0 auto; transition: opacity .12s; }
-.fw-root-row:hover .fw-row-ops, .fw-folder-row:hover .fw-row-ops, .fw-doc-row:hover .fw-row-ops, .fw-row-ops.menu-open { opacity: 1; }
-.fw-row-ops > button { width: 19px; height: 20px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-light); border-radius: 4px; padding: 0; cursor: pointer; }
-.fw-row-ops > button:hover { background: var(--tree-hover); color: var(--text); }
 /* Obsidian 风格右键菜单：白底浮层 + 细分隔线分组 + 末项危险色 */
 .fw-tree-menu { position: fixed; z-index: 1400; width: 224px; padding: 6px; background: #fff; border: 1px solid #e6e6e3; border-radius: 10px; box-shadow: 0 16px 40px rgba(15, 23, 42, .18); display: flex; flex-direction: column; }
 .fw-tree-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; color: #333; font-size: calc(12.5px * var(--font-scale)); text-align: left; cursor: pointer; white-space: nowrap; }
@@ -1137,7 +1121,8 @@ html[data-theme='dark'] .fw-tree-menu button { color: var(--text); }
 html[data-theme='dark'] .fw-tree-menu button:hover { background: var(--surface-muted); }
 html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
 .fw-side-foot { padding: 10px 14px; border-top: 1px solid var(--border); }
-.fw-side-restore { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 20; width: 16px; height: 46px; border: 1px solid var(--border); border-left: 0; border-radius: 0 7px 7px 0; background: var(--surface); color: var(--text-muted); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-sm); }
+.fw-side-restore { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 20; width: 22px; height: 56px; border: 1px solid var(--primary-light); border-left: 0; border-radius: 0 8px 8px 0; background: var(--primary-light); color: var(--primary); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-sm); transition: background .12s, color .12s; }
+.fw-side-restore:hover { background: var(--primary); color: #fff; }
 .fw-side-mobile-close { display: none; }
 .fw-side-backdrop { display: none; }
 .fw-mobile-bar { display: none; }
@@ -1321,7 +1306,7 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   /* 左侧文档管理抽屉：参考移动端会话列表的时间分组与底部账户条。 */
   .fw-sidebar { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: min(84vw, 390px); flex-basis: min(84vw, 390px); box-shadow: 12px 0 32px rgba(15, 23, 42, .18); }
   .fw-sidebar.collapsed { box-shadow: none; }
-  .fw-side-toggle, .fw-side-mobile-close, .fw-side-restore, .fw-side-online-practice, .fw-side-foot { display: none; }
+  .fw-side-toggle, .fw-side-mobile-close, .fw-side-restore, .fw-side-foot { display: none; }
   .fw-side-backdrop { display: block; position: absolute; inset: 0; z-index: 25; background: rgba(15, 23, 42, .38); }
   .fw-mobile-side-head { flex: 0 0 auto; padding: calc(14px + env(safe-area-inset-top)) 14px 8px; }
   .fw-mobile-side-top { display: flex; align-items: center; gap: 8px; }

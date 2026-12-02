@@ -1,4 +1,4 @@
-// 知识库左侧文件树：Obsidian 风格工具栏/右键菜单、层级线、折叠持久化、节点选中
+// 知识库左侧文件树：工具栏/右键菜单、层级线、折叠持久化、节点选中、无行内操作图标
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -22,8 +22,13 @@ const folderRow = page.locator('.fw-folder-row', { hasText: '树测试目录' })
 const folderId = await folderRow.getAttribute('data-folder-id')
 r.folderCreated = Boolean(folderId)
 r.folderSelected = await folderRow.evaluate((el) => el.classList.contains('active'))
+// 选中态仅保留背景高亮，不再有蓝色左边线/蓝字
+r.activeStyle = await folderRow.evaluate((el) => {
+  const s = getComputedStyle(el)
+  return { shadow: s.boxShadow, color: s.color }
+})
 
-// 1b) 右键菜单精简：只保留浏览/文档操作，白板/副本/范围查找/收藏等入口全部移除
+// 1b) 文件夹右键菜单：保留管理项，去掉白板/副本/范围查找/收藏等无效入口
 await folderRow.click({ button: 'right' })
 await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
 r.menuItems = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((els) => els.map((el) => el.dataset.menuItem))
@@ -33,8 +38,11 @@ r.menuRemoved = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll
 await page.keyboard.press('Escape')
 await page.waitForTimeout(80)
 
-// 2) 在文件夹里新建文档，验证文档行出现在展开的层级里
-await folderRow.locator('.fw-row-ops button[title*="新建文档"]').click({ force: true })
+// 2) 文件夹行内已无「新建文档 / 更多操作」，统一走右键菜单
+r.folderRowOps = await folderRow.locator('.fw-row-ops button').count()
+await folderRow.click({ button: 'right' })
+await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
+await page.locator('.fw-tree-menu [data-menu-item="new-note"]').click()
 await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
 await page.waitForTimeout(200)
 r.docUrl = page.url()
@@ -56,7 +64,7 @@ const folderRow2 = page.locator('.fw-folder-row', { hasText: '树测试目录' }
 await page.waitForTimeout(150)
 r.stillCollapsed = await folderRow2.locator('.fw-caret').evaluate((el) => !el.classList.contains('open'))
 
-// 4) 展开后点击文档行打开内容并高亮当前项
+// 4) 展开后点击文档行打开内容并高亮当前项；文档右键仅保留复制路径/导出.md/删除
 await folderRow2.locator('.fw-caret').click()
 await page.waitForTimeout(150)
 const docRow2 = page.locator('.fw-doc-row[data-doc-id]').first()
@@ -64,7 +72,6 @@ await docRow2.locator('.fw-doc-row-main').click()
 await page.waitForTimeout(200)
 r.docActive = await page.locator('.fw-doc-row.active[data-doc-id]').count()
 r.docUrlAfterClick = page.url()
-// 文档行不再显示「重命名 / 三个点」，右键菜单仍保留重命名/删除，并新增「下载」
 r.docRowOps = await page.locator('.fw-doc-row.active .fw-row-ops').count()
 await docRow2.click({ button: 'right' })
 await page.waitForSelector('.fw-tree-menu', { timeout: 4000 })
@@ -72,13 +79,23 @@ r.docMenu = await page.locator('.fw-tree-menu [data-menu-item]').evaluateAll((el
 r.downloadLabel = await page.locator('.fw-tree-menu [data-menu-item="download"]').innerText()
 await page.keyboard.press('Escape')
 
-// 5) 悬停未分类行仍出现「新建文档」按钮（文件夹/根行操作保留）
+// 5) 未分类行内也无「新建文档」按钮
 const uncategorizedRow = page.locator('.fw-root-row', { hasText: '未分类' }).first()
-await uncategorizedRow.hover()
-await page.waitForTimeout(250)
-r.hoverOps = await uncategorizedRow.locator('.fw-row-ops').evaluate((el) => getComputedStyle(el).opacity)
+r.uncategorizedRowOps = await uncategorizedRow.locator('.fw-row-ops button').count()
 
-// 6) 顶部工具栏：排序切换、文档节点显隐、折叠全部
+// 6) 顶部工具栏：5 个按钮等大、折叠按钮醒目（主色底）、无在线题库入口
+r.toolSizes = await page.locator('.fw-side-tools > button').evaluateAll((els) => els.map((el) => {
+  const rect = el.getBoundingClientRect()
+  return `${Math.round(rect.width)}x${Math.round(rect.height)}`
+}))
+r.toggleSize = await page.locator('.fw-side-toggle').evaluate((el) => {
+  const rect = el.getBoundingClientRect()
+  const s = getComputedStyle(el)
+  return { size: `${Math.round(rect.width)}x${Math.round(rect.height)}`, bg: s.backgroundColor, color: s.color }
+})
+r.onlineLinks = await page.locator('.fw-sidebar a[href="/question-bank"]').count()
+
+// 7) 顶部工具栏：排序切换、文档节点显隐、折叠全部
 const sortBtn = page.locator('.fw-side-tools button[title*="排序"]')
 const sortTitleBefore = await sortBtn.getAttribute('title')
 await sortBtn.click()
@@ -96,19 +113,22 @@ console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
   && r.folderCreated && r.folderSelected
+  && r.activeStyle.shadow === 'none'
   && r.docOpened && r.docUnderFolder >= 1
   && r.guideLine.content !== 'none' && r.guideLine.width === '1px'
   && r.collapsedDocCount === 0 && r.stillCollapsed
   && r.docActive === 1 && /[?&]doc=/.test(r.docUrlAfterClick)
-  && r.hoverOps === '1'
+  && r.folderRowOps === 0 && r.docRowOps === 0 && r.uncategorizedRowOps === 0
   && r.toolButtons === 5 && r.menuHasDatabase === 0
   && r.menuRemoved.length === 0
   && ['new-note', 'new-folder', 'upload', 'move-folder', 'copy-path', 'copy-link', 'rename', 'delete']
     .every((item) => r.menuItems.includes(item))
-  && r.docRowOps === 0
-  && ['new-note', 'new-folder', 'copy-path', 'copy-link', 'download', 'rename', 'delete']
-    .every((item) => r.docMenu.includes(item))
-  && r.downloadLabel.trim() === '下载'
+  && r.docMenu.length === 3
+  && ['copy-path', 'download', 'delete'].every((item) => r.docMenu.includes(item))
+  && r.downloadLabel.trim() === '导出.md'
+  && r.onlineLinks === 0
+  && r.toolSizes.every((s) => s === '30x30')
+  && r.toggleSize.size === '30x30' && r.toggleSize.color !== r.toggleSize.bg
   && r.sortToggled && r.docsHidden && r.collapseAllDocs === 0
-console.log(ok ? '\nE2E PASS: Obsidian 风格文件树验证通过' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: 文件树工具栏/右键菜单/行内图标精简验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
