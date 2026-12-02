@@ -1,20 +1,23 @@
-# 本轮改动概览（2026-12-02 晚 · 正文段落顶格）
+# 本轮改动概览（2026-12-02 晚 · 编辑页 FlowUs 式写作视觉）
 
 ## 需求
-知识库文档编辑功能优化正文段落格式：取消正文默认两个空格（首行缩进 2em）的限制，段落改为顶格排版，同时保持段落区分与阅读节奏。
+按 FlowUs 参考图优化知识库编辑页的整体布局与写作视觉：页面布局、背景配色、字间距、行间距、字号、页边距，并保持正文段首零缩进（无「空两格」）。
 
 ## 改动
-- `src/styles/global.css`：`.fw-doc-canvas .kb-be-text .kb-be-content` 的 `text-indent: 2em` 改为 `0`；新增 `.kb-be-text + .kb-be-text { margin-top: 10px }`，用相邻正文块间距替代缩进来区分段落。标题、列表、代码块、大纲与文件类平铺阅读不受影响。
-- `scripts/e2e-editor-typora.mjs`：断言由「缩进 ≥1.8em」改为「`textIndent === 0` + `textGap >= 8`」，种子新增第二个正文块以覆盖段间距， locator 取 `.first()` 避免多段落严格模式冲突。
-- `scripts/e2e-cross-block-selection.mjs`：拖选坐标由字符中心改为外侧边缘，修复段落顶格后首尾字符被浏览器吸附到相邻边界导致的漏选。
-- `scripts/e2e-sidebar-collapse.mjs`、`scripts/e2e-editor-outline-context.mjs`：同步更新选区起点注释。
-- `project_spec.md`：更新正文排版说明、功能状态与历史记录。
+- `src/styles/global.css`
+  - 新增 `--fw-*` 中性灰阶变量：暗色画布 `#191919` / 侧栏与大纲 `#1c1c1c` / 正文 `#d4d4d4` / 边框 `#2e2e2e`；浅色 `#ffffff` / `#f7f7f5` / `#37352f` / `#e9e9e7`。三栏背景统一为 FlowUs 式中性灰，去掉原蓝灰底。
+  - 写作区布局：画布 760→860px、滚动区 padding `56/56/96`→`48/40/80`、标题 34→28px。
+  - 正文排版：基准字号 16→15px × `font-scale`、行距 1.9→1.75、新增字间距 .15px、段距 10→6px、标题上距 24/20/16/12px；段首保持 `text-indent: 0`。
+  - 作用域仅限知识库写作区，文件类平铺、题库/错题与全局其他主题色不受影响。
+- `scripts/e2e-editor-typora.mjs`：断言同步为 FlowUs 参数。
+- `project_spec.md`：更新配色变量、布局/排版说明与验证记录。
 
 ## 验证结果
 - `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **19/19**。
-- 单项复核：`e2e-editor-typora` 实测 `textIndent: 0` / `textGap: 10` / `blockGap: 3` / `headingGap: 22`，编辑与保存重载正常；`e2e-cross-block-selection` 跨块复制、删除与重载持久化全过。
+- 关键 E2E 复核：`e2e-editor-typora` 实测字号 18 / 行距 31.5 / `textIndent: 0` / 段距 6 / 标题上距 20；`e2e-cross-block-selection`、`e2e-sidebar-collapse`、`e2e-editor-outline-context` 全过。
+- 1440×820 深色主题截图与参考图对照：三栏中性深灰统一、正文顶格、行距紧凑。
 
 ## 改动文件
 - `src/styles/global.css`
-- `scripts/e2e-editor-typora.mjs`、`scripts/e2e-cross-block-selection.mjs`、`scripts/e2e-sidebar-collapse.mjs`、`scripts/e2e-editor-outline-context.mjs`
+- `scripts/e2e-editor-typora.mjs`
 - `project_spec.md`、`overview.md`

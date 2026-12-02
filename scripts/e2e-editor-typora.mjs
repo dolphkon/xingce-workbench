@@ -90,9 +90,9 @@ r.errors = errors
 
 const ok = r.titleAlign === 'center' && r.titleInCanvas === 1 && r.centered
   && r.redundant === 0 && r.noHints
-  && r.styles.editorFont >= 16 && r.styles.lineHeight / r.styles.editorFont >= 1.8
-  && r.styles.textIndent === 0 && r.styles.textGap >= 8 && r.styles.blockGap > 0 && r.styles.headingGap >= 18
-  && r.styles.scrollPadTop >= 48 && r.styles.editorPadLeft >= 12
+  && r.styles.editorFont >= 15 && r.styles.lineHeight / r.styles.editorFont >= 1.7
+  && r.styles.textIndent === 0 && r.styles.textGap >= 4 && r.styles.blockGap > 0 && r.styles.headingGap >= 16
+  && r.styles.scrollPadTop >= 40 && r.styles.editorPadLeft >= 2
   && r.titlePersisted === '网站更新明细（已改）' && r.textPersisted && r.listPersisted === 1
   && Number(r.deleteVisible) > 0 && r.confirmVisible > 0 && r.errors.length === 0
 
