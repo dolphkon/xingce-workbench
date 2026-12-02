@@ -19,7 +19,7 @@ type SlashItem = { id: string; name: string; icon: string; hint: string; type: B
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
 const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'docref']
 /** 斜杠菜单里「就地转换当前块」的类型（正文与标题），文字后输入时也转换而不是往下插新块 */
-const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'number']
 
 /** 图片说明区自动写入的文件名不应展示为正文文字；用户手写的说明不受影响 */
 function isGeneratedImageCaption(text: string): boolean {
@@ -101,9 +101,8 @@ const VideoPlayer = memo(function VideoPlayer({ src }: { src: string }) {
 
 /**
  * 斜杠基础块清单（按场景区分）：
- * - 空白块：正文 + 一至六级标题 + 待办/无序列表/引用/代码/表格/分割线 + 可插入项（超链接/图片/文档）
+ * - 空白块：正文 + 一至六级标题 + 待办/无序/有序列表/引用/代码/表格/分割线 + 可插入项（超链接/图片/文档）
  * - 文字后：正文/标题（就地转换当前块）与可插入到文字之后的基础块（超链接/图片/文档）
- * 注：有序列表已从斜杠工具列表移除；历史文档中已有的 number 块仍可正常编辑与导出。
  * 视频/附件仍可通过 Markdown 快捷输入使用；附件弹窗保留以兼容历史文档。
  */
 const SLASH_ITEMS: SlashItem[] = [
@@ -116,6 +115,7 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'h6', name: '六级标题', icon: 'H⁶', hint: 'h6 六级标题', type: 'h6', contexts: ['empty', 'text'] },
   { id: 'todo', name: '待办', icon: '☑', hint: 'todo 待办 任务', type: 'todo', contexts: ['empty'] },
   { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty'] },
+  { id: 'number', name: '有序列表', icon: '1.', hint: 'number 有序 列表 编号', type: 'number', contexts: ['empty', 'text'] },
   { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
   { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code', contexts: ['empty'] },
   { id: 'link', name: '超链接', icon: '↗', hint: 'link 链接 超链接', type: 'link', contexts: ['empty', 'text'] },
@@ -1741,7 +1741,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       const range = crossRangeRef.current
       if (!range) return
       if (event.key === 'Escape') { clearCrossSelection(); return }
-      if (event.key === 'Backspace' || event.key === 'Delete') {
+      // 跨块选区中的回车与 Word 一致：先替换选中内容，避免只在焦点块拆分造成内容重复。
+      if (event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault()
         event.stopPropagation()
         deleteCrossSelection()
@@ -1871,6 +1872,15 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const selection = window.getSelection()
     if (el?.isContentEditable && selection?.rangeCount && selection.anchorNode && el.contains(selection.anchorNode)) {
       const range = selection.getRangeAt(0)
+      // 与 Word 一致：有选区时回车先替换选中文字，再从折叠后的光标处拆分段落。
+      // 不处理会让选中文字同时留在原块与新块（重复内容）。
+      if (!range.collapsed) {
+        range.deleteContents()
+        try {
+          selection.removeAllRanges()
+          selection.addRange(range)
+        } catch { setCaret(el, 0) }
+      }
       const tailRange = document.createRange()
       tailRange.setStart(range.endContainer, range.endOffset)
       tailRange.setEnd(el, el.childNodes.length)
@@ -1958,7 +1968,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           selection?.addRange(caret)
         }
       }
-      // 正文/标题属于「就地转换」：保留原文字，只切换块类型，不在下方插新块
+      // 正文/标题/有序列表属于「就地转换」：保留原文字，只切换块类型，不在下方插新块
       if (CONVERT_SLASH_TYPES.includes(item.type)) {
         const html = el?.innerHTML ?? ''
         const text = (el?.innerText ?? '').replace(/\n$/, '')

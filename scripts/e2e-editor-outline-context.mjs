@@ -64,13 +64,13 @@ await page.locator('.fw-outline-more-menu button', { hasText: '全部展开' }).
 await page.waitForTimeout(120)
 r.rowsAfterExpandAll = await rows()
 
-// 4) 斜杠工具列表不再有「有序列表」
+// 4) 斜杠工具列表含「有序列表」，且筛选可直接命中
 const body = page.locator('.kb-be-content').last()
 await body.click()
 await page.keyboard.type('/')
 await page.waitForTimeout(120)
 r.slashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
-r.noOrderedList = !r.slashNames.includes('有序列表')
+r.hasOrderedList = r.slashNames.includes('有序列表')
 await page.keyboard.press('Escape')
 await page.keyboard.press('ControlOrMeta+A')
 await page.keyboard.press('Backspace')
@@ -137,7 +137,7 @@ const ok = errors.length === 0
   && r.childWeights.every((w) => Number(w) <= 400) && r.carets === 2 && r.activeHighlight === 1
   && r.rowsAfterCollapse === 4 && r.rowsAfterExpand === 6
   && r.moreMenu.length === 3 && r.rowsAfterCollapseAll === 2 && r.rowsAfterExpandAll === 6
-  && r.noOrderedList && r.contextItems.length === 5 && r.clipboard === selected
+  && r.hasOrderedList && r.contextItems.length === 5 && r.clipboard === selected
   && r.afterDelete.length < selected.length && r.afterPaste.includes('粘贴内容')
   && r.htmlClean && r.afterReload === r.afterPaste
 console.log(JSON.stringify({ r, errors }, null, 2))

@@ -19,6 +19,7 @@ const SCRIPTS = [
   'e2e-selection-stability.mjs',
   'e2e-cross-block-selection.mjs',
   'e2e-editor-number-list.mjs',
+  'e2e-enter-ordered-list.mjs',
   'e2e-doc-sketch.mjs',
   'e2e-editor-images-outline.mjs',
   'e2e-editor-outline-context.mjs',
