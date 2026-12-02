@@ -78,6 +78,9 @@ const TYPE_GROUPS: TypeGroup[] = [
 const EXAM_OPTIONS: ExamOption[] = ['全部', '国考', '省考', '事业单位']
 const YEAR_OPTIONS: YearOption[] = ['全部', '2026', '2025', '2024', '2023', '2022']
 const PROVINCE_OPTIONS: ProvinceOption[] = ['全部', '北京', '广东', '江苏', '浙江', '山东', '四川']
+/** 三个筛选各配专属图标，默认同为「全部」时也能一眼区分，避免误以为无法选择 */
+const FILTER_ICONS: Record<FilterKind, string> = { exam: 'book', year: 'calendar', province: 'target' }
+const FILTER_LABELS: Record<FilterKind, string> = { exam: '考试', year: '年份', province: '省份' }
 const EXAM_FACTOR: Record<ExamOption, number> = { '全部': 1, '国考': 0.82, '省考': 0.68, '事业单位': 0.45 }
 const YEAR_FACTOR: Record<YearOption, number> = { '全部': 1, '2026': 0.24, '2025': 0.23, '2024': 0.21, '2023': 0.17, '2022': 0.15 }
 const PROVINCE_FACTOR: Record<ProvinceOption, number> = {
@@ -127,8 +130,18 @@ export default function OnlinePracticePage() {
     const onDown = (event: MouseEvent) => {
       if (filterRef.current && !filterRef.current.contains(event.target as Node)) setOpenMenu(null)
     }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpenMenu(null)
+      setShowAllTypes(false)
+      setShowAllRecords(false)
+    }
     document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   // 题库「开始刷题」跳来时自动进入对应套卷；按 state 引用只消费一次，
@@ -217,7 +230,15 @@ export default function OnlinePracticePage() {
   const chooseExam = (value: ExamOption) => {
     setExam(value)
     setOpenMenu(null)
+    // 国考为全国统一命题，省份维度自动回到「全部」
     if (value === '国考') setProvince('全部')
+  }
+
+  const chooseProvince = (value: ProvinceOption) => {
+    setProvince(value)
+    setOpenMenu(null)
+    // 选定具体省份即视为省考，避免「国考 + 某省」互斥组合把用户卡住
+    if (value !== '全部' && exam === '国考') setExam('省考')
   }
 
   const jumpToType = (key: TypeTab) => {
@@ -315,31 +336,37 @@ export default function OnlinePracticePage() {
     sortedRecords.filter((record) => record.paperId === paperId)
   const historyPaper = papers.find((paper) => paper.id === historyPaperId)
 
-  const renderFilter = (kind: FilterKind, options: string[], value: string, disabled = false) => (
+  const renderFilter = (kind: FilterKind, options: string[], value: string) => (
     <div className={`op-home-filter-menu${openMenu === kind ? ' open' : ''}`} key={kind}>
       <button
         type="button"
         className={`op-home-filter-btn${value !== '全部' ? ' active' : ''}`}
-        disabled={disabled}
-        aria-label={`${kind === 'exam' ? '考试' : kind === 'year' ? '年份' : '省份'}筛选`}
+        aria-haspopup="listbox"
+        aria-expanded={openMenu === kind}
+        aria-label={`${FILTER_LABELS[kind]}筛选：${value}`}
+        title={`${FILTER_LABELS[kind]}筛选：${value}`}
         onClick={() => setOpenMenu(openMenu === kind ? null : kind)}
       >
+        <Icon name={FILTER_ICONS[kind]} size={13} />
         <b>{value}</b>
         <Icon name="chevron" size={12} />
       </button>
       {openMenu === kind && (
-        <div className="op-home-filter-pop">
+        <div className="op-home-filter-pop" role="listbox" aria-label={FILTER_LABELS[kind]}>
           {options.map((option) => (
             <button
               type="button"
+              role="option"
+              aria-selected={option === value}
               key={option}
               className={`op-home-filter-option${option === value ? ' selected' : ''}`}
               onClick={() => {
                 if (kind === 'exam') chooseExam(option as ExamOption)
                 else if (kind === 'year') { setYear(option as YearOption); setOpenMenu(null) }
-                else { setProvince(option as ProvinceOption); setOpenMenu(null) }
+                else chooseProvince(option as ProvinceOption)
               }}
             >
+              <span className="op-home-filter-check">{option === value ? <Icon name="check" size={12} /> : null}</span>
               {option}
             </button>
           ))}
@@ -350,16 +377,6 @@ export default function OnlinePracticePage() {
 
   return (
     <div className="page online-practice-page op-home">
-      <div className="page-head op-home-page-head">
-        <div className="op-home-title">
-          <span className="op-home-title-mark"><Icon name="book" size={20} /></span>
-          <div>
-            <h1>在线刷题</h1>
-            <p className="muted">近5年真题 · 分类专项突破</p>
-          </div>
-        </div>
-      </div>
-
       {/* ① 顶部快捷入口：功能开发中，仅作占位提示 */}
       <section className="op-home-quick" aria-label="快捷入口">
         {TOP_ACTIONS.map((action) => (
@@ -431,7 +448,7 @@ export default function OnlinePracticePage() {
           </section>
 
           {/* ④ 近5年题型专项：考试 / 年份 / 省份三筛选联动 */}
-          <section className="op-home-panel" ref={typePanelRef}>
+          <section className="op-home-panel op-home-panel-filter" ref={typePanelRef}>
             <div className="op-home-panel-head">
               <div className="op-home-panel-title"><h2>近5年题型专项</h2><span>真题分类，精准刷题</span></div>
               <button type="button" className="op-home-link" onClick={() => setShowAllTypes(true)}>查看全部题型 ›</button>
@@ -440,7 +457,7 @@ export default function OnlinePracticePage() {
               <span className="op-home-filter-label">筛选</span>
               {renderFilter('exam', EXAM_OPTIONS, exam)}
               {renderFilter('year', YEAR_OPTIONS, year)}
-              {renderFilter('province', PROVINCE_OPTIONS, exam === '国考' ? '全国' : province, exam === '国考')}
+              {renderFilter('province', PROVINCE_OPTIONS, province)}
               {(exam !== '全部' || year !== '全部' || province !== '全部') && (
                 <button
                   type="button"
@@ -467,7 +484,12 @@ export default function OnlinePracticePage() {
             </div>
             <div className="op-home-type-grid">
               {activeGroup.types.map((type) => (
-                <button type="button" className="op-home-type-chip" key={type.name}>
+                <button
+                  type="button"
+                  className="op-home-type-chip"
+                  key={type.name}
+                  onClick={() => showToast(`${activeGroup.label} · ${type.name}：开发中`)}
+                >
                   <strong><i style={{ background: activeGroup.color }} />{type.name}</strong>
                   <small>
                     {type.note ?? `${filterParts.length ? filterParts.join(' · ') : '近5年'} · ${countFor(type, exam, year, province).toLocaleString('zh-CN')} 题`}
