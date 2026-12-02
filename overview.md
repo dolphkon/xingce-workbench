@@ -1,22 +1,23 @@
-# 本轮改动概览（2026-12-02 中午 · 反向拖选光标跳底部修复）
+# 本轮改动概览（2026-12-02 下午 · 复制粘贴触发光标跳转的彻底修复）
 
 ## 需求
-修复正文或标题「从末到始」鼠标拖选后抬起，光标与页面偶发自动跳到文末正文空白的问题；拖拽图片或点击某些区域也会复现。需检测各种场景并修复，不影响现有功能。
+用户反馈上一轮修复后，复制粘贴时仍会触发「光标和页面自动跳到底部正文空白」。要求彻底解决，不再出现漏网场景。
 
-## 根因
-用 Playwright 事件探针定位：跨块反向拖选时 `mousedown` 在块 A、`mouseup` 在块 B，浏览器把 `click` 派发到共同祖先 `.kb-be-editor`；标题拖到正文外抬起时共同祖先是 `.fw-doc-canvas`。这些合成 click 被「点击正文空白落光标」监听误判为空白点击，调用 `focusTrailingBlock()` → `focusBlock()` 的裸 `el.focus()`，WebView 自动滚动到文末空块。
+## 为什么上一轮没修干净
+上一轮用 `click` 事件 + 目标/位移/选区启发式来区分「真实点击空白」和「拖选/拖拽合成 click」。但浏览器在拖选、图片拖拽、剪贴板快捷键、右键菜单等场景都会把 click 派发到 mousedown 与 mouseup 的共同祖先（`.kb-be-editor` / `.fw-doc-canvas`），场景枚举永远补不完；同时修复后的空白点击仍会 `scrollIntoView` 把文末块拉进视口，仍可表现为跳到底部。
 
-## 修复要点
-1. `focusBlock(id, preventScroll=false)`：支持 `focus({preventScroll})`；空白点击路径改为 `focus({preventScroll:true})` + `scrollIntoView({block:'nearest'})`，只在目标块不可见时做最小滚动，不再猛甩到文末。
-2. 滚动容器 `mousedown` 记录按下目标与坐标；`click` 只有满足「目标与按下目标一致、位移 ≤4px、选区已折叠」才认定为真实空白点击，跨元素拖选/拖拽产生的合成 click 一律忽略。
-3. 标题 `<input>` 内选区、图片缩放手柄拖拽、中部滚动位置拖选均走同一套保护，不改变滚动位置。
+## 彻底修复
+1. **改事件源头**：移除滚动容器上的 `click` 监听，只在 `mousedown` 时处理真实空白按下；任何合成 click 都不再触碰焦点逻辑。
+2. **编辑器内禁止焦点滚动**：`focusBlock` 默认 `preventScroll=true`；`focusTrailingBlock()` 去掉 `scrollIntoView`，只移动光标、绝不改变 `scrollTop`。
+3. **剪贴板保护**：`document` 捕获 `copy`/`cut`/`paste`，事件处理期间忽略空白落焦点，挡住 WebView 可能补发的鼠标事件。
+4. **补齐排除项**：右键菜单 `.kb-be-context-menu` 加入浮层排除；链接输入的焦点跳转也改为 `preventScroll`。
 
 ## 验证结果
-- 新增 `scripts/e2e-selection-stability.mjs` 并接入 runner（17 组）：块内反向拖选、跨块反向拖选、文档中部反向拖选、标题内反向拖选、标题拖出到正文、内嵌图片缩放拖拽，全部断言 `scrollTop` 不变且选区保留；另验证真实空白点击仍能落光标并直接输入。
+- `scripts/e2e-selection-stability.mjs` 扩展：新增键盘复制、剪切、复制后点击另一块再粘贴，全部断言 `scrollTop` 不变；空白点击新增「页面不滚动」断言。
+- 原有场景继续覆盖：块内/跨块/中部反向拖选、标题内与拖出、内嵌图片缩放拖拽、真实空白点击落光标并可输入。
 - `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **17/17**（PDF 手写、桌面侧栏、移动端知识库、编辑器格式与图片全部回归通过）。
-- 事件探针复验：修复前跨块拖选 `scrollTop 0 → 209`（文档底部），修复后各场景均保持 0 / 原滚动位置。
 
 ## 改动文件
 - `src/features/knowledge/BlockEditor.tsx`
-- `scripts/e2e-selection-stability.mjs`（新增）、`scripts/e2e-runner.mjs`
+- `scripts/e2e-selection-stability.mjs`
 - `project_spec.md`、`overview.md`

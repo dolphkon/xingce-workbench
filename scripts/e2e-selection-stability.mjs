@@ -117,11 +117,48 @@ await page.waitForTimeout(200)
 r.imageDragScroll = await scrollTop()
 r.imageWidth = await page.locator('.kb-inline-img').first().evaluate((el) => Number(el.dataset.w))
 
-// 7) 真实「点击空白」仍要落光标到末尾并可直接输入（不能被上面的保护逻辑误伤）
+// 7) 键盘复制 / 剪切 / 粘贴：快捷键派发的 copy/cut/paste 事件不能触发跳转
+await setScroll(0)
+from = await charPoint(2, true)
+to = await charPoint(2, false)
+await drag(from, to)
+r.copySelected = await page.evaluate(() => (window.getSelection()?.toString().length ?? 0) > 0)
+await page.keyboard.press('ControlOrMeta+c')
+await page.waitForTimeout(80)
+await page.keyboard.press('ControlOrMeta+v')
+await page.waitForTimeout(250)
+r.copyPasteScroll = await scrollTop()
+
+await setScroll(0)
+from = await charPoint(5, true)
+to = await charPoint(5, false)
+await drag(from, to)
+await page.keyboard.press('ControlOrMeta+x')
+await page.waitForTimeout(80)
+await page.keyboard.press('ControlOrMeta+v')
+await page.waitForTimeout(250)
+r.cutPasteScroll = await scrollTop()
+
+// 复制后点击另一块再粘贴：连续鼠标/键盘事件组合也不能触发跳转
+await setScroll(0)
+from = await charPoint(6, true)
+to = await charPoint(6, false)
+await drag(from, to)
+await page.keyboard.press('ControlOrMeta+c')
+await page.waitForTimeout(80)
+const targetPoint = await charPoint(8, false)
+await page.mouse.click(targetPoint.x, targetPoint.y)
+await page.waitForTimeout(80)
+await page.keyboard.press('ControlOrMeta+v')
+await page.waitForTimeout(250)
+r.copyClickPasteScroll = await scrollTop()
+
+// 8) 真实「点击空白」仍要落光标到末尾并可直接输入，但页面不能滚动
 await setScroll(0)
 const scrollBox = await page.locator('.fw-doc-scroll').boundingBox()
 await page.mouse.click(scrollBox.x + 30, scrollBox.y + scrollBox.height / 2)
 await page.waitForTimeout(200)
+r.blankScroll = await scrollTop()
 r.blankActive = await page.evaluate(() => Boolean(document.activeElement?.classList.contains('kb-be-content')))
 await page.keyboard.type('空白点击可输入')
 await page.waitForTimeout(200)
@@ -139,6 +176,7 @@ const ok = errors.length === 0
   && r.titleDragScroll === 0 && r.titleSelection.length > 0
   && r.titleOutsideScroll === 0
   && r.imageCount === 1 && r.imageDragScroll === 0 && r.imageWidth > 100
-  && r.blankActive === true && r.blankText.includes('空白点击可输入') && r.blankBlocks >= blocksBefore
-console.log(ok ? '\nE2E PASS: 反向拖选/跨块/标题/图片拖拽不跳底部，空白点击仍可落光标' : '\nE2E FAIL')
+  && r.copySelected === true && r.copyPasteScroll === 0 && r.cutPasteScroll === 0 && r.copyClickPasteScroll === 0
+  && r.blankScroll === 0 && r.blankActive === true && r.blankText.includes('空白点击可输入') && r.blankBlocks >= blocksBefore
+console.log(ok ? '\nE2E PASS: 反向拖选/复制粘贴/标题/图片拖拽不跳底部，空白点击可落光标且不滚动' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
