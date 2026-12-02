@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
+import { pasteLines, sliceAtCaret } from './blockEditing'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
 import { formatBytes } from '../../lib/docFile'
 import { uid } from '../../lib/utils'
@@ -474,6 +475,11 @@ interface BlockItemProps {
   onRestoreToText: () => void
   /** 光标在列表项正文起点按退格：取消列表块类型但保留正文 */
   onExitList: () => void
+  /** 块首退格 / 块尾删除：与相邻块合并，焦点落在两内容的交界处 */
+  onMergeWithPrevious: () => void
+  onMergeWithNext: () => void
+  /** 纯文本粘贴（含多行）：交给父级按段落块插入，跨块选区粘贴也走同一条路径 */
+  onPastePlainText: (text: string) => void
   /** Ctrl/Cmd+Alt+↑/↓ 调整块顺序，替代悬浮拖拽手柄 */
   onMove: (delta: -1 | 1) => void
   onEnter: () => void
@@ -496,7 +502,8 @@ interface BlockItemProps {
 }
 
 function BlockItem({
-  block, total, numberLabel, docs, fileDocs, slashActive, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList, onMove, onEnter,
+  block, total, numberLabel, docs, fileDocs, slashActive, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList,
+  onMergeWithPrevious, onMergeWithNext, onPastePlainText, onMove, onEnter,
   onSlash, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -803,13 +810,27 @@ function BlockItem({
     if (ref.current) processInput(ref.current)
   }
 
-  /** 剪贴板图片：转成本地 DataURL 再插入，避免 WebView 里直接粘贴出现空白/破图或刷新后地址失效 */
+  /** 粘贴分流：图片转 DataURL；多行纯文本按段落块插入；富文本与单行文本交给浏览器原生 */
   const handlePaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
     const files = Array.from(event.clipboardData?.items ?? [])
       .filter((item) => item.type.startsWith('image/'))
       .map((item) => item.getAsFile())
       .filter((file): file is File => Boolean(file))
-    if (!files.length) return
+    if (!files.length) {
+      const plain = event.clipboardData?.getData('text/plain') ?? ''
+      const html = event.clipboardData?.getData('text/html') ?? ''
+      // 带真实标签的富文本（Word / 网页 / 编辑器内部复制）保留浏览器默认行为；
+      // 纯文本多行则拆成独立段落块——否则 n 行文字挤在一个 contenteditable 里，
+      // 后续无法单独删除/排序某一行，看起来像「粘贴失灵」。
+      const hasRichHtml = /<\s*[a-z][\s\S]*>/i.test(html)
+      // 图片说明 / 附件说明是单行元数据，多行粘贴不该把正文拆出新的段落块
+      const canSplit = block.type !== 'image' && block.type !== 'attachment'
+      if (canSplit && !hasRichHtml && pasteLines(plain).length > 1) {
+        event.preventDefault()
+        onPastePlainText(plain)
+      }
+      return
+    }
     event.preventDefault()
     const el = ref.current
     if (!el) return
@@ -891,6 +912,19 @@ function BlockItem({
         event.preventDefault()
         onExitList()
         return
+      }
+    }
+    // 块首退格 / 块尾删除：每个块是独立 editing host，浏览器原生在这里「什么也不做」。
+    // 与相邻块合并是用户最直觉的预期（Notion / Word 一致）。空块由下面的分支处理，不在此接管。
+    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+      const el = ref.current
+      const selection = window.getSelection()
+      if (el?.isContentEditable && selection?.isCollapsed && selection.anchorNode && el.contains(selection.anchorNode)) {
+        const slice = sliceAtCaret(el)
+        if (slice && slice.atStart !== slice.atEnd) {
+          if (event.key === 'Backspace' && slice.atStart) { event.preventDefault(); onMergeWithPrevious(); return }
+          if (event.key === 'Delete' && slice.atEnd) { event.preventDefault(); onMergeWithNext(); return }
+        }
       }
     }
     const empty = isBlockEmpty(block, ref.current)
@@ -1525,11 +1559,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   /** 聚焦某个块。编辑器内部的所有焦点移动都禁止浏览器自动滚动：
    *  裸 focus()/preventScroll=false 会让 WebView 把目标块滚进视口，反向拖选、
-   *  复制粘贴或右键菜单派发的合成事件一旦误触焦点逻辑，页面就会被甩到文末空块。 */
-  const focusBlock = (id: string, preventScroll = true) => {
+   *  复制粘贴或右键菜单派发的合成事件一旦误触焦点逻辑，页面就会被甩到文末空块。
+   *  atStart 用于回车拆分：新块已有 tail 内容，光标必须落在 tail 之前。 */
+  const focusBlock = (id: string, preventScroll = true, atStart = false) => {
     requestAnimationFrame(() => {
       const el = getBlockEl(containerRef.current, id)
-      if (el?.isContentEditable) { el.focus({ preventScroll }); setCaret(el, el.childNodes.length); return }
+      if (el?.isContentEditable) { el.focus({ preventScroll }); setCaret(el, atStart ? 0 : el.childNodes.length); return }
       // 代码/表格/分割线/图片等非编辑块：聚焦块容器，使其可直接按 Backspace/空格
       containerRef.current?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)?.focus({ preventScroll })
     })
@@ -2297,7 +2332,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if ((event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Delete') && spansBlocks) {
         event.preventDefault()
         event.stopPropagation()
-        deleteCrossSelection()
+        const caret = deleteCrossSelection()
+        // 与剪切保持一致：删完整段后光标留在原起点，接着打字不会跑到别处
+        if (caret) { suppressSelectionChangeRef.current += 1; syncNativeCaret(caret.node, caret.offset) }
         return
       }
       if (!event.shiftKey) return
@@ -2384,6 +2421,19 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (tail) syncNativeCaret(tail.endContainer, tail.endOffset)
     }
 
+    /** 跨块选区存在时粘贴：先整体删除选区，再把光标留在起点，走统一的纯文本粘贴路径。
+     *  不接管的话浏览器会把文本插到折叠的原生光标处，旧内容和旧高亮都还在。 */
+    const onPaste = (event: ClipboardEvent) => {
+      if (!crossRangeRef.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      const caret = deleteCrossSelection()
+      if (!caret) return
+      syncNativeCaret(caret.node, caret.offset)
+      if (text) pasteAtCaretRef.current?.(text)
+    }
+
     // 覆盖层随滚动容器同步：Range 的屏幕坐标会变，容器坐标需重新换算。
     // 判定规则：滚动后选区若完全移出可视区，说明用户已经在翻别的内容，高亮收回；
     // 选区仍在视口内（哪怕只露一部分）则保留并重绘——纯滚动不该取消用户的选择。
@@ -2434,6 +2484,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('copy', onCopy, true)
     document.addEventListener('cut', onCopy, true)
+    document.addEventListener('paste', onPaste, true)
     document.addEventListener('selectionchange', onSelectionChange)
     window.addEventListener('blur', onWindowBlur)
     scrollHost?.addEventListener('scroll', onScroll, true)
@@ -2444,6 +2495,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       document.removeEventListener('keydown', onKeyDown, true)
       document.removeEventListener('copy', onCopy, true)
       document.removeEventListener('cut', onCopy, true)
+      document.removeEventListener('paste', onPaste, true)
       document.removeEventListener('selectionchange', onSelectionChange)
       window.removeEventListener('blur', onWindowBlur)
       scrollHost?.removeEventListener('scroll', onScroll, true)
@@ -2460,6 +2512,95 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     commit(next)
     focusBlock(next[Math.max(0, index - 1)].id)
   }
+
+  /**
+   * 相邻块合并的公共实现：把 from 的内容接到 to 的末尾，删除 from，光标停在原交界处。
+   * 特殊块（代码 / 图片 / 表格等）没有可编辑文本流，不做内容合并，只把焦点交给对方，
+   * 避免用户按一下退格就丢掉无法恢复的结构化内容。
+   */
+  const mergeAdjacentBlocks = (keepId: string, dropId: string) => {
+    const keep = blocksRef.current.find((block) => block.id === keepId)
+    if (!keep) return
+    const keepEl = getBlockEl(containerRef.current, keepId)
+    const dropEl = getBlockEl(containerRef.current, dropId)
+    if (!keepEl?.isContentEditable || !dropEl?.isContentEditable) { focusBlock(keepId); return }
+    const caretOffset = blockTextLength(keepEl)
+    const html = cleanDecoratedHtml(keepEl) + cleanDecoratedHtml(dropEl)
+    const text = (keepEl.innerText ?? keep.text).replace(/\n$/, '') + (dropEl.innerText ?? '').replace(/\n$/, '')
+    const next = blocksRef.current
+      .filter((block) => block.id !== dropId)
+      .map((block) => block.id === keepId ? { ...block, html, text } : block)
+    commit(next)
+    requestAnimationFrame(() => {
+      const el = getBlockEl(containerRef.current, keepId)
+      if (!el?.isContentEditable) return
+      el.focus({ preventScroll: true })
+      setCaretAtTextOffset(el, caretOffset)
+    })
+  }
+
+  const mergeWithPrevious = (id: string) => {
+    const index = blocksRef.current.findIndex((block) => block.id === id)
+    if (index <= 0) return
+    mergeAdjacentBlocks(blocksRef.current[index - 1].id, id)
+  }
+
+  const mergeWithNext = (id: string) => {
+    const index = blocksRef.current.findIndex((block) => block.id === id)
+    const next = blocksRef.current[index + 1]
+    if (index < 0 || !next) return
+    mergeAdjacentBlocks(id, next.id)
+  }
+
+  /**
+   * 纯文本粘贴的统一落点：按块插入多行，跨块选区粘贴复用同一条路径。
+   * 当前块保留自身类型与光标前格式，后续行是独立文本块（可单独删除/排序）。
+   * 光标落在最后粘贴行的末尾、tail 之前，接着打字不会接到旧内容后面。
+   */
+  const pastePlainTextIntoBlock = (blockId: string, text: string) => {
+    const el = getBlockEl(containerRef.current, blockId)
+    const original = blocksRef.current.find((block) => block.id === blockId)
+    const slice = el?.isContentEditable ? sliceAtCaret(el) : null
+    if (!el?.isContentEditable || !original || !slice) return
+    const lines = pasteLines(text)
+    if (!lines.length) return
+    const rest = lines.slice(1)
+    const lastIndex = rest.length - 1
+    const additions = rest.map((line, i) => makeBlock(
+      'text',
+      escapeHtml(line) + (i === lastIndex ? slice.tailHtml : ''),
+      line + (i === lastIndex ? slice.tailText : ''),
+    ))
+    const currentHtml = slice.headHtml + escapeHtml(lines[0]) + (rest.length ? '' : slice.tailHtml)
+    const currentText = slice.headText + lines[0] + (rest.length ? '' : slice.tailText)
+    const index = blocksRef.current.findIndex((block) => block.id === blockId)
+    if (index < 0) return
+    const next = [...blocksRef.current]
+    next[index] = { ...original, html: currentHtml, text: currentText }
+    next.splice(index + 1, 0, ...additions)
+    commit(next)
+    const focusId = rest.length ? additions[lastIndex].id : blockId
+    const focusOffset = rest.length ? lines[lines.length - 1].length : slice.headText.length + lines[0].length
+    requestAnimationFrame(() => {
+      const target = getBlockEl(containerRef.current, focusId)
+      if (!target?.isContentEditable) return
+      target.focus({ preventScroll: true })
+      setCaretAtTextOffset(target, focusOffset)
+    })
+  }
+
+  /** 跨块选区粘贴：删除原点后把光标留在起点，再交给统一的纯文本粘贴路径 */
+  const pastePlainTextAtCaret = (text: string) => {
+    const selection = window.getSelection()
+    const host = selection?.anchorNode?.nodeType === Node.ELEMENT_NODE
+      ? selection.anchorNode as HTMLElement
+      : selection?.anchorNode?.parentElement
+    const blockId = host?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+    if (!blockId) return
+    pastePlainTextIntoBlock(blockId, text)
+  }
+  const pasteAtCaretRef = useRef(pastePlainTextAtCaret)
+  pasteAtCaretRef.current = pastePlainTextAtCaret
 
   /** 无内容的基础块按空格：还原为普通文本块（清掉旧类型的专属字段） */
   const restoreToText = (id: string) => {
@@ -2517,31 +2658,15 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       return
     }
 
-    // 光标在可编辑块中间时拆分内容；光标在末尾或特殊块则直接新建空块
-    let tailHtml = ''
-    let tailText = ''
-    const selection = window.getSelection()
-    if (el?.isContentEditable && selection?.rangeCount && selection.anchorNode && el.contains(selection.anchorNode)) {
-      const range = selection.getRangeAt(0)
-      // 与 Word 一致：有选区时回车先替换选中文字，再从折叠后的光标处拆分段落。
-      // 不处理会让选中文字同时留在原块与新块（重复内容）。
-      if (!range.collapsed) {
-        range.deleteContents()
-        try {
-          selection.removeAllRanges()
-          selection.addRange(range)
-        } catch { setCaret(el, 0) }
-      }
-      const tailRange = document.createRange()
-      tailRange.setStart(range.endContainer, range.endOffset)
-      tailRange.setEnd(el, el.childNodes.length)
-      if (!tailRange.collapsed) {
-        const holder = document.createElement('div')
-        holder.appendChild(tailRange.extractContents())
-        tailHtml = holder.innerHTML
-        tailText = holder.textContent ?? ''
-      }
+    // 光标在可编辑块中间时拆分内容；光标在末尾或特殊块则直接新建空块。
+    // 先用 cloneContents 取三段快照，再删选区：避免 extractContents 把 DOM 改到一半时状态漂移。
+    const slice = el?.isContentEditable ? sliceAtCaret(el) : null
+    if (slice && !slice.collapsed) {
+      // 与 Word 一致：有选区时回车先替换选中文字，不留在新旧两块中
+      window.getSelection()?.getRangeAt(0).deleteContents()
     }
+    const tailHtml = slice?.tailHtml ?? ''
+    const tailText = slice?.tailText ?? ''
 
     const index = blocksRef.current.findIndex((item) => item.id === block.id)
     if (index < 0) return
@@ -2550,12 +2675,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const next = [...blocksRef.current]
     next[index] = {
       ...block,
-      html: el?.innerHTML ?? block.html,
-      text: (el?.innerText ?? block.text).replace(/\n$/, ''),
+      html: slice ? slice.headHtml : (el?.innerHTML ?? block.html),
+      text: (slice ? slice.headText : (el?.innerText ?? block.text)).replace(/\n$/, ''),
     }
     next.splice(index + 1, 0, newBlock)
     commit(next)
-    focusBlock(newBlock.id)
+    // 拆分后光标应停在新块开头（tail 之前）继续输入；放末尾会让文字接到 tail 后面，
+    // 用户看到「回车后打字，字却跑到后半句末尾」。
+    focusBlock(newBlock.id, true, true)
   }
 
   /** 块排序：无悬浮手柄后由 Ctrl/Cmd+Alt+↑/↓ 触发，保持撤销栈一致 */
@@ -3066,6 +3193,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           onDelete={() => deleteBlock(block.id)}
           onRestoreToText={() => restoreToText(block.id)}
           onExitList={() => exitList(block.id)}
+          onMergeWithPrevious={() => mergeWithPrevious(block.id)}
+          onMergeWithNext={() => mergeWithNext(block.id)}
+          onPastePlainText={(text) => pastePlainTextIntoBlock(block.id, text)}
           onMove={(delta) => reorderBlock(block.id, delta)}
           onEnter={() => handleEnter(block)}
           onSlash={setSlash}
