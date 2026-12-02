@@ -1263,6 +1263,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const crossForwardRef = useRef(true)
   /** 无 CSS Custom Highlight API 的 WebView（如 WorkBuddy 内嵌）用覆盖层画跨块高亮，不依赖原生选区 */
   const crossOverlayRef = useRef<HTMLDivElement | null>(null)
+  /** 自绘选区会主动折叠原生选区，浏览器随后补发的 selectionchange 必须被吞掉，
+   *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。 */
+  const suppressSelectionChangeRef = useRef(0)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
@@ -1609,9 +1612,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     } catch { /* 节点已失效时忽略 */ }
   }
 
-  const clearCrossSelection = () => {
+  /** 高亮属于「自绘选区」，必须有人负责收回：任何重新落光标、原生选区变化、
+   *  文档失焦都必须清掉，否则会出现「鼠标已松手、文字还是蓝底」的残留。
+   *  resetAnchor=false 用于「内部迁移重新落锚点」的场景，保留新锚点不被清空。 */
+  const clearCrossSelection = (resetAnchor = true) => {
     crossRangeRef.current = null
-    crossAnchorRef.current = null
+    if (resetAnchor) crossAnchorRef.current = null
     if (highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
     const overlay = crossOverlayRef.current
     if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
@@ -1884,8 +1890,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         paintSegmentsOverlay(segments)
       }
     }
-    // 原生选区折叠到焦点端：输入、撤销、输入法都有正确基线；视觉仍由高亮呈现
+    // 原生选区折叠到焦点端：输入、撤销、输入法都有正确基线；视觉仍由高亮呈现。
+    // 这次折叠会补发 selectionchange，跳过它，否则刚画好的高亮会被当成「用户放弃选区」清掉。
     const tail = segments[segments.length - 1]
+    suppressSelectionChangeRef.current += 1
     syncNativeCaret(tail.endContainer, tail.endOffset)
     setToolbar(null)
   }
@@ -2040,6 +2048,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     let shiftSettled = false
     const DRAG_THRESHOLD = 3
 
+    /** 自绘选区存在时，原生选区被自己折叠后浏览器还会补发一次 selectionchange，
+     *  必须跳过这一次，否则 Shift+点击/拖拽刚定稿的高亮会被立刻误清。 */
+    let nativeCollapsed = true
+
     const endDrag = () => {
       if (dragState === 'dragging') unlockNativeSelection()
       dragState = 'idle'
@@ -2054,9 +2066,17 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       const target = event.target as HTMLElement | null
       if (crossIgnored(target)) { endDrag(); return }
       const hit = target?.closest('.kb-be-block') as HTMLElement | null
-      if (!hit?.dataset.blockId || !editor.contains(hit)) { endDrag(); return }
-      const point = pointAtCoords(event.clientX, event.clientY)
-        ?? { blockId: hit.dataset.blockId, offset: 0 }
+      const point = hit?.dataset.blockId && editor.contains(hit)
+        ? pointAtCoords(event.clientX, event.clientY) ?? { blockId: hit.dataset.blockId, offset: 0 }
+        : null
+
+      // 点在任何块之外（段落间留白、编辑器下方空白、标题区、文档外）：浏览器会收走焦点与选区，
+      // 自绘高亮必须同步收回，否则会留下「鼠标已松手、文字还蓝着」的残留。
+      if (!point) {
+        if (crossRangeRef.current || crossAnchorRef.current) clearCrossSelection()
+        endDrag()
+        return
+      }
 
       if (event.shiftKey) {
         // Shift+点击：跨块由这里接管（原生无法跨 editing host）；块内仍放行浏览器原生扩展
@@ -2082,6 +2102,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
 
       // 普通按下：清掉上一段跨块选区并重设锚点；块内拖选先让浏览器原生处理
+      if (crossRangeRef.current) suppressSelectionChangeRef.current += 1
       clearCrossSelection()
       crossAnchorRef.current = point
       anchorFromClick = true
@@ -2175,6 +2196,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
       if (!current) return
       if (event.key === 'Escape') { clearCrossSelection(); return }
+      // 无 Shift 的方向键 / Home / End：用户明确要「把光标挪走」，跨块高亮必须让位，
+      // 否则会出现「鼠标早松手了，文字还蓝着」。放行原生移动光标，只撤画。
+      const movesCaret = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+        && (/^Arrow(Left|Right|Up|Down)$/.test(event.key) || event.key === 'Home' || event.key === 'End'
+          || event.key === 'PageUp' || event.key === 'PageDown')
+      if (movesCaret) { clearCrossSelection(); return }
       // 跨块选区内的回车/退格/删除：整体删除，避免只在焦点块生效。
       // 块内选区不在此列——否则图片/代码/文档引用等特殊块的删除快捷键会被这里吞掉。
       const spansBlocks = current.from.blockId !== current.to.blockId
@@ -2249,12 +2276,36 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       paintSegmentsOverlay(rangeSegments(current.from, current.to))
     }
 
+    /** 跨块选区由自绘高亮表达，原生选区始终是折叠的。所以「同一次会话里原生选区从折叠
+     *  变成非折叠」只可能是用户自己在块内重新选了字 —— 此时旧高亮必须让位。
+     *  拖拽/Shift 点击则会先把原生选区折叠，不会触发这条。 */
+    const onSelectionChange = () => {
+      if (suppressSelectionChangeRef.current > 0) { suppressSelectionChangeRef.current -= 1; nativeCollapsed = true; return }
+      const sel = window.getSelection()
+      if (!sel) return
+      const collapsed = sel.isCollapsed || sel.rangeCount === 0
+      if (!crossRangeRef.current) { nativeCollapsed = collapsed; return }
+      if (dragState !== 'idle' || shiftSettled) { nativeCollapsed = collapsed; return }
+      if (collapsed) { clearCrossSelection(); nativeCollapsed = true; return }
+      const resumed = nativeCollapsed
+      nativeCollapsed = false
+      if (!resumed) return
+      const range = sel.getRangeAt(0)
+      if (!containerRef.current?.contains(range.commonAncestorContainer)) { clearCrossSelection(); return }
+      clearCrossSelection(false)
+    }
+
+    /** 兜底②：窗口失焦（切 tab、点到 iframe、弹系统菜单）时收回，回来不会看到旧高亮 */
+    const onWindowBlur = () => { if (crossRangeRef.current) clearCrossSelection() }
+
     editor.addEventListener('mousedown', onDown, true)
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
     document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('copy', onCopy, true)
     document.addEventListener('cut', onCopy, true)
+    document.addEventListener('selectionchange', onSelectionChange)
+    window.addEventListener('blur', onWindowBlur)
     scrollHost?.addEventListener('scroll', onScroll, true)
     return () => {
       editor.removeEventListener('mousedown', onDown, true)
@@ -2263,6 +2314,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       document.removeEventListener('keydown', onKeyDown, true)
       document.removeEventListener('copy', onCopy, true)
       document.removeEventListener('cut', onCopy, true)
+      document.removeEventListener('selectionchange', onSelectionChange)
+      window.removeEventListener('blur', onWindowBlur)
       scrollHost?.removeEventListener('scroll', onScroll, true)
       unlockNativeSelection()
       clearCrossSelection()

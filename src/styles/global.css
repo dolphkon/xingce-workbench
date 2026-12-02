@@ -828,7 +828,7 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 /* 无 CSS Custom Highlight API 的 WebView 兜底：按 Range.getClientRects() 画绝对定位高亮块。
    容器需 relative 才能让坐标以滚动区为基准；pointer-events:none 不影响选区与点击。 */
 .fw-doc-scroll, .kb-immersive-scroll { position: relative; }
-.kb-cross-overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.kb-cross-overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .13); border-bottom: 1px solid #2f7cf6; }
 html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); border-bottom-color: #6aa9ff; }
 .kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
