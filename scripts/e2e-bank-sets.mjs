@@ -110,7 +110,8 @@ r.dialogAfterExit = await page.getByText('确认退出练习吗').count()
 r.listAfterExit = await page.locator('.op-set-list').count()
 r.setCards = await page.locator('.op-set-card').count()
 // 刷题列表页不应出现任何管理工具
-r.managementButtonsOnList = await page.getByRole('button', { name: /智能组卷|答案管理|重命名|导出 JSON|删除试卷|添加题目/ }).count()
+// 只检查套卷列表内不出现管理工具；首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理
+r.managementButtonsOnList = await page.locator('.op-set-list').getByRole('button', { name: /智能组卷|答案管理|重命名|导出 JSON|删除试卷|添加题目/ }).count()
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
