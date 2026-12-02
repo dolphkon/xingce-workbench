@@ -17,6 +17,7 @@ const SCRIPTS = [
   'e2e-bank-images-order.mjs',
   'e2e-editor-placeholder.mjs',
   'e2e-selection-stability.mjs',
+  'e2e-cross-block-selection.mjs',
   'e2e-editor-number-list.mjs',
   'e2e-doc-sketch.mjs',
   'e2e-editor-images-outline.mjs',

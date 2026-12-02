@@ -102,7 +102,7 @@
 }
 ```
 
-`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 17 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 反向拖选与图片拖拽滚动稳定性 / 有序列表编号 / 文档手写草稿逐页渲染与直接滚动 / 图片大纲超链接 / 大纲层级树与右键菜单 / 文字工具栏样式下拉与清除格式 / 工具栏与图片删除一致性 / 插入文件弹窗与在线文档 / 左侧面板折叠占满 / Obsidian 文件树 / 手机端知识库分组列表与文档全屏）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
+`test:refine` 逐个把 lib 下的纯逻辑模块用 esbuild 打包到 `node_modules/.cache/` 再跑对应回归脚本（questionRefine / examClean / questionClean / answerBatch）。`test:e2e` 由 `scripts/e2e-runner.mjs` 自动启停 Vite（统一 `E2E_BASE` / `CHROME_PATH` 环境变量）后跑 18 个浏览器用例（官方题库导入 / 题库种子自动合并 / 题库图片显示与刷题顺序一致性 / 题库套卷分栏、推送下架与刷题退出闭环 / 编辑器空块与斜杠 / 反向拖选与图片拖拽滚动稳定性 / 跨块 Shift 自由选区 / 有序列表编号 / 文档手写草稿逐页渲染与直接滚动 / 图片大纲超链接 / 大纲层级树与右键菜单 / 文字工具栏样式下拉与清除格式 / 工具栏与图片删除一致性 / 插入文件弹窗与在线文档 / 左侧面板折叠占满 / Obsidian 文件树 / 手机端知识库分组列表与文档全屏）。原「试卷后台工作台」用例随该功能从在线刷题页移除而退役。
 
 ### 2.4 TypeScript 配置要点（tsconfig.json）
 
@@ -210,6 +210,7 @@ xingce-workbench/
 │   ├── e2e-editor-typora.mjs         # 文档页仿 Typora：标题居中/冗余信息清零/正文留白行距首行缩进/编辑与删除保留
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
+│   ├── e2e-cross-block-selection.mjs # 跨块 Shift+点击/方向键自由选区、跨块复制/删除/持久化、滚动稳定
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
@@ -848,7 +849,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号纯函数回归（6 组断言：规范化/续号/Markdown 往返/HTML 导出）
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 17 组 E2E（含手机端知识库与选区稳定性），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 18 组 E2E（含手机端知识库、选区稳定性与跨块自由选区），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -876,8 +877,8 @@ PORT=5173 npm run dev
 - 通过 `page.goto('http://localhost:5173/#/...')` 访问 HashRouter 路由，`page.evaluate` 检查 DOM/localStorage/IndexedDB，`page.screenshot` 人工核对。
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
-- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 17 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/有序列表编号/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-02 13:20 · 复制粘贴场景彻底修复）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **17/17**。
+- 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 18 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/有序列表编号/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与右键菜单/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
+- 最新全量验证（2026-12-02 13:40 · 正文跨块自由选区）：`npm run test:all` 全绿——test:refine 4+8+8+15+8 项、test:blocks 6 组断言 + 1~6 级标题往返、typecheck + vite build、E2E **18/18**。
 - `e2e-sidebar-tree.mjs` 覆盖 5 图标工具条、精简后的右键菜单（无白板/副本/范围查找/收藏/访达显示，文档新增「下载」）、文档行无重命名与三点按钮、排序/显隐/折叠全部；`e2e-sidebar-collapse.mjs` 覆盖全屏入口清零、侧栏折叠宽度归零/正文占满/刷新保持/重新展开、折叠态单编辑器与大纲/超链接持久化；`e2e-editor-images-outline.mjs` 覆盖两类图片删除与拖拽缩放、重载后宽度持久化、导出 HTML 无控件残留、块悬浮控件数=0、删除按钮 opacity=1 且位于图片右上角；`e2e-editor-placeholder.mjs` 覆盖无红框控件、斜杠工具列表继续输入不丢字、Ctrl/Cmd+Alt+↑/↓ 排序与 Ctrl/Cmd+Shift+Backspace 删块、文档引用块后点击空白落光标并输入、末尾有字时点空白自动补块；`e2e-editor-outline-context.mjs` 覆盖大纲层级树字重/三角折叠/···菜单、斜杠无有序列表、选中文字右键菜单复制/删除/粘贴与重载持久化；`e2e-editor-toolbar.mjs` 覆盖样式下拉 7 项、三级标题就地转换与重载、清除格式剥离行内样式保留文字、紧凑符号按钮弹面板并插入 ①；`e2e-editor-format-delete.mjs` 覆盖清除格式在 b/span style 混排下一次生效、破图无删除控件且显示重试面板、有效图控件与本地粘贴显示、docref/code 块按钮与键盘删除、内嵌图片键盘删除、Markdown 相对图片路径保留；`e2e-editor-typora.mjs` 覆盖标题文本居中且位于画布内、顶部/底部冗余信息为 0、正文字号行距首行缩进与标题/块间距、标题与正文编辑重载持久化、悬停删除入口与确认框。因首行缩进改变选区起点，`e2e-editor-outline-context.mjs` 与 `e2e-sidebar-collapse.mjs` 的拖拽选字起点改为按实际 `text-indent` 计算。
 - **注意**：`npm install pdfjs-dist` 等会清掉未记录的 `playwright-core`，需重新安装。
 
@@ -943,6 +944,8 @@ PORT=5173 npm run dev
 **再本轮（2026-12-02 中午 · 反向拖选/图片拖拽光标跳底部修复）**：用户反馈正文或标题「从末到始」拖选后抬起鼠标，光标与页面偶发跳到文末空白，拖拽图片或点击某些区域也复现。用 Playwright 事件探针确认根因：跨块反向拖选时 `mousedown` 落在块 A、`mouseup` 落在块 B，浏览器把 `click` 派发到共同祖先 `.kb-be-editor`；标题拖到正文外抬起时共同祖先是 `.fw-doc-canvas`。两者都被 2026-12-01 加的「点击正文空白落光标」监听捕获，误判为空白点击 → `focusTrailingBlock()` → `focusBlock()` 用裸 `el.focus()` 触发 WebView 自动滚动到文末。修复分两层：① `focusBlock(id, preventScroll=false)` 支持 `focus({preventScroll})`，空白点击路径改用 `scrollIntoView({block:'nearest'})` 只在目标不可见时最小滚动；② 滚动容器同时监听 `mousedown`，只有 click 目标与按下目标一致、位移 ≤4px、`window.getSelection()` 已折叠时才认定为真实空白点击。新增 `scripts/e2e-selection-stability.mjs`：块内/跨块/中部滚动反向拖选、标题内与标题拖出、内嵌图片缩放拖拽全部断言 `scrollTop` 不变且选区保留；同时验证真实空白点击仍聚焦末块并可输入。`npm run test:all` 全绿（E2E **17/17**）。
 
 **再本轮（2026-12-02 下午 · 复制粘贴仍触发跳转的彻底修复）**：用户反馈上一轮的 click 启发式保护仍有漏网——复制粘贴时同样会跳到底部。结论是「基于 click 判断用户意图」这条路本身不可靠：浏览器在拖选、拖拽、剪贴板与右键菜单操作时都会把 click 派发到 mousedown/mouseup 共同祖先，枚举场景永远补不完。改为从事件源头收口：① 移除滚动容器 click 监听，只保留 mousedown 处理真实空白按下；② 编辑器内所有焦点移动默认 `preventScroll=true`，`focusTrailingBlock()` 去掉 `scrollIntoView`，空白点击只落光标、绝不滚动页面；③ 捕获 `copy`/`cut`/`paste` 期间屏蔽空白落焦点；④ 右键菜单与链接输入焦点也纳入防滚动。E2E 新增键盘复制、剪切、复制后点击再粘贴与「空白点击后 scrollTop 不变」断言，全量 `npm run test:all` 仍 17/17 通过。
+
+**再本轮（2026-12-02 下午 · 正文跨块自由选区）**：用户要求正文支持「光标 + Shift」任意位置自由选择。根因：每块是独立 `contenteditable`（独立 editing host），浏览器原生选区到块边界即折叠，Shift+点击跨块、Shift+方向键跨块均失效；且手动跨 host Range 设置到原生 selection 后 `selection.toString()` 只返回焦点所在块（实验实测），无法直接复用。曾尝试把整个 `.kb-be-editor` 改为单一 editing host，跨块选区原生可用，但 React 对 contentEditable 子节点的协调导致 9 组 E2E 失败（块不渲染、DOM detach），已回滚。最终采用**保留独立 host + 自定义跨块选区层**：`BlockEditor` 维护 `crossRangeRef` / `crossAnchorRef`，mousedown 记锚点；Shift+点击落在另一块时 `preventDefault` 拦截浏览器折叠，用 `caretRangeFromPoint` 取焦点、`crossRangeBetween` 按文档序构造有序 Range；`CSS Custom Highlight`（`::highlight(kb-cross-selection)`，浅蓝底+下划线，跟随主题）呈现完整跨块视觉，**不把跨块 Range 塞进原生 selection**（避免浏览器截断导致删除只作用于首块）；Shift+方向键按「全局文本流」逐字符扩展焦点端；复制/剪切在捕获阶段用完整 `range.toString()` 写入剪贴板；删除逐文本节点求交集后分别 `deleteContents`（绕开跨 host 只删首块的问题），再对受影响块派发 `input` 走既有输入链路落盘。块内选区、输入、工具栏、图片拖拽、右键菜单等既有功能完全不变。新增 `scripts/e2e-cross-block-selection.mjs` 并接入 runner：块内原生 Shift、正向/反向跨块点击、Shift+方向键扩展、跨块复制、跨块删除、刷新持久化、滚动稳定 8 组断言；截图确认三段高亮连续。`npm run test:all` 全绿（E2E **18/18**）。
 
 ### 16.1 功能状态
 

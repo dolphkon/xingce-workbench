@@ -1,23 +1,25 @@
-# 本轮改动概览（2026-12-02 下午 · 复制粘贴触发光标跳转的彻底修复）
+# 本轮改动概览（2026-12-02 下午 · 正文跨块自由选区）
 
 ## 需求
-用户反馈上一轮修复后，复制粘贴时仍会触发「光标和页面自动跳到底部正文空白」。要求彻底解决，不再出现漏网场景。
+正文支持「光标 + Shift」任意位置自由选择文段内容（含跨块），且不影响其他功能。
 
-## 为什么上一轮没修干净
-上一轮用 `click` 事件 + 目标/位移/选区启发式来区分「真实点击空白」和「拖选/拖拽合成 click」。但浏览器在拖选、图片拖拽、剪贴板快捷键、右键菜单等场景都会把 click 派发到 mousedown 与 mouseup 的共同祖先（`.kb-be-editor` / `.fw-doc-canvas`），场景枚举永远补不完；同时修复后的空白点击仍会 `scrollIntoView` 把文末块拉进视口，仍可表现为跳到底部。
+## 问题根因
+每块是独立 `contenteditable`（独立 editing host），浏览器原生选区到块边界即折叠：Shift+点击跨块、Shift+方向键跨块都选不中。手动跨 host Range 塞进原生 selection 后，`selection.toString()` 只返回焦点所在块，无法直接复用。
 
-## 彻底修复
-1. **改事件源头**：移除滚动容器上的 `click` 监听，只在 `mousedown` 时处理真实空白按下；任何合成 click 都不再触碰焦点逻辑。
-2. **编辑器内禁止焦点滚动**：`focusBlock` 默认 `preventScroll=true`；`focusTrailingBlock()` 去掉 `scrollIntoView`，只移动光标、绝不改变 `scrollTop`。
-3. **剪贴板保护**：`document` 捕获 `copy`/`cut`/`paste`，事件处理期间忽略空白落焦点，挡住 WebView 可能补发的鼠标事件。
-4. **补齐排除项**：右键菜单 `.kb-be-context-menu` 加入浮层排除；链接输入的焦点跳转也改为 `preventScroll`。
+## 方案（安全优先，零改动触输入链路）
+- 保留每块独立 host，不动 DOM 结构、不动块内原生选区。
+- 新增跨块选区层：`mousedown` 记锚点；Shift 点击另一块时拦截浏览器折叠，用 `caretRangeFromPoint` + 文档序构造有序 Range。
+- `CSS Custom Highlight`（浅蓝底+下划线，跟随主题）呈现完整跨块视觉；不塞进原生 selection，避免浏览器截断。
+- Shift+方向键按全局文本流逐字符扩展焦点端。
+- 复制/剪切在捕获阶段用完整 `range.toString()` 写剪贴板；删除逐文本节点求交集分别删，绕开跨 host 只删首块的问题，再派发 `input` 走既有链路落盘。
 
 ## 验证结果
-- `scripts/e2e-selection-stability.mjs` 扩展：新增键盘复制、剪切、复制后点击另一块再粘贴，全部断言 `scrollTop` 不变；空白点击新增「页面不滚动」断言。
-- 原有场景继续覆盖：块内/跨块/中部反向拖选、标题内与拖出、内嵌图片缩放拖拽、真实空白点击落光标并可输入。
-- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **17/17**（PDF 手写、桌面侧栏、移动端知识库、编辑器格式与图片全部回归通过）。
+- 新增 `scripts/e2e-cross-block-selection.mjs`：块内原生 Shift、正/反向跨块点击、Shift+方向键扩展、跨块复制、跨块删除、刷新持久化、滚动稳定 8 组断言全过。
+- 截图确认三段文字高亮连续清晰。
+- `npm run test:all` 全绿：单测 + TypeScript + 构建通过，E2E **18/18**，PDF 手写、桌面侧栏、移动端知识库、编辑器格式与图片全部回归通过。
 
 ## 改动文件
 - `src/features/knowledge/BlockEditor.tsx`
-- `scripts/e2e-selection-stability.mjs`
+- `src/styles/global.css`
+- `scripts/e2e-cross-block-selection.mjs`、`scripts/e2e-runner.mjs`
 - `project_spec.md`、`overview.md`

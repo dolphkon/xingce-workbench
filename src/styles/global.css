@@ -811,6 +811,12 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 @media (max-width: 600px) { .kb-slash-menu { width: min(300px, calc(100vw - 24px)); } }
 
 /* ---------- FlowUs 式块编辑器（作用域隔离） ---------- */
+/* 跨块 Shift 选区：独立 editing host 无法原生跨块，用 CSS Custom Highlight 呈现完整视觉。
+   颜色取系统选中色，确保暗色/浅色主题下都与原生选区一致。 */
+::highlight(kb-cross-selection) { background: #2f7cf61f; box-shadow: inset 0 -1px 0 #2f7cf6; }
+@media (prefers-color-scheme: dark) {
+  ::highlight(kb-cross-selection) { background: #6aa9ff33; box-shadow: inset 0 -1px 0 #6aa9ff; }
+}
 .kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
 .kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 4px 0; }
 .kb-be-block + .kb-be-block { margin-top: 3px; }
