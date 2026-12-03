@@ -281,6 +281,14 @@ function stripInlineFormat(root: HTMLElement) {
 /** 清除格式时一并还原为正文段落的块级类型：标题 / 有序列表 / 无序列表 / 引用 */
 const CLEARABLE_BLOCK_TYPES = new Set<BlockType>(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'bullet', 'number', 'quote'])
 
+/** 清掉被替换后残留的空 <a> 壳：删除/部分替换链接文字时 deleteContents 只删文字节点，
+ *  原 <a> 元素会留下 href 有效但内容为空的壳，重载后变成看不见的死链。含图片的链接保留。 */
+function removeEmptyAnchors(root: HTMLElement) {
+  root.querySelectorAll('a').forEach((anchor) => {
+    if (!(anchor.textContent ?? '').trim() && !anchor.querySelector('img, .kb-inline-img')) anchor.remove()
+  })
+}
+
 /** 剪贴板图片转 DataURL：外链/blob 地址在保存重载后会失效，本地图片落盘才能稳定显示 */
 function readImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -294,6 +302,7 @@ function readImageFile(file: File): Promise<string> {
 /** 保存前剥掉渲染层装饰，只保留带 data-w / 样式的 img，避免污染 Markdown 导出与再次载入 */
 function cleanDecoratedHtml(root: HTMLElement): string {
   const clone = root.cloneNode(true) as HTMLElement
+  removeEmptyAnchors(clone)
   clone.querySelectorAll('.kb-inline-img').forEach((wrap) => {
     const img = wrap.querySelector('img')
     if (!img) { wrap.remove(); return }
@@ -1354,6 +1363,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const slashDismissRef = useRef<{ blockId: string; query: string } | null>(null)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
+  /** 跨块选区同理：弹层输入框聚焦会让原生选区折叠，onSelectionChange 随即清掉 crossRangeRef。
+   *  打开弹层时先复制端点，提交时按这份快照替换各块文字。 */
+  const linkCrossRef = useRef<{ from: CrossPoint; to: CrossPoint } | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
   const colorTargetRef = useRef<SelectionSnapshot | null>(null)
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
@@ -1453,7 +1465,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       setLinkPopover(null)
       setFormulaPopover(null)
       setColorPanel(null)
-      linkTargetRef.current = null
+      linkTargetRef.current = null; linkCrossRef.current = null
       colorTargetRef.current = null
       if (isRedo) redo(); else undo()
     }
@@ -1533,7 +1545,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (!inPopover) {
           setLinkPopover(null)
           setFormulaPopover(null)
-          linkTargetRef.current = null
+          linkTargetRef.current = null; linkCrossRef.current = null
         }
         return
       }
@@ -2932,6 +2944,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   /** 打开链接弹层：锁住当前选区快照，输入 URL / 显示文字期间不再被其他 selectionchange 覆盖 */
   const openLinkPopover = (left: number, top: number) => {
+    const current = crossRangeRef.current
+    // 必须在聚焦输入框之前复制：聚焦引发的 selectionchange 会清空 crossRangeRef
+    linkCrossRef.current = current ? { from: { ...current.from }, to: { ...current.to } } : null
     const snapshot = readSelectionSnapshot()
     if (snapshot) selectionRef.current = snapshot
     linkTargetRef.current = selectionRef.current
@@ -3133,30 +3148,72 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const applyLink = () => {
     const href = linkPopover?.href.trim()
-    if (!href) { linkTargetRef.current = null; setLinkPopover(null); return }
+    if (!href) { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
+    const labelInput = linkPopover?.label.trim() ?? ''
+
+    // 跨块自绘选区：原生选区是折叠的，走下面的单块快照会把链接插到末尾块，选中文字纹丝不动。
+    // 按 rangeSegments 逐块把选中文字替换成真实 <a>，再重建高亮。
+    const current = linkCrossRef.current ?? (crossRangeRef.current
+      ? { from: { ...crossRangeRef.current.from }, to: { ...crossRangeRef.current.to } }
+      : null)
+    if (current) {
+      const segments = rangeSegments(current.from, current.to)
+      const touched: string[] = []
+      segments.forEach((segment) => {
+        const blockEl = (segment.startContainer.nodeType === Node.ELEMENT_NODE
+          ? segment.startContainer as HTMLElement
+          : segment.startContainer.parentElement)?.closest<HTMLElement>('.kb-be-block')
+        const blockId = blockEl?.dataset.blockId
+        const root = blockEl ? blockEditRoot(blockEl) : null
+        if (!blockId || !root) return
+        const text = segment.toString()
+        // 空段（块间空行）不插链接，避免留下看不见的空 <a>
+        if (!text && !labelInput) return
+        const anchor = document.createElement('a')
+        anchor.setAttribute('href', safe)
+        anchor.setAttribute('target', '_blank')
+        anchor.setAttribute('rel', 'noreferrer')
+        // 跨块时保留各段原文字（长度不变，后续段的端点才不会漂移）；只在空段用输入文字
+        anchor.textContent = text || labelInput || safe
+        segment.deleteContents()
+        segment.insertNode(anchor)
+        removeEmptyAnchors(root)
+        updateBlock(blockId, { html: cleanDecoratedHtml(root), text: root.innerText })
+        touched.push(blockId)
+      })
+      if (touched.length) {
+        suppressSelectionChangeRef.current += 1
+        applyCrossSelection(current.from, current.to, true)
+      }
+      rememberSelection()
+      linkTargetRef.current = null; linkCrossRef.current = null
+      setLinkPopover(null)
+      return
+    }
+
     // 优先使用弹层打开时的快照，确保「选中的文字」在输入 URL 后仍然存在
     if (linkTargetRef.current) selectionRef.current = linkTargetRef.current
     const blockId = restoreSelection(true)
     if (!blockId) return
     const el = getBlockEl(containerRef.current, blockId)
     const selection = window.getSelection()
-    if (!el || !selection?.rangeCount) { linkTargetRef.current = null; setLinkPopover(null); return }
+    if (!el || !selection?.rangeCount) { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null); return }
     const range = selection.getRangeAt(0)
-    // 光标落在已有链接内部时，把整个链接文字作为替换范围，避免嵌套 <a>
+    // 光标落在已有链接内部时替换整个链接元素：只 selectNodeContents 会留下空 <a> 壳
     const anchorBase = range.startContainer.nodeType === Node.ELEMENT_NODE
       ? range.startContainer as Element
       : range.startContainer.parentElement
     const existing = anchorBase?.closest('a')
     if (range.collapsed && existing?.closest(`[data-block-id="${blockId}"]`)) {
-      range.selectNodeContents(existing)
+      range.selectNode(existing)
       selection.removeAllRanges()
       selection.addRange(range)
     }
     // 选中文字时优先用选区文字作显示文本；「显示文字」输入可覆盖它。
     // 直接用 Range 插入真实 <a> 节点：execCommand('insertHTML') 在弹层输入框夺取焦点后的
-    // 内嵌 WebView 中可能静默失败（选区恢复成功但没有写入 DOM），这是「插入超链接失效」的根因。
-    const label = linkPopover?.label.trim() || range.toString() || safe
+    // 内嵌 WebView 中可能静默失败（选区恢复成功但没有写入 DOM）。
+    const label = labelInput || range.toString() || safe
     const anchor = document.createElement('a')
     anchor.setAttribute('href', safe)
     anchor.setAttribute('target', '_blank')
@@ -3164,6 +3221,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     anchor.textContent = label
     range.deleteContents()
     range.insertNode(anchor)
+    // 部分替换链接文字后原 <a> 会变成空壳，统一清掉
+    removeEmptyAnchors(el)
     const after = document.createRange()
     after.setStartAfter(anchor)
     after.collapse(true)
@@ -3171,7 +3230,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     selection.addRange(after)
     syncSelectionBlock(blockId)
     rememberSelection()
-    linkTargetRef.current = null
+    linkTargetRef.current = null; linkCrossRef.current = null
     setLinkPopover(null)
   }
 
@@ -3395,16 +3454,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
             onChange={(e) => setLinkPopover({ ...linkPopover, href: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; setLinkPopover(null) }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }
             }} />
           <input className="kb-be-input" placeholder="显示文字（可选）" value={linkPopover.label}
             onChange={(e) => setLinkPopover({ ...linkPopover, label: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink() }
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; setLinkPopover(null) }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }
             }} />
           <div className="kb-be-popover-actions">
-            <button className="btn btn-sm" onClick={() => { linkTargetRef.current = null; setLinkPopover(null) }}>取消</button>
+            <button className="btn btn-sm" onClick={() => { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }}>取消</button>
             <button className="btn btn-primary btn-sm" onClick={applyLink}>插入</button>
           </div>
         </div>

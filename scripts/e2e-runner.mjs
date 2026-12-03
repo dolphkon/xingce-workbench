@@ -32,6 +32,7 @@ const SCRIPTS = [
   'e2e-editor-toolbar.mjs',
   'e2e-editor-format-delete.mjs',
   'e2e-clear-format-all.mjs',
+  'e2e-link-insert.mjs',
   'e2e-editor-typora.mjs',
   'e2e-editor-attach.mjs',
   'e2e-sidebar-collapse.mjs',

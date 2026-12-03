@@ -1,22 +1,23 @@
-# 清除格式全量剥离 + 独立图片块删除按钮悬停
+# 超链接插入彻底修复
 
-## 1. 清除格式
-一次点击同时清掉两类格式，只留文字（链接与公式节点保留）：
+## 实测定位（先探针，再动手）
+按真实操作序列复现，抓到三个断点：
 
-| 类别 | 覆盖范围 |
-|------|----------|
-| 行内样式 | 加粗、斜体、下划线、颜色、字号等（`b/strong/i/em/u/s/font/code/span[style]`） |
-| 块级样式 | 正文标题 h1~h6、有序列表、无序列表、引用 → 还原为正文段落 |
+| # | 场景 | 修复前 | 根因 |
+|---|------|--------|------|
+| 1 | 跨块拖选文字后插入 | 选中文字原封不动，链接插到末尾块 | 弹层输入框聚焦触发 `selectionchange` → `clearCrossSelection()`，`applyLink` 拿不到 `crossRangeRef` |
+| 2 | 光标在已有链接内改地址 | 旧链接变成空 `<a>` 壳残留 | `selectNodeContents` + `deleteContents` 只删文字节点 |
+| 3 | 部分选中链接文字后替换 | 同样留下空 `<a>` 壳 | 同上 |
 
-单块选区与 Cmd+A 跨块选区都生效，清完的文字与块类型重载后保持。
-
-## 2. 独立图片块删除按钮
-截图反馈的是**独立图片块**（上一轮只改了正文内嵌图片）。`.kb-be-image-tools` 改为默认 `opacity:0`，只有光标进入右上角命中区（或按钮获得焦点）才显示；用 `padding:10px` + `top/right:-6px` 扩大命中区到约 42×42px，按钮视觉位置不变。右下角缩放手柄行为不变。
+## 修复
+- 新增 `linkCrossRef`：`openLinkPopover` 在聚焦输入框**之前**复制跨块选区端点；`applyLink` 按这份快照走 `rangeSegments` 逐块替换文字并重建高亮
+- 跨块时保留各段**原文字**作为链接文本（长度不变，后续段端点不漂移）；空段跳过
+- 已有链接改用 `range.selectNode` 整体替换
+- 新增 `removeEmptyAnchors`，在真实 DOM 与 `cleanDecoratedHtml` 两处清掉空 `<a>` 壳
 
 ## 验证
-- 新增 `scripts/e2e-clear-format-all.mjs`：5 类行内样式 + 4 类块级样式 + Cmd+A 跨块 + 重载持久化
-- 更新 `e2e-editor-toolbar.mjs`（清除后应为正文）与 `e2e-editor-images-outline.mjs`（独立图片块默认 0 → 整图悬停 0 → 右上角悬停 1）
-- `npm run test:all` → **26/26 全绿**，typecheck + build 通过
+- 新增 `scripts/e2e-link-insert.mjs`（跨块 / Cmd+A 全选 / 已有链接改地址 / 部分替换 4 组）接入 runner
+- `npm run test:all` → **27/27 全绿**，typecheck + build 通过
 
 ## 交付
 `project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。
