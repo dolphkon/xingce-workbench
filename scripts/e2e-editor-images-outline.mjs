@@ -188,10 +188,14 @@ await appendTextBlock()
 await page.waitForTimeout(120)
 const slashLinkBlock = blocks.last().locator('.kb-be-content')
 await slashLinkBlock.click()
-// 行中斜杠不再弹工具列表
-await page.keyboard.type('前置/超链接')
+// 文字后斜杠弹出 text 场景工具列表
+await page.keyboard.type('前置/')
 await page.waitForTimeout(180)
 r.midLineSlashMenu = await page.locator('.kb-be-slash').count()
+r.midLineSlashNames = await page.locator('.kb-be-slash-item .kb-be-slash-name').allInnerTexts()
+await page.keyboard.type('超链接')
+await page.waitForTimeout(120)
+await page.keyboard.press('Escape')
 // 清空后改成行首 /超链接：URL 与显示文字都填好后，插入结果是「哈哈」链接 + 光标后文字
 await slashLinkBlock.evaluate((el) => { el.innerHTML = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
 await page.waitForTimeout(100)
@@ -256,7 +260,8 @@ await browser.close()
 const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && ['正文', '一级标题', '二级标题', '三级标题', '四级标题'].every((name) => r.slashNames.includes(name))
   && r.h4Count === 1 && r.h4InOutline
-  && r.linkOk && r.midLineSlashMenu === 0 && r.headSlashNames.includes('超链接')
+  && r.linkOk && r.midLineSlashMenu === 1 && r.midLineSlashNames.includes('超链接')
+  && !r.midLineSlashNames.includes('待办') && r.headSlashNames.includes('超链接')
   && r.slashLinkOk && r.slashNoExtraBlock && r.slashPopover === 2
   && r.colorButtons === 1 && r.colorPanelVisible === 1 && r.colorSwatches === 30
   && r.colorPickers === 2 && r.colorApplied && r.bgApplied && r.customApplied

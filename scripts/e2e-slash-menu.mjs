@@ -1,11 +1,12 @@
 /**
  * 斜杠工具列表：触发与隐藏
- * 1) 只在「行首输入 /」时弹出（行中 24/7、路径 a/b 一律不弹）
+ * 1) 行首 / 弹出 empty 场景候选；文字后 / 弹出 text 场景候选
  * 2) 弹出后继续输入匹配字符 → 收窄筛选、弹窗保留
  * 3) 弹出后输入不匹配字符 → 立即收起，且文字/光标一字不差
  * 4) 删除斜杠 → 收起
- * 5) Esc → 收起，之后继续打字不再弹
- * 6) 弹窗内 ↵ 仍能插入块
+ * 5) Esc → 收起，之后继续打字不再弹（行首/行中均适用）
+ * 6) 弹窗内 ↵ / 点击 → 就地转换当前块且保留原文字
+ * 7) URL 中的 // 与 :// 不误触发
  */
 import { chromium } from 'playwright-core'
 
@@ -84,7 +85,24 @@ await wait()
 r.closeOnNumber = await menuCount()
 r.textAfterNumber = await firstText()
 
-// 5) 行中斜杠不弹：24/7 与 a/b
+// 5) 文字后输入 / 也弹出：按 text 场景过滤候选（不含仅空块可用的待办/引用等）
+await clearFirst()
+await page.keyboard.type('这是正文')
+await page.keyboard.type('/')
+await wait()
+r.textSlashMenu = await menuCount()
+r.textSlashNames = await names()
+await page.keyboard.type('标')
+await wait()
+r.textSlashFiltered = await menuCount()
+r.textSlashFilteredNames = await names()
+await page.keyboard.type('x')
+await wait()
+r.textSlashClosed = await menuCount()
+r.textSlashText = await firstText()
+r.textSlashCaret = await caretInfo()
+
+// 6) 数字/普通文字继续输入后菜单不残留：24/7 与 a/b
 await clearFirst()
 await page.keyboard.type('日期24/7和3/4')
 await wait()
@@ -98,7 +116,14 @@ await wait()
 r.lineHeadAfterHome = await menuCount()
 r.lineHeadText = await firstText()
 
-// 6) 删除斜杠 → 收起
+// 7) URL 的 :// 与 // 不误触发
+await clearFirst()
+await page.keyboard.type('https://example.com/path')
+await wait()
+r.urlSlash = await menuCount()
+r.urlText = await firstText()
+
+// 8) 删除斜杠 → 收起
 await clearFirst()
 await page.keyboard.type('/标')
 await wait()
@@ -115,7 +140,7 @@ await wait()
 await page.keyboard.press('Escape')
 await wait(120)
 r.escapeClosed = await menuCount()
-await page.keyboard.type('题')
+await page.keyboard.type('题一')
 await wait()
 r.afterEscapeTyping = await menuCount()
 r.afterEscapeText = await firstText()
@@ -142,6 +167,30 @@ r.secondBlockMenu = await menuCount()
 r.secondBlockNames = await names()
 await page.keyboard.press('Escape')
 
+// 10) 文字后 Esc 收起 + 继续打字不再弹
+await clearFirst()
+await page.keyboard.type('正文/标')
+await wait()
+r.midEscOpen = await menuCount()
+await page.keyboard.press('Escape')
+await wait(120)
+await page.keyboard.type('题')
+await wait()
+r.midEscClosed = await menuCount()
+r.midEscText = await firstText()
+
+// 11) 文字后选中工具：移除 /query，保留原文字并就地转换块类型
+await clearFirst()
+await page.keyboard.type('开头文字/二级')
+await wait()
+r.convertCandidates = await names()
+await page.locator('.kb-be-slash-item', { hasText: '二级标题' }).click()
+await wait(250)
+r.convertClosed = await menuCount()
+r.convertText = await firstText()
+r.convertType = await page.locator('.kb-be-block').first().evaluate((el) =>
+  [...el.classList].filter((c) => c.startsWith('kb-be-') && c !== 'kb-be-block').join(','))
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 
@@ -152,11 +201,20 @@ const ok = errors.length === 0
   && r.caretAfterPlainTyping && r.caretAfterPlainTyping.offset === 3
   && r.stayClosed === 0 && r.textAfterMoreTyping.trim() === '/标abc'
   && r.closeOnNumber === 0 && r.textAfterNumber.trim() === '/24'
+  && r.textSlashMenu === 1 && r.textSlashNames.includes('正文') && r.textSlashNames.includes('插入图片')
+  && !r.textSlashNames.includes('待办') && !r.textSlashNames.includes('代码块')
+  && r.textSlashFiltered === 1 && r.textSlashFilteredNames.length > 0
+  && r.textSlashClosed === 0 && r.textSlashText.trim() === '这是正文/标x'
+  && r.textSlashCaret && r.textSlashCaret.offset === 7
   && r.midLineSlash === 0 && r.midLineText.trim() === '日期24/7和3/4'
   && r.lineHeadAfterHome === 1 && r.lineHeadText.trim() === '/代a/b'
+  && r.urlSlash === 0 && r.urlText.trim() === 'https://example.com/path'
   && r.beforeBackspace === 1 && r.afterBackspace === 0
-  && r.escapeClosed === 0 && r.afterEscapeTyping === 0 && r.afterEscapeText.trim() === '/标题'
+  && r.escapeClosed === 0 && r.afterEscapeTyping === 0 && r.afterEscapeText.trim() === '/标题一'
   && r.enterNames.includes('有序列表') && r.enterClosed === 0 && r.enterType === 'kb-be-number'
   && r.secondBlockMenu === 1 && r.secondBlockNames.includes('插入图片')
+  && r.midEscOpen === 1 && r.midEscClosed === 0 && r.midEscText.trim() === '正文/标题'
+  && r.convertCandidates.includes('二级标题') && r.convertClosed === 0
+  && r.convertText.trim() === '开头文字' && r.convertType === 'kb-be-h2'
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

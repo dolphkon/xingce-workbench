@@ -787,22 +787,28 @@ function BlockItem({
     const slashIdx = before.lastIndexOf('/')
     const slashTail = slashIdx >= 0 ? before.slice(slashIdx + 1) : ''
     const prevChar = slashIdx > 0 ? before[slashIdx - 1] : ''
-    // 触发条件收紧：只认「/ 是该行首字符」。正文中间打 /（如 24/7、路径、正则）不再弹工具列表。
-    // 跳过 URL 里的 // 与协议头的 :// 以免误触发。
-    // 弹出后只匹配「前缀命中」：继续输入 a/ 这类与任何块类型都不匹配的字符即视为打字，自动关窗。
+    // 任意位置输入 / 都可弹工具列表（行首 → 转换当前块；文字后 → 就地转换或在下方插块）。
+    // 只跳过 URL 里的 // 与协议头 ://，以及 / 后已有空格/换行（不是在输入查询词）。
+    // 弹出后继续输入非匹配字符即视为打字，自动关窗并保持光标不动。
     const slashActiveHere = slashIdx >= 0 && !/[\s/]/.test(slashTail) && prevChar !== '/' && prevChar !== ':'
-      && Boolean(before.slice(0, slashIdx).trim()) === false
     if (slashActiveHere) {
       const query = slashTail.toLowerCase()
-      const matched = !query || SLASH_ITEMS.some((item) => item.id.startsWith(query) || item.name.includes(query))
+      const slashContext: SlashContext = before.slice(0, slashIdx).trim() ? 'text' : 'empty'
+      const candidates = SLASH_ITEMS.filter((item) => item.contexts.includes(slashContext))
+      // 「是否仍在选工具」只按 id/name 判定：hint 里的 h1~h6 会让 24/7、3/4 中的数字
+      // 被误当成筛选词（h4 hint 含 4），菜单就不关了。hint 仍可用于菜单内部展示。
+      const matched = !query || candidates.some((item) =>
+        item.id.startsWith(query) || item.name.toLowerCase().includes(query))
       // 同一处「/查询词」已被用户主动关掉（长度 ≥ 关窗时的长度）→ 他在接着打字而不是选工具，不再弹回。
       // 长度变短（删字/清空重来）即解除抑制，后续正常使用不受影响。
       // 关窗时查询词为空串 ⇒ 无有效抑制点（空串前缀匹配恒真，会永久封死菜单），不抑制。
       const stillTypingAway = Boolean(slashDismissedQuery) && query.startsWith(slashDismissedQuery as string)
       if (!matched || stillTypingAway) {
         // 用户已在打字而非选工具：只关窗，绝不挪光标（挪了会把刚输入的字符挤到「/」后面）
-        // 传 '' 表示解除抑制点，避免旧查询词残留影响该块后续正常使用
-        onSlashDismiss(matched ? '' : query)
+        // 记下当前 query 作为新抑制点：Esc 后继续输入匹配词时也必须持续抑制，
+        // 否则第二个字符不再以旧抑制点为前缀，菜单又会弹回来。
+        // 用户删字让 query 变短时 startsWith 自然失效，抑制点随即解除。
+        onSlashDismiss(query)
         onSlash(null)
         onMention(null)
         return
@@ -813,13 +819,16 @@ function BlockItem({
         query,
         left: Math.max(12, Math.min(rect.left, window.innerWidth - 320)),
         top: Math.max(12, Math.min(rect.bottom + 6, window.innerHeight - 380)),
-        context: 'empty',
+        context: slashContext,
         slashOffset: slashIdx,
         tokenStart: slashIdx + 1,
         tokenEnd: slashIdx + 1 + slashTail.length,
       })
       onMention(null)
     } else {
+      // 斜杠被删掉或整块清空 ⇒ 上一次 Esc/点空白记下的抑制点失效，
+      // 用户重新输入 /query 是新的选工具意图，不该被旧查询词压住。
+      if (slashIdx < 0) onSlashDismiss('')
       onSlash(null)
       const mentionMatch = /(?:^|\s)@([^\s@]*)$/.exec(before)
       if (mentionMatch) {

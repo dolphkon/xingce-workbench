@@ -1,25 +1,20 @@
-# 插入文档统一入口
+# 斜杠工具列表：任意位置触发
 
 ## 需求
-优化「插入文档」，支持插入本地文件、在线文件，或输入 @ 引用项目文件栏的文档；且不影响其他功能。
+在文字后面输入 `/` 也能唤起工具列表；如果用户不选列表项而是继续输入文字，则立即收起弹窗，且不影响其他编辑功能。
 
 ## 实现
-- 斜杠「插入文档」不再创建只有一个下拉框的 `docref` 块，改为创建 `attachment` 块并自动打开弹窗；历史 `docref` 块的渲染与删除完整保留。
-- 弹窗三个 tab：
-  - **本地文件**：多选上传，FileReader 转 DataURL 存当前文档，无大小限制
-  - **在线文件**：URL + 显示名称，自动补 `https://`，点击新标签打开
-  - **@引用文档**：输入 `@` 或标题片段过滤 `docs + fileDocs`（去重），点选写入 `DocAttachment.docId`，正文呈现为 `📄 文档名`，点击在应用内跳转到目标文档
-- 三种来源可共存于同一附件块，右键仍可删除单项；Markdown/HTML 导出带 `docId` 的引用为可点击链接。
-- 正文里手动输入 `@` 的行内 chip 提及保持不变，与新入口互不干扰。
-
-## 不影响其他功能的保障
-- 历史 `docref` 块渲染分支保留（旧文档照常显示/删除）
-- `e2e-editor-attach.mjs` tab 断言同步为三个
-- `e2e-editor-placeholder.mjs` 插入文档后先关弹窗再验证空白点击
+- `src/features/knowledge/BlockEditor.tsx` 的 `processInput` 去掉「`/` 必须是行首字符」限制：按光标前文本判定 `SlashContext`——行首为 `empty`，文字后为 `text`。
+- 候选按 `contexts` 过滤：文字后只显示正文、一至六级标题、有序列表、超链接、插入图片、插入文档；仅空块可用的待办/引用/代码块/表格/分割线不出现。
+- 「是否仍在选工具」只在上下文候选内按 id/name 判定，**不按 hint**：`h4` 的 hint 含数字 4，若按 hint 匹配，`24/7`、`3/4` 会被误当筛选词，菜单关不掉。
+- 保留 `//`、`://` 与 `/` 后已有空格的跳过规则，URL 输入不误触发。
+- 抑制逻辑加固：Esc / 点空白后继续输入（即使仍匹配标题项）持续抑制，修掉「第二个字符又把菜单弹回」的隐藏 bug；删字使 query 不再是抑制点前缀、或斜杠被删/整块清空时解除抑制。
+- 文字后选中标题/有序列表走既有 `CONVERT_SLASH_TYPES` 就地转换并保留原文字；图片/文档在下方插块，超链接行内打开弹层。
 
 ## 验证
-- 新增 `scripts/e2e-insert-document.mjs`（4 组：斜杠入口、@引用过滤与应用内跳转、文件类文档引用、三来源共存与持久化）
-- `npm run test:all` → **28/28 全绿**，typecheck + build 通过
+- 新增 `scripts/e2e-slash-menu.mjs` 断言：行首/文字后两套候选、筛选保留、继续输入关窗且文字光标零位移、URL 不误触发、Esc 后多字符输入不弹回、文字后选中就地转换。
+- 同步更新 `e2e-enter-ordered-list.mjs`、`e2e-editor-images-outline.mjs` 中旧的「行中不弹」断言。
+- `npm run test:all`：**28/28 全绿**，typecheck + build 通过。
 
 ## 交付
-`project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。
+`project_spec.md`、工作日志、`outputs/overview.md` 已同步；按项目约定提交推送并重新发布到 GitHub Pages 与 WorkBuddy 分享链接。
