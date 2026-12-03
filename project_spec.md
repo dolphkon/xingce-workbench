@@ -208,7 +208,7 @@ xingce-workbench/
 │   ├── e2e-editor-toolbar.mjs        # 文字工具栏：样式下拉（正文+1~6级标题）/清除格式/紧凑符号按钮/持久化
 │   ├── e2e-editor-format-delete.mjs  # 清除格式确定性剥离/破图无删除控件/图片粘贴显示/文档引用与代码块删除
 │   ├── e2e-clear-format-all.mjs      # 清除格式全场景：加粗/斜体/下划线/颜色/字号与标题/有序/无序/引用一次剥离，跨块与持久化
-│   ├── e2e-link-insert.mjs           # 超链接插入：跨块选区/Cmd+A 全选/已有链接改地址/部分替换，禁止空 <a> 壳残留
+│   ├── e2e-link-insert.mjs           # 超链接插入：跨块选区/Cmd+A 全选/已有链接改地址/部分替换/点「插入」按钮提交/React state 与 DOM 不同步兜底，禁止空 <a> 壳残留
 │   ├── e2e-editor-typora.mjs         # 文档页写作视觉：标题居中/冗余信息清零/正文留白行距/段落顶格无首行缩进/段间距与编辑删除保留
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
@@ -901,7 +901,8 @@ PORT=5173 npm run dev
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
 - 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 21 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/跨块高亮收尾/有序列表编号/回车逻辑与斜杠有序列表/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与浏览器默认右键/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-03 · 超链接插入彻底修复）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。先用临时探针按真实操作序列复现，确认三个断点：①**跨块选区失效**——弹层输入框聚焦触发 `selectionchange` 清空 `crossRangeRef`，`applyLink` 只能按单块折叠快照把链接插到末尾块，选中文字不变；②**已有链接内插入**——`selectNodeContents` + `deleteContents` 留下空的旧 `<a>` 壳；③**部分替换链接文字**——同样留空壳。修复：`openLinkPopover` 聚焦前用 `linkCrossRef` 复制跨块端点，`applyLink` 按 `rangeSegments` 逐块替换文字并重建高亮（跨块用各段原文字保证端点不漂移）；已有链接改 `selectNode` 整体替换；新增 `removeEmptyAnchors` 在 DOM 与 `cleanDecoratedHtml` 两处清壳。新增 `scripts/e2e-link-insert.mjs`（4 组场景）接入 runner，原 `e2e-editor-images-outline.mjs` 的单块/斜杠链接用例继续通过。
+- 最新全量验证（2026-12-03 · 超链接按钮提交加固）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。用户反馈「点插入按钮无反应」且截图显示 URL 输入框已有内容。headless Chrome 中各路径均正常，判断为 WorkBuddy 内嵌 WebView 特有时序：点击按钮令输入框 blur → `selectionchange` 改写状态，且 `onChange` 可能滞后于 DOM 实际值。加固三处：①「插入」「取消」按钮 `onMouseDown={e => e.preventDefault()}` 保住输入框焦点与选区快照；②`applyLink` 提交时从 `.kb-be-popover input` 的 DOM value 兜底读取 href/label，空 href 时聚焦输入框而非静默关闭；③`restoreSelection(true)` 失败时用 `linkTargetRef` 快照偏移量 + `pointAtOffset` 重建 Range，仍失败才关闭弹层（杜绝静默 return）。`e2e-link-insert.mjs` 扩充到 6 组，新增「点按钮提交」与「绕过 React onChange 直改 input.value 后点按钮仍生效」。
+- 全量验证（2026-12-03 · 超链接插入彻底修复）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。先用临时探针按真实操作序列复现，确认三个断点：①**跨块选区失效**——弹层输入框聚焦触发 `selectionchange` 清空 `crossRangeRef`，`applyLink` 只能按单块折叠快照把链接插到末尾块，选中文字不变；②**已有链接内插入**——`selectNodeContents` + `deleteContents` 留下空的旧 `<a>` 壳；③**部分替换链接文字**——同样留空壳。修复：`openLinkPopover` 聚焦前用 `linkCrossRef` 复制跨块端点，`applyLink` 按 `rangeSegments` 逐块替换文字并重建高亮（跨块用各段原文字保证端点不漂移）；已有链接改 `selectNode` 整体替换；新增 `removeEmptyAnchors` 在 DOM 与 `cleanDecoratedHtml` 两处清壳。新增 `scripts/e2e-link-insert.mjs`（4 组场景）接入 runner，原 `e2e-editor-images-outline.mjs` 的单块/斜杠链接用例继续通过。
 
 - 全量验证（2026-12-05 · 清除格式全量剥离 / 独立图片块删除按钮悬停）：`npm run test:all` 全绿——typecheck + vite build + E2E **26/26**。①**清除格式**：新增 `CLEARABLE_BLOCK_TYPES`（h1~h6 / bullet / number / quote），单块与跨块选区命中时把块类型还原为 `text` 并清 `numberLabel`，与既有 `stripInlineFormat` 一起一次点击去掉加粗/斜体/下划线/颜色/字号和标题/列表/引用，仅留文字（链接与公式保留）；新增 `e2e-clear-format-all.mjs` 覆盖 5 类行内 + 4 类块级 + Cmd+A 跨块 + 重载持久化，`e2e-editor-toolbar.mjs` 的持久化断言同步改为清除后应为正文。②**独立图片块删除按钮**：截图反馈插入图片后删除图标仍常显（上一轮只改了内嵌图片），`.kb-be-image-tools` 改为默认 `opacity:0`、仅右上角自身 hover / `focus-within` 显示，`padding:10px` + `top/right:-6px` 扩大命中区且视觉位置不变；`e2e-editor-images-outline.mjs` 断言改为「默认 0 → 整图悬停 0 → 右上角悬停 1」。
 

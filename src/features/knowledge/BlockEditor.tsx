@@ -3147,10 +3147,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   }
 
   const applyLink = () => {
-    const href = linkPopover?.href.trim()
-    if (!href) { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null); return }
+    // WebView 里 input 的 onChange 可能滞后于真实 DOM 值（点按钮时 blur 才提交合成事件），
+    // 直接读一次 DOM 兜底，避免拿到空 href 后静默 return —— 这正是「点插入没反应」的一类根因。
+    const popoverEl = document.querySelector('.kb-be-popover')
+    const inputs = popoverEl ? Array.from(popoverEl.querySelectorAll('input')) as HTMLInputElement[] : []
+    const href = (linkPopover?.href || inputs[0]?.value || '').trim()
+    if (!href) { inputs[0]?.focus(); return }
     const safe = /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(href) ? href : `https://${href}`
-    const labelInput = linkPopover?.label.trim() ?? ''
+    const labelInput = linkPopover?.label || inputs[1]?.value || ''
 
     // 跨块自绘选区：原生选区是折叠的，走下面的单块快照会把链接插到末尾块，选中文字纹丝不动。
     // 按 rangeSegments 逐块把选中文字替换成真实 <a>，再重建高亮。
@@ -3194,8 +3198,31 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
     // 优先使用弹层打开时的快照，确保「选中的文字」在输入 URL 后仍然存在
     if (linkTargetRef.current) selectionRef.current = linkTargetRef.current
-    const blockId = restoreSelection(true)
-    if (!blockId) return
+    let blockId = restoreSelection(true)
+    if (!blockId && linkTargetRef.current) {
+      // WebView 里焦点切换会让 restoreSelection 的 Range 恢复失败，但快照偏移量通常仍有效：
+      // 直接按偏移量重建 Range，避免静默 return 让用户以为按钮点了没反应。
+      const snap = linkTargetRef.current
+      const fallbackEl = getBlockEl(containerRef.current, snap.blockId)
+      if (fallbackEl) {
+        try {
+          const start = pointAtOffset(fallbackEl, snap.start)
+          const end = pointAtOffset(fallbackEl, snap.end)
+          const range = document.createRange()
+          range.setStart(start.node, start.offset)
+          range.setEnd(end.node, end.offset)
+          const sel = window.getSelection()
+          sel?.removeAllRanges()
+          sel?.addRange(range)
+          blockId = snap.blockId
+        } catch { /* 下方兜底关闭弹层 */ }
+      }
+    }
+    if (!blockId) {
+      linkTargetRef.current = null; linkCrossRef.current = null
+      setLinkPopover(null)
+      return
+    }
     const el = getBlockEl(containerRef.current, blockId)
     const selection = window.getSelection()
     if (!el || !selection?.rangeCount) { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null); return }
@@ -3463,8 +3490,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
               if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }
             }} />
           <div className="kb-be-popover-actions">
-            <button className="btn btn-sm" onClick={() => { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }}>取消</button>
-            <button className="btn btn-primary btn-sm" onClick={applyLink}>插入</button>
+            <button className="btn btn-sm" onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { linkTargetRef.current = null; linkCrossRef.current = null; setLinkPopover(null) }}>取消</button>
+            <button className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={applyLink}>插入</button>
           </div>
         </div>
       )}

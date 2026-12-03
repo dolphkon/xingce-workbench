@@ -121,10 +121,51 @@ const noEmptyAnchor = (html) => !/<a[^>]*><\/a>/.test(html)
   await ctx.close()
 }
 
+// 5) 点「插入」按钮（非 Enter）：选中文字 + 弹层按钮提交
+{
+  const { page, ctx } = await fresh()
+  await page.locator(B).first().click()
+  await page.keyboard.press('Home')
+  await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift')
+  await page.keyboard.press('Meta+k')
+  await page.waitForTimeout(150)
+  r.buttonOpened = await page.locator('.kb-be-popover input').count() > 0
+  if (r.buttonOpened) {
+    await page.locator('.kb-be-popover input').first().fill('https://button.com')
+    await page.locator('.kb-be-popover button.btn-primary').click()
+    await page.waitForTimeout(250)
+  }
+  r.buttonBlock = (await read(page))[0]
+  r.buttonOk = linked(r.buttonBlock, 'https://button.com', '第一')
+    && (await page.locator('.kb-be-popover').count()) === 0
+  await ctx.close()
+}
+
+// 6) React state 与输入框 DOM 不同步（WebView 里 onChange 滞后）：直接改 input.value 后点按钮仍应插入
+{
+  const { page, ctx } = await fresh()
+  await page.locator(B).first().click()
+  await page.keyboard.press('Home')
+  await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift')
+  await page.keyboard.press('Meta+k')
+  await page.waitForTimeout(150)
+  r.domOpened = await page.locator('.kb-be-popover input').count() > 0
+  if (r.domOpened) {
+    // 绕过 React onChange，模拟 state 仍是空串但 DOM 有值的场景
+    await page.locator('.kb-be-popover input').first().evaluate((el) => { el.value = 'https://dom-fallback.com' })
+    await page.locator('.kb-be-popover button.btn-primary').click()
+    await page.waitForTimeout(250)
+  }
+  r.domBlock = (await read(page))[0]
+  r.domOk = linked(r.domBlock, 'https://dom-fallback.com', '第')
+  await ctx.close()
+}
+
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
   && r.crossOpened && r.crossOk && r.allOpened && r.allOk
   && r.existingOpened && r.existingOk && r.partialOpened && r.partialOk
-console.log(ok ? '\nE2E PASS: 超链接跨块/全选/已有链接替换全部生效，无空壳残留' : '\nE2E FAIL')
+  && r.buttonOpened && r.buttonOk && r.domOpened && r.domOk
+console.log(ok ? '\nE2E PASS: 超链接跨块/全选/已有链接替换/按钮提交/DOM 兜底全部生效，无空壳残留' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

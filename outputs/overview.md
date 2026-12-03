@@ -1,23 +1,16 @@
-# 超链接插入彻底修复
+# 超链接「点插入无反应」加固
 
-## 实测定位（先探针，再动手）
-按真实操作序列复现，抓到三个断点：
+## 问题
+用户截图显示弹层已打开、URL 输入框已有内容，但点击「插入」按钮无反应。headless Chrome 中所有打开/提交路径均正常，判断为 WorkBuddy 内嵌 WebView 特有时序：点击按钮会让输入框 blur → `selectionchange` 改写状态，且 `onChange` 可能滞后于真实 DOM 值。
 
-| # | 场景 | 修复前 | 根因 |
-|---|------|--------|------|
-| 1 | 跨块拖选文字后插入 | 选中文字原封不动，链接插到末尾块 | 弹层输入框聚焦触发 `selectionchange` → `clearCrossSelection()`，`applyLink` 拿不到 `crossRangeRef` |
-| 2 | 光标在已有链接内改地址 | 旧链接变成空 `<a>` 壳残留 | `selectNodeContents` + `deleteContents` 只删文字节点 |
-| 3 | 部分选中链接文字后替换 | 同样留下空 `<a>` 壳 | 同上 |
-
-## 修复
-- 新增 `linkCrossRef`：`openLinkPopover` 在聚焦输入框**之前**复制跨块选区端点；`applyLink` 按这份快照走 `rangeSegments` 逐块替换文字并重建高亮
-- 跨块时保留各段**原文字**作为链接文本（长度不变，后续段端点不漂移）；空段跳过
-- 已有链接改用 `range.selectNode` 整体替换
-- 新增 `removeEmptyAnchors`，在真实 DOM 与 `cleanDecoratedHtml` 两处清掉空 `<a>` 壳
+## 加固三处
+1. **按钮保焦**：「插入」「取消」加 `onMouseDown={e => e.preventDefault()}`，提交前不让输入框失焦，选区快照不被 blur 引发的 selectionchange 改写。
+2. **DOM 兜底读值**：`applyLink` 提交时除读 React state，还从 `.kb-be-popover input` 的真实 value 取 href/label；href 为空时聚焦输入框，不再静默关弹层。
+3. **选区恢复兜底**：`restoreSelection(true)` 失败时，用打开弹层时的快照偏移量 + `pointAtOffset` 在最新 DOM 上重建 Range；仍失败才关闭弹层，杜绝 `if (!blockId) return` 的静默分支。
 
 ## 验证
-- 新增 `scripts/e2e-link-insert.mjs`（跨块 / Cmd+A 全选 / 已有链接改地址 / 部分替换 4 组）接入 runner
+- `e2e-link-insert.mjs` 扩充到 6 组，新增「点按钮提交」与「绕过 React onChange 直改 input.value 后点按钮仍生效」
 - `npm run test:all` → **27/27 全绿**，typecheck + build 通过
 
 ## 交付
-`project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。
+`project_spec.md`、总览已同步；commit + push + rsync + 重新发布。
