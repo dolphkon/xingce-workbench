@@ -963,6 +963,8 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 .kb-be-attach-refs { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
 .kb-be-attach-refs button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 1px solid rgba(255, 255, 255, .1); border-radius: 6px; background: #262626; color: #e8e8e8; padding: 8px 10px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
 .kb-be-attach-refs button:hover { border-color: #1677ff; color: #69b1ff; }
+.kb-be-attach-refs button .kb-be-attach-size { margin-left: auto; }
+.kb-be-attach-empty { padding: 18px 8px; text-align: center; font-size: calc(12px * var(--font-scale)); color: #888; }
 .kb-be-attach-refs .kb-be-attach-size, .kb-be-attach-icon.link { color: #9a9a9a; }
 .kb-be-attach-icon.link { background: #1677ff; color: #fff; }
 .kb-be-attach-menu { position: fixed; z-index: 1500; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(15, 23, 42, .18); }

@@ -1,16 +1,25 @@
-# 超链接「点插入无反应」加固
+# 插入文档统一入口
 
-## 问题
-用户截图显示弹层已打开、URL 输入框已有内容，但点击「插入」按钮无反应。headless Chrome 中所有打开/提交路径均正常，判断为 WorkBuddy 内嵌 WebView 特有时序：点击按钮会让输入框 blur → `selectionchange` 改写状态，且 `onChange` 可能滞后于真实 DOM 值。
+## 需求
+优化「插入文档」，支持插入本地文件、在线文件，或输入 @ 引用项目文件栏的文档；且不影响其他功能。
 
-## 加固三处
-1. **按钮保焦**：「插入」「取消」加 `onMouseDown={e => e.preventDefault()}`，提交前不让输入框失焦，选区快照不被 blur 引发的 selectionchange 改写。
-2. **DOM 兜底读值**：`applyLink` 提交时除读 React state，还从 `.kb-be-popover input` 的真实 value 取 href/label；href 为空时聚焦输入框，不再静默关弹层。
-3. **选区恢复兜底**：`restoreSelection(true)` 失败时，用打开弹层时的快照偏移量 + `pointAtOffset` 在最新 DOM 上重建 Range；仍失败才关闭弹层，杜绝 `if (!blockId) return` 的静默分支。
+## 实现
+- 斜杠「插入文档」不再创建只有一个下拉框的 `docref` 块，改为创建 `attachment` 块并自动打开弹窗；历史 `docref` 块的渲染与删除完整保留。
+- 弹窗三个 tab：
+  - **本地文件**：多选上传，FileReader 转 DataURL 存当前文档，无大小限制
+  - **在线文件**：URL + 显示名称，自动补 `https://`，点击新标签打开
+  - **@引用文档**：输入 `@` 或标题片段过滤 `docs + fileDocs`（去重），点选写入 `DocAttachment.docId`，正文呈现为 `📄 文档名`，点击在应用内跳转到目标文档
+- 三种来源可共存于同一附件块，右键仍可删除单项；Markdown/HTML 导出带 `docId` 的引用为可点击链接。
+- 正文里手动输入 `@` 的行内 chip 提及保持不变，与新入口互不干扰。
+
+## 不影响其他功能的保障
+- 历史 `docref` 块渲染分支保留（旧文档照常显示/删除）
+- `e2e-editor-attach.mjs` tab 断言同步为三个
+- `e2e-editor-placeholder.mjs` 插入文档后先关弹窗再验证空白点击
 
 ## 验证
-- `e2e-link-insert.mjs` 扩充到 6 组，新增「点按钮提交」与「绕过 React onChange 直改 input.value 后点按钮仍生效」
-- `npm run test:all` → **27/27 全绿**，typecheck + build 通过
+- 新增 `scripts/e2e-insert-document.mjs`（4 组：斜杠入口、@引用过滤与应用内跳转、文件类文档引用、三来源共存与持久化）
+- `npm run test:all` → **28/28 全绿**，typecheck + build 通过
 
 ## 交付
-`project_spec.md`、总览已同步；commit + push + rsync + 重新发布。
+`project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。

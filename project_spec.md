@@ -222,7 +222,8 @@ xingce-workbench/
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
-│   ├── e2e-editor-attach.mjs         # 插入文件弹窗：深色双 tab/无大小限制/本地上传/在线文档引用与持久化
+│   ├── e2e-editor-attach.mjs         # 插入文档弹窗：深色三 tab/无大小限制/本地上传/在线文档引用与持久化
+│   ├── e2e-insert-document.mjs       # 插入文档统一入口：斜杠建附件块并弹窗、本地/在线/@引用三来源、@引用过滤与应用内打开、混合持久化
 │   ├── e2e-editor-number-list.mjs    # 有序列表：自定义编号/自动续号/序号后退格退出列表保留正文/持久化
 │   └── e2e-*.mjs                     # Playwright 端到端用例（bank-import/bank-sets/编辑器/侧栏等）
 ├── dist/                             # 构建产物（部署用，生成即可）
@@ -435,8 +436,8 @@ interface BankQuestion {
 type BlockType = 'text'|'h1'|'h2'|'h3'|'h4'|'todo'|'bullet'|'number'|'quote'
   |'code'|'table'|'divider'|'image'|'video'|'link'|'docref'|'attachment'   // 17 种
 
-/** 本地文件存 DataURL；在线文档只存 url，fileData 为空 */
-interface DocAttachment { id: string; name: string; fileType: string; fileData: string; size: number; url?: string }
+/** 本地文件存 DataURL；在线文档只存 url；@引用项目文档存 docId，两者 fileData 均为空 */
+interface DocAttachment { id: string; name: string; fileType: string; fileData: string; size: number; url?: string; docId?: string }
 interface DocBlock {
   id: string; type: BlockType; html: string; text: string;
   checked?: boolean; language?: string; rows?: string[][];
@@ -663,7 +664,8 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - `BlockItem` 富文本 contentEditable，markdown 快捷输入（`# `→h1、`## `→h2、`### `→h3、`#### `→h4、`- `→bullet、`[] `→todo、``` →code 等）。
   - 特殊块：code 用 Prism 高亮、table 可编辑、image 保持正文干净观感（无缩放工具条/手柄/自动文件名，点击查看大图）、video（YouTube/B站 embed + 本地 DataURL 转 Blob URL + memo VideoPlayer 保持进度）、link、docref、attachment。
   - **斜杠菜单分场景 + 标题层级补全**（2026-11-30 深夜）：**空白块** `/` 显示 17 个基础块——正文、一至六级标题、待办、无序列表、有序列表、引用、代码块、超链接、插入图片、插入文档、插入表格、分割线；**文字后**输入 `/` 提供正文/四级标题等「就地转换」项与图片/文档「插到下方」项；超链接已改为行内格式（见「斜杠超链接行内插入」）。`CONVERT_SLASH_TYPES`（text/h1/h2/h3/h4）选中后先移除 `/query` 再转换当前块类型并保留文字，其余类型仍在下方插新块。菜单标题统一为「工具列表」（2026-12-01 下午起不再出现「基础块」字样）；跳过 `https://` 中的 `//` 避免误触发。`BlockType` 新增 `h4`，`blocks.ts` 的 Markdown 导入/导出（`#### `）与 HTML 导出、CSS `.kb-be-content-h4`、大纲 level-4 同步补齐；视频仍走 Markdown 快捷输入。
-  - **插入文件弹窗**（2026-11-30 22:20；**22:35 移除斜杠入口**）：斜杠基础块曾临时新增「插入文件」项，按用户要求已从 `SLASH_ITEMS` 移除，斜杠菜单回到 15 项；弹窗、附件块渲染与在线文档引用代码保留，仅供历史文档通过「＋ 添加文件」继续追加。原内联面板改为居中深色 `.kb-be-attach-modal`，视觉参考上传弹窗——顶部「上传 / 引用文件」双 tab（选中灰底）、提示行、**蓝色整行「选择文件(支持多选)」按钮**，不显示任何「2MB / 升级上传」等大小限制文案，代码也不做大小拦截。上传 tab 走 `FileReader` 转 DataURL 存附件；引用文件 tab 新增「在线文档链接 + 显示名称（可选）」输入，回车或点「插入在线文档」写入 `DocAttachment.url`（自动补 `https://`，缺省名称取域名），并在下方保留知识库已有文件类文档的引用列表。在线文档附件显示「在线文档」标识、点击新标签打开；本地附件仍在应用内阅读。已有附件也可再次点「＋ 添加文件」继续追加；Esc / 点遮罩 / 关闭按钮取消，空块取消仍交回父级转文本块。E2E `e2e-editor-attach.mjs` 覆盖弹窗配色与双 tab、无大小限制、两种插入路径与保存后重载持久化。
+  - **插入文档统一入口**（2026-12-03）：用户确认后，斜杠「插入文档」不再创建简陋的 `docref` 下拉，而是创建 `attachment` 块并自动打开居中深色弹窗；弹窗三个 tab——**本地文件**（FileReader → DataURL，多选，无大小限制）、**在线文件**（URL + 显示名称，自动补 `https://`，新标签打开）、**@引用文档**（输入 `@` 或标题片段过滤 `docs + fileDocs` 去重列表，点击写入 `DocAttachment.docId`，呈现为 `📄` 可点击条目、点击应用内跳转到目标文档）。三种来源可共存于同一附件块并持久化；历史 `docref` 块渲染与删除保留兼容。E2E `e2e-insert-document.mjs` + `e2e-editor-attach.mjs` 覆盖。
+  - **插入文件弹窗**（2026-11-30 22:20；**22:35 移除斜杠入口**；后续升级为上面的统一入口）：斜杠基础块曾临时新增「插入文件」项，按用户要求已从 `SLASH_ITEMS` 移除，斜杠菜单回到 15 项；弹窗、附件块渲染与在线文档引用代码保留，仅供历史文档通过「＋ 添加文件」继续追加。原内联面板改为居中深色 `.kb-be-attach-modal`，视觉参考上传弹窗——顶部「上传 / 引用文件」双 tab（选中灰底）、提示行、**蓝色整行「选择文件(支持多选)」按钮**，不显示任何「2MB / 升级上传」等大小限制文案，代码也不做大小拦截。上传 tab 走 `FileReader` 转 DataURL 存附件；引用文件 tab 新增「在线文档链接 + 显示名称（可选）」输入，回车或点「插入在线文档」写入 `DocAttachment.url`（自动补 `https://`，缺省名称取域名），并在下方保留知识库已有文件类文档的引用列表。在线文档附件显示「在线文档」标识、点击新标签打开；本地附件仍在应用内阅读。已有附件也可再次点「＋ 添加文件」继续追加；Esc / 点遮罩 / 关闭按钮取消，空块取消仍交回父级转文本块。E2E `e2e-editor-attach.mjs` 覆盖弹窗配色与双 tab、无大小限制、两种插入路径与保存后重载持久化。
   - **空块操作**（2026-11-30）：空块按 Backspace 删除整块；无内容的基础块按空格还原为普通文本块（清掉 language/rows/src/href/docId/attachments 等旧字段）。特殊块容器 `tabIndex=0` 才可直接响应键盘；表格单元格/代码框内部输入不被劫持。
   - **空块正文编辑模式**（2026-11-30 深夜，取代此前「占位提示收敛」方案）：空文本块 `::before` 一律置空（聚焦/失焦、末块/非末块都不显示任何占位灰字），只保留一行光标；`.kb-be-empty-line` 类保留用于回车语义判断；**2026-12-01 下午起块操作 gutter（拖拽手柄 / `+`）与右侧删除 `×` 从 DOM 中彻底移除**，不再只是 hover 隐藏，任何时刻都不渲染红框标记的控件，正文区域始终为纯输入。工具列表只由输入 `/` 唤出。回车语义：空文本块回车在下方插入一个空文本块形成留白行并聚焦；带格式的空块（列表/标题/引用等）回车还原为普通文本；连续回车不再堆提示。E2E `e2e-editor-placeholder.mjs` 验证：连续 4 次回车块数 2→6、光标落在末块、所有空块提示为空、hover / 斜杠菜单打开时控件数均为 0、`/标题` 继续输入后文字保留且菜单能筛选标题项。**点击正文空白落光标**（2026-12-01 下午）：`BlockEditor` 在正文滚动容器（`.fw-doc-scroll` / `.kb-immersive-scroll`）挂原生 click 监听；点击不在任何块/按钮/浮层内时调用 `focusTrailingBlock()`——末尾是空文本块则直接聚焦，末尾已有正文或特殊块（如文档引用块）则补一个空文本块再聚焦。修复截图场景「文档只有文档引用块，点击下方空白没有光标、无法输入」；E2E 验证点空白输入「空白点击可输入」成功，末尾有字时再点空白会新增块而非续写到上一块。**2026-12-02 修复反向拖选/复制粘贴跳底部（彻底版）**：上述 click 监听在跨块拖选、标题拖到正文外抬起、图片缩放拖拽，以及复制/剪切/粘贴与右键菜单操作时会收到「mousedown 与 mouseup 共同祖先」派发的合成 click（目标为 `.kb-be-editor` / `.fw-doc-canvas`），任何基于 click 的启发式判断都可能漏网，误判为点击空白并 `focus()` 末尾块，页面被 WebView 自动滚到文末。彻底方案：① 移除滚动容器上的 click 监听，**只在 mousedown 时处理**真实空白按下，合成 click 无论目标是谁都不再触碰焦点；② 编辑器内部所有 `focusBlock` 默认 `preventScroll=true`，`focusTrailingBlock()` 只移动光标、不再调用 `scrollIntoView`，任何情况下都不改变 `scrollTop`；③ `document` 捕获 `copy`/`cut`/`paste`，事件处理期间忽略空白 mousedown，挡住 WebView 补发的鼠标事件；④ 右键菜单加入浮层排除列表，链接输入跳转焦点也改为 `preventScroll`。块内/跨块反向拖选、标题拖选/拖出、图片缩放拖拽、键盘复制/剪切/粘贴、复制后点击再粘贴均不改变 `scrollTop`；真实点击空白仍能落光标并输入，但页面不滚动（E2E `e2e-selection-stability.mjs`）。
   - **图片干净展示 + 说明区输入开通**（2026-11-30 深夜，取代此前「缩放工具条全覆盖」方案）：
@@ -872,7 +874,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号（6 组断言）+ 1~6 级标题往返 + 公式 OCR 文本归一化（6 组）纯函数回归
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 27 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作、标题级别注释与公式识别入口、清除格式全场景、超链接跨块与替换），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 28 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作、标题级别注释与公式识别入口、清除格式全场景、超链接跨块与替换、插入文档三来源），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -901,7 +903,8 @@ PORT=5173 npm run dev
 - 技巧：dev server 下 `await import('/src/lib/db.ts')` 调 `put()` 注入测试数据（注入的 Mistake 必须带 `images:[]`）；上传用隐藏 input 的 `setInputFiles`。
 - 验收标准：`npm run build` 通过（strict 类型检查）+ 无 `pageerror`。
 - 回归脚本：`scripts/e2e-runner.mjs` 统一入口（自动启动 5173 dev server，执行 21 组：题库导入/套卷/种子/图片顺序/编辑器占位/反向拖选与图片拖拽稳定性/跨块Shift自由选区/跨块高亮收尾/有序列表编号/回车逻辑与斜杠有序列表/手写PDF逐页渲染与直接滚动/图片大纲/大纲层级树与浏览器默认右键/文字工具栏样式下拉与清除格式/工具栏与图片删除一致性/仿 Typora 文档页/附件弹窗/侧栏折叠占满/侧栏树/手机端知识库）；也可单组执行 `node scripts/e2e-<name>.mjs`。
-- 最新全量验证（2026-12-03 · 超链接按钮提交加固）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。用户反馈「点插入按钮无反应」且截图显示 URL 输入框已有内容。headless Chrome 中各路径均正常，判断为 WorkBuddy 内嵌 WebView 特有时序：点击按钮令输入框 blur → `selectionchange` 改写状态，且 `onChange` 可能滞后于 DOM 实际值。加固三处：①「插入」「取消」按钮 `onMouseDown={e => e.preventDefault()}` 保住输入框焦点与选区快照；②`applyLink` 提交时从 `.kb-be-popover input` 的 DOM value 兜底读取 href/label，空 href 时聚焦输入框而非静默关闭；③`restoreSelection(true)` 失败时用 `linkTargetRef` 快照偏移量 + `pointAtOffset` 重建 Range，仍失败才关闭弹层（杜绝静默 return）。`e2e-link-insert.mjs` 扩充到 6 组，新增「点按钮提交」与「绕过 React onChange 直改 input.value 后点按钮仍生效」。
+- 最新全量验证（2026-12-03 · 插入文档统一入口）：`npm run test:all` 全绿——typecheck + vite build + E2E **28/28**。斜杠「插入文档」改为创建 `attachment` 块并自动打开统一弹窗（原 `docref` 下拉块渲染保留兼容历史文档）；弹窗三 tab「本地文件 / 在线文件 / @引用文档」，@引用输入 `@` 或文档名过滤 `docs + fileDocs` 去重列表，点选写入 `DocAttachment.docId`，正文呈现为可点击条目（`📄` + "项目文档"标识），点击走 `onNavigateDoc` 应用内跳转（不新开标签）；Markdown/HTML 导出为 `📄 [名称](#docId)` / `<a href="#docId">`。新增 `scripts/e2e-insert-document.mjs`（4 组：斜杠入口三 tab、@引用过滤/跳转、文件类文档引用、三来源共存与持久化），`e2e-editor-attach.mjs` tab 断言改为三个，`e2e-editor-placeholder.mjs` 插入文档后先关弹窗再验证空白点击，保证不回归。
+- 全量验证（2026-12-03 · 超链接按钮提交加固）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。用户反馈「点插入按钮无反应」且截图显示 URL 输入框已有内容。headless Chrome 中各路径均正常，判断为 WorkBuddy 内嵌 WebView 特有时序：点击按钮令输入框 blur → `selectionchange` 改写状态，且 `onChange` 可能滞后于 DOM 实际值。加固三处：①「插入」「取消」按钮 `onMouseDown={e => e.preventDefault()}` 保住输入框焦点与选区快照；②`applyLink` 提交时从 `.kb-be-popover input` 的 DOM value 兜底读取 href/label，空 href 时聚焦输入框而非静默关闭；③`restoreSelection(true)` 失败时用 `linkTargetRef` 快照偏移量 + `pointAtOffset` 重建 Range，仍失败才关闭弹层（杜绝静默 return）。`e2e-link-insert.mjs` 扩充到 6 组，新增「点按钮提交」与「绕过 React onChange 直改 input.value 后点按钮仍生效」。
 - 全量验证（2026-12-03 · 超链接插入彻底修复）：`npm run test:all` 全绿——typecheck + vite build + E2E **27/27**。先用临时探针按真实操作序列复现，确认三个断点：①**跨块选区失效**——弹层输入框聚焦触发 `selectionchange` 清空 `crossRangeRef`，`applyLink` 只能按单块折叠快照把链接插到末尾块，选中文字不变；②**已有链接内插入**——`selectNodeContents` + `deleteContents` 留下空的旧 `<a>` 壳；③**部分替换链接文字**——同样留空壳。修复：`openLinkPopover` 聚焦前用 `linkCrossRef` 复制跨块端点，`applyLink` 按 `rangeSegments` 逐块替换文字并重建高亮（跨块用各段原文字保证端点不漂移）；已有链接改 `selectNode` 整体替换；新增 `removeEmptyAnchors` 在 DOM 与 `cleanDecoratedHtml` 两处清壳。新增 `scripts/e2e-link-insert.mjs`（4 组场景）接入 runner，原 `e2e-editor-images-outline.mjs` 的单块/斜杠链接用例继续通过。
 
 - 全量验证（2026-12-05 · 清除格式全量剥离 / 独立图片块删除按钮悬停）：`npm run test:all` 全绿——typecheck + vite build + E2E **26/26**。①**清除格式**：新增 `CLEARABLE_BLOCK_TYPES`（h1~h6 / bullet / number / quote），单块与跨块选区命中时把块类型还原为 `text` 并清 `numberLabel`，与既有 `stripInlineFormat` 一起一次点击去掉加粗/斜体/下划线/颜色/字号和标题/列表/引用，仅留文字（链接与公式保留）；新增 `e2e-clear-format-all.mjs` 覆盖 5 类行内 + 4 类块级 + Cmd+A 跨块 + 重载持久化，`e2e-editor-toolbar.mjs` 的持久化断言同步改为清除后应为正文。②**独立图片块删除按钮**：截图反馈插入图片后删除图标仍常显（上一轮只改了内嵌图片），`.kb-be-image-tools` 改为默认 `opacity:0`、仅右上角自身 hover / `focus-within` 显示，`padding:10px` + `top/right:-6px` 扩大命中区且视觉位置不变；`e2e-editor-images-outline.mjs` 断言改为「默认 0 → 整图悬停 0 → 右上角悬停 1」。

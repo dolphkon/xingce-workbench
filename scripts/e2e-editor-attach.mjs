@@ -1,4 +1,4 @@
-// 插入文件弹窗：深色双 tab、无大小限制、本地上传与在线文档引用
+// 插入文档弹窗：深色三 tab、无大小限制、本地上传与在线文档引用
 import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
@@ -44,8 +44,8 @@ r.modal = await page.evaluate(() => {
 })
 r.noSizeLimit = !/2MB|大小不超过|大小限制|升级上传/i.test(r.modal.hint)
 
-// 2) 引用文件：输入在线文档链接 + 显示名称，插入到当前块
-await page.locator('.kb-be-attach-tabs button', { hasText: '引用文件' }).click()
+// 2) 在线文件：输入在线文档链接 + 显示名称，插入到当前块
+await page.locator('.kb-be-attach-tabs button', { hasText: '在线文件' }).click()
 await page.locator('.kb-be-attach-input').first().fill('docs.qq.com/doc/Dtest123')
 await page.locator('.kb-be-attach-input').nth(1).fill('行测资料在线文档')
 await page.locator('.kb-be-attach-insert').click()
@@ -89,7 +89,7 @@ console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0
   && r.slashHasAttach === 0
-  && r.modal.tabs.join('/') === '上传/引用文件'
+  && r.modal.tabs.join('/') === '本地文件/在线文件/@引用文档'
   && r.modal.bg.replace(/\s/g, '') === 'rgb(47,47,47)'
   && r.modal.choose === '选择文件(支持多选)'
   && r.noSizeLimit
@@ -100,5 +100,5 @@ const ok = errors.length === 0
   && r.afterReload.count === 2
   && r.afterReload.names.includes('行测资料在线文档')
   && r.afterReload.sizes.includes('在线文档')
-console.log(ok ? '\nE2E PASS: 插入文件弹窗与在线文档引用验证通过' : '\nE2E FAIL')
+console.log(ok ? '\nE2E PASS: 插入文档弹窗三 tab 与在线文档引用验证通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

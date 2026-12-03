@@ -83,6 +83,11 @@ await page.keyboard.type('/插入文档')
 await page.waitForTimeout(200)
 await page.locator('.kb-be-slash-item', { hasText: '插入文档' }).click()
 await page.waitForTimeout(200)
+// 「插入文档」现在打开统一附件弹窗；本用例验证空白点击，先关掉弹窗（空块会还原为文本块）
+if (await page.locator('.kb-be-attach-modal').count()) {
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+}
 const editorBox = await page.locator('.kb-be-editor').boundingBox()
 const blankX = editorBox.x + editorBox.width / 2
 const blankY = editorBox.y + editorBox.height + 120

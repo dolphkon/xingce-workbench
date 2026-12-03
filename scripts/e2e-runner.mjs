@@ -35,6 +35,7 @@ const SCRIPTS = [
   'e2e-link-insert.mjs',
   'e2e-editor-typora.mjs',
   'e2e-editor-attach.mjs',
+  'e2e-insert-document.mjs',
   'e2e-sidebar-collapse.mjs',
   'e2e-sidebar-tree.mjs',
   'e2e-mobile-knowledge.mjs',

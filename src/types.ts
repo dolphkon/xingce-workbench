@@ -257,6 +257,8 @@ export interface DocAttachment {
   size: number
   /** 在线文档链接（腾讯文档/在线表格等），点击时新标签打开 */
   url?: string
+  /** 引用项目文件栏里的文档：点击时应用内跳转到该文档，不新开标签 */
+  docId?: string
 }
 
 export interface DocBlock {
