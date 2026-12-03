@@ -55,6 +55,7 @@ await page.locator('.kb-be-toolbar button[title="清除格式"]').click()
 await page.waitForTimeout(150)
 r.htmlAfterClear = await body.innerHTML()
 r.textAfterClear = await body.innerText()
+r.classAfterClear = await body.evaluate((el) => el.className)
 
 // 4) 选中文字后符号按钮仍弹出面板，点击插入带圈数字
 await body.click()
@@ -83,8 +84,8 @@ const ok = errors.length === 0
   && r.styleItems.length === 7
   && /kb-be-content-h3/.test(r.afterStyleClass) && r.afterStyleText === '测试文字样式'
   && /font-weight/.test(r.htmlBeforeClear) && !/font-weight/.test(r.htmlAfterClear)
-  && r.textAfterClear === '测试文字样式'
+  && r.textAfterClear === '测试文字样式' && r.classAfterClear === 'kb-be-content kb-be-content-text'
   && r.symbolPanel === 1 && /①/.test(r.textAfterSymbol)
-  && /kb-be-content-h3/.test(r.persistedClass) && /①/.test(r.persistedText)
+  && r.persistedClass === 'kb-be-content kb-be-content-text' && /①/.test(r.persistedText)
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

@@ -1,16 +1,22 @@
-# 内嵌图片删除按钮：仅右上角悬停显示
+# 清除格式全量剥离 + 独立图片块删除按钮悬停
 
-## 需求
-截图反馈：正文插入的图片右上角删除图标默认隐藏不显示，光标放到右上角区域时才显示。此前只要鼠标落在图片任意位置，删除图标就会出现。
+## 1. 清除格式
+一次点击同时清掉两类格式，只留文字（链接与公式节点保留）：
 
-## 改动
-- `src/styles/global.css`：`.kb-inline-img-bar` 去掉 `.kb-inline-img:hover` 整图触发，改为仅 `.kb-inline-img-bar:hover` / `:focus-within` 显形。
-- `padding:10px` + `top/right:-6px`：把右上角命中区扩大到约 42×42px，按钮视觉位置仍距图片边 4px，不改变截图中的排版。
-- 独立图片块 `.kb-be-image-tools` 保持常显；右下角缩放手柄行为不变。
+| 类别 | 覆盖范围 |
+|------|----------|
+| 行内样式 | 加粗、斜体、下划线、颜色、字号等（`b/strong/i/em/u/s/font/code/span[style]`） |
+| 块级样式 | 正文标题 h1~h6、有序列表、无序列表、引用 → 还原为正文段落 |
+
+单块选区与 Cmd+A 跨块选区都生效，清完的文字与块类型重载后保持。
+
+## 2. 独立图片块删除按钮
+截图反馈的是**独立图片块**（上一轮只改了正文内嵌图片）。`.kb-be-image-tools` 改为默认 `opacity:0`，只有光标进入右上角命中区（或按钮获得焦点）才显示；用 `padding:10px` + `top/right:-6px` 扩大命中区到约 42×42px，按钮视觉位置不变。右下角缩放手柄行为不变。
 
 ## 验证
-- `e2e-editor-images-outline.mjs` 增加「整图中心悬停仍 `opacity:0`」断言，保留「右上角悬停 `opacity:1`」断言。
-- `npm run test:all` → **25/25 全绿**，typecheck + build 通过。
+- 新增 `scripts/e2e-clear-format-all.mjs`：5 类行内样式 + 4 类块级样式 + Cmd+A 跨块 + 重载持久化
+- 更新 `e2e-editor-toolbar.mjs`（清除后应为正文）与 `e2e-editor-images-outline.mjs`（独立图片块默认 0 → 整图悬停 0 → 右上角悬停 1）
+- `npm run test:all` → **26/26 全绿**，typecheck + build 通过
 
 ## 交付
-- `project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。
+`project_spec.md`、总览、项目日记已同步；commit + push + rsync + 重新发布。

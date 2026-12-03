@@ -70,8 +70,14 @@ await page.waitForTimeout(250)
 r.imageBlockCount = await page.locator('.kb-be-image').count()
 r.imageTools = await page.locator('.kb-be-image-tools button, .kb-be-image-grip').count()
 r.imageCaption = await page.locator('.kb-be-caption').first().innerText()
-// 删除图标常驻图片右上角（不依赖 hover）
+// 删除图标默认隐藏：整图悬停仍隐藏，仅右上角区域悬停才显示
 r.imageDeleteOpacity = await page.locator('.kb-be-image-tools').first().evaluate((el) => getComputedStyle(el).opacity)
+await page.locator('.kb-be-image-stage img').first().hover()
+await page.waitForTimeout(180)
+r.imageDeleteOnImageHover = await page.locator('.kb-be-image-tools').first().evaluate((el) => getComputedStyle(el).opacity)
+await page.locator('.kb-be-image-tools button').first().hover()
+await page.waitForTimeout(180)
+r.imageDeleteOnHover = await page.locator('.kb-be-image-tools').first().evaluate((el) => getComputedStyle(el).opacity)
 const imageBox = await page.locator('.kb-be-image-stage img').first().boundingBox()
 const imageDelBox = await page.locator('.kb-be-image-tools button').first().boundingBox()
 r.imageDeleteAtTopRight = imageDelBox.x > imageBox.x + imageBox.width / 2 && imageDelBox.y < imageBox.y + 40
@@ -255,7 +261,7 @@ const ok = errors.length === 0 && r.noDocInfo && r.blockControls === 0
   && r.colorButtons === 1 && r.colorPanelVisible === 1 && r.colorSwatches === 30
   && r.colorPickers === 2 && r.colorApplied && r.bgApplied && r.customApplied
   && r.imageBlockCount >= 1 && r.imageTools === 2 && r.imageCaption.trim() === ''
-  && r.imageDeleteOpacity === '1' && r.imageDeleteAtTopRight === true
+  && r.imageDeleteOpacity === '0' && r.imageDeleteOnImageHover === '0' && r.imageDeleteOnHover === '1' && r.imageDeleteAtTopRight === true
   && r.widthAfter > r.widthBefore && r.widthAfterReload === r.widthAfter
   && r.captionSlashMenu === 1
   && r.inlineImgCount === 1 && r.inlineImgTools === 2

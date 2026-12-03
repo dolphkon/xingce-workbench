@@ -278,6 +278,9 @@ function stripInlineFormat(root: HTMLElement) {
   })
 }
 
+/** 清除格式时一并还原为正文段落的块级类型：标题 / 有序列表 / 无序列表 / 引用 */
+const CLEARABLE_BLOCK_TYPES = new Set<BlockType>(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'bullet', 'number', 'quote'])
+
 /** 剪贴板图片转 DataURL：外链/blob 地址在保存重载后会失效，本地图片落盘才能稳定显示 */
 function readImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -3003,7 +3006,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     rememberSelection()
   }
 
-  /** 清除格式：去掉选区的加粗/斜体/下划线/颜色/字号等行内样式，保留文字与链接。
+  /** 清除格式：去掉选区的加粗/斜体/下划线/颜色/字号等行内样式，并把标题/列表/引用还原为正文段落；保留文字与链接。
    *  不再依赖 execCommand('removeFormat')——WebView 下它对 <span style>/<font> 经常不生效；
    *  直接抽出选区片段、确定性剥离格式节点后再放回，点一次就生效。 */
   /** 单块内清除选区行内格式。range 可为 null（退化为整块）。 */
@@ -3050,8 +3053,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const blockId = blockEl?.dataset.blockId
         const root = blockEl ? blockEditRoot(blockEl) : null
         if (!blockId || !root || segment.collapsed) return
+        const block = blocksRef.current.find((item) => item.id === blockId)
+        const typePatch = block && CLEARABLE_BLOCK_TYPES.has(block.type)
+          ? { type: 'text' as const, numberLabel: undefined }
+          : {}
         clearFormatInBlock(root, segment, null)
-        updateBlock(blockId, { html: cleanDecoratedHtml(root), text: root.innerText })
+        updateBlock(blockId, { ...typePatch, html: cleanDecoratedHtml(root), text: root.innerText })
       })
       const el = crossBlockEls().find((node) => node.dataset.blockId === current.from.blockId)
       const root = el ? blockEditRoot(el) : null
@@ -3071,9 +3078,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!selection?.rangeCount) return
     // 选区被格式命令折叠时（如加粗/取消加粗后光标只剩一个点），退化为清理整个块的行内格式
     const range = selection.isCollapsed ? null : selection.getRangeAt(0)
+    const block = blocksRef.current.find((item) => item.id === blockId)
+    const typePatch = block && CLEARABLE_BLOCK_TYPES.has(block.type)
+      ? { type: 'text' as const, numberLabel: undefined }
+      : {}
     clearFormatInBlock(el, range, snapshot)
     selectionRef.current = snapshot
-    syncSelectionBlock(blockId)
+    updateBlock(blockId, { ...typePatch, html: cleanDecoratedHtml(el), text: el.innerText })
     rememberSelection()
   }
 
