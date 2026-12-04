@@ -2758,7 +2758,6 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   background: var(--surface-muted); color: var(--text-muted);
   font-size: calc(11px * var(--font-scale)); font-weight: 700; line-height: 1;
 }
-.bank-option-row.correct .bank-option-key { background: #00a870; color: #fff; }
 .bank-option-text { flex: 1; min-width: 0; }
 
 /* 套卷左右两栏背景对齐参考图：左侧浅灰、右侧白底 */
@@ -2775,3 +2774,30 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 }
 .bank-form-option .input { padding-top: 6px; padding-bottom: 6px; }
 .bank-form-symbols { margin-top: 8px; display: flex; justify-content: flex-end; }
+
+/* ===== 题库管理页：间距收窄 + 移除红框显示 + 删除套卷 + 答案样式（2026-12-04 21:xx） ===== */
+/* 搜索框工具栏上下间距收窄 */
+.filter-bar:has(.search-box) { padding-top: 4px; padding-bottom: 4px; margin-bottom: 10px; }
+
+/* 正确项仅字母圆圈蓝底白字（图4），整行背景与其他选项一致（去掉绿底绿边） */
+.bank-option-row.correct { border-color: var(--border); background: var(--surface); }
+.bank-option-key.correct { background: #4a90e2 !important; color: #fff !important; }
+/* 解析背景与其他区域一致（去掉绿色底） */
+.bank-item-analysis { background: var(--surface-muted); color: var(--text-muted); }
+.bank-item-analysis b { color: var(--muted); }
+
+/* 左侧套卷列表背景改白色（参考图3） */
+.qb-sidebar { background: #fff; }
+/* 套卷选中态：浅蓝底 + 蓝色文字（图3） */
+.qb-set-item.active { background: #eef2ff; border-color: transparent; box-shadow: none; }
+.qb-set-item.active .qb-set-title,
+.qb-set-item.active .qb-set-main { color: #4a90e2; }
+
+/* 删除套卷按钮：红色危险操作，位于答案管理之后 */
+.qb-delete-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid #ffd6d6; border-radius: 6px;
+  background: #fff; color: #e54545;
+  font-size: calc(11px * var(--font-scale)); font-weight: 600; cursor: pointer;
+}
+.qb-delete-btn:hover { border-color: #e54545; background: #fff1f1; }

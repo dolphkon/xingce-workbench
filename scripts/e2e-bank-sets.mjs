@@ -47,6 +47,11 @@ r.bankToolbarSelects = await page.locator('.filter-bar .select').count()
 r.moduleTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
 r.detailObsidianBtn = await page.getByRole('button', { name: /Obsidian/ }).count()
 r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).count()
+// 本轮：详情头部「答案模式」开关与「套卷 JSON」已移除；左侧套卷有「删除套卷」
+r.answerModeBtn = await page.locator('.qb-answer-mode').count()
+r.setJsonBtn = (await page.locator('button').allTextContents()).filter((s) => /套卷\s*JSON/.test(s)).length
+r.deleteSetBtns = await page.locator('.qb-delete-btn').count()
+r.commonCountText = await page.evaluate(() => /共\s*\d+\s*题/.test(document.querySelector('.filter-bar')?.textContent || ''))
 r.setIndexCount = await page.locator('.qb-set-index').count()
 r.setStatusCount = await page.locator('.qb-set-status').count()
 
@@ -155,6 +160,10 @@ const ok = r.workbench === 1
   && r.moduleTabs.some((s) => /^资料分析/.test(s))
   && r.detailObsidianBtn === 0
   && r.detailStartBtn === 0
+  && r.answerModeBtn === 0
+  && r.setJsonBtn === 0
+  && r.deleteSetBtns >= 1
+  && !r.commonCountText
   && r.setIndexCount >= 1
   && r.setStatusCount >= 1
   && /第 1 题/.test(r.firstBankNo)

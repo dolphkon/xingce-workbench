@@ -38,8 +38,6 @@ export default function QuestionBankPage() {
   const [bankCategory, setBankCategory] = useState<string>('全部')
   const [bankRegion, setBankRegion] = useState<string>('推荐')
   const [bankYear, setBankYear] = useState<string>('推荐')
-  // 答案模式：隐藏答案与解析（只读查看）
-  const [answerMode, setAnswerMode] = useState(true)
   // 当前答案管理针对的套卷 id
   const [answerSetId, setAnswerSetId] = useState<string | null>(null)
   // 编辑题目弹窗：题库后台从只读改为可编辑
@@ -238,6 +236,24 @@ export default function QuestionBankPage() {
     refreshPapers()
   }
 
+  /** 删除套卷：连同该套卷下所有题目一起删除（走墓碑机制），前台已推送的卷子也一并移除 */
+  const deleteSet = async (set: BankSet) => {
+    if (!window.confirm(`确定删除套卷「${set.name}」吗？该套卷下的 ${set.count} 道题目将一并删除，且不可恢复。`)) return
+    try {
+      // 逐题删除，走 db.remove 的删除墓碑，保证云同步侧同步删除
+      for (const q of set.questions) await remove('bank', q.id)
+      const paper = papers.find((p) => p.title === set.name) as Paper | undefined
+      if (paper) await remove('papers', paper.id)
+      // 若删除的是当前选中套卷，清空选中态避免残留
+      if (activeSetId === set.id) setActiveSetId(null)
+      refresh()
+      refreshPapers()
+      setSyncResult({ ok: true, message: `已删除套卷「${set.name}」及其 ${set.count} 道题目`, fileName: '' })
+    } catch {
+      setSyncResult({ ok: false, message: '删除套卷失败，请重试', fileName: '' })
+    }
+  }
+
   /** 解析 JSON 文本，给出预览（不写库） */
   const previewJsonImport = (text: string) => {
     try {
@@ -363,8 +379,6 @@ export default function QuestionBankPage() {
           <Icon name="search" size={15} />
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索题干、材料、答案…" />
         </div>
-        <span className="spacer" />
-        <span className="small muted">共 {filtered.length} 题</span>
       </div>
 
       {/* 模块 tab：全部 + 六大模块，点击联动题目筛选 */}
@@ -427,6 +441,9 @@ export default function QuestionBankPage() {
                     <button className="qb-answer-btn" onClick={() => { setAnswerSetId(set.id); setAnswerManagerOpen(true) }} title="批量导入/导出该套卷答案">
                       <Icon name="check" size={12} /> 答案管理
                     </button>
+                    <button className="qb-delete-btn" onClick={() => void deleteSet(set)} title="删除该套卷及其下所有题目（不可恢复）">
+                      <Icon name="trash" size={12} /> 删除套卷
+                    </button>
                   </div>
                 </div>
               ))}
@@ -445,14 +462,7 @@ export default function QuestionBankPage() {
                   <span>平均分 <b>—</b></span>
                 </div>
               </div>
-              <div className="pw-detail-actions">
-                <button className={`qb-answer-mode${answerMode ? '' : ' off'}`} onClick={() => setAnswerMode((v) => !v)} title="切换答案模式">
-                  {answerMode ? '答案模式' : '隐藏答案'} <span className="qb-switch" />
-                </button>
-                <button className="btn btn-sm" title="查看当前套卷 JSON" disabled={!activeSet} onClick={() => {
-                  if (activeSet) setJsonView({ ...activeSet.questions[0], stem: activeSet.questions.map((q) => q.stem).join('\n') } as unknown as typeof activeSet.questions[0])
-                }}><Icon name="filetext" size={14} /> 套卷 JSON</button>
-              </div>
+              <div className="pw-detail-actions" />
             </div>
 
             {syncResult && (
@@ -475,7 +485,7 @@ export default function QuestionBankPage() {
                   <>
                     <div className="bank-list">
                 {paged.map((item) => (
-                  <div className={`bank-item${answerMode ? '' : ' hide-answer'}`} key={item.id}>
+                  <div className="bank-item" key={item.id}>
                     <div className="bank-item-head">
                       {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
                       <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
@@ -502,11 +512,11 @@ export default function QuestionBankPage() {
                       {item.options.map((opt, i) => {
                         if (!opt) return null
                         const letter = String.fromCharCode(65 + i)
-                        // 答案模式下标记正确项；隐藏答案时不计算，避免通过高亮反推答案
-                        const correct = answerMode && item.answer.toUpperCase().includes(letter)
+                        // 正确项仅高亮字母圆圈（图4样式），行背景与其他区域一致
+                        const correct = item.answer.toUpperCase().includes(letter)
                         return (
-                          <div key={i} className={`bank-option-row${correct ? ' correct' : ''}`}>
-                            <span className="bank-option-key">{letter}</span>
+                          <div key={i} className="bank-option-row">
+                            <span className={`bank-option-key${correct ? ' correct' : ''}`}>{letter}</span>
                             <span className="bank-option-text">{opt}</span>
                           </div>
                         )
