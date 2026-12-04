@@ -2581,21 +2581,21 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   user-select: none;
   white-space: nowrap;
 }
-.qb-chip:hover { background: var(--primary-light); color: var(--primary); }
-.qb-chip.selected { background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(30,125,255,.25); }
+.qb-chip:hover { background: #eef5ff; color: #4a90e2; }
+.qb-chip.selected { background: #4a90e2; color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(74,144,226,.2); }
 
 /* 工具栏间距：搜索框 / 下拉 / 统计条对齐留白 */
-.filter-bar { gap: 14px; padding: 12px 16px; }
-.filter-bar .search-box { flex: 0 1 380px; }
-.bank-module-stats { gap: 8px; }
-.bank-stat-chip { padding: 5px 10px; }
+.filter-bar { gap: 10px; padding: 9px 12px; }
+.filter-bar .search-box { flex: 0 1 300px; }
+.bank-module-stats { gap: 6px; }
+.bank-stat-chip { padding: 4px 9px; }
 
-/* 题目卡片标签：淡紫题号 / 淡蓝题型 / 灰色模块 / 淡绿答案 */
-.chip-no { background: #eef0ff; border-color: #e0e2ff; color: #6b6bff; border-radius: 999px; }
-.chip-primary { background: #e6f2ff; border-color: transparent; color: #2f7de1; border-radius: 999px; }
-.chip-success { background: #e3f9ec; border-color: transparent; color: #00a870; border-radius: 999px; }
-.chip-sub { background: var(--surface-muted); color: var(--text-muted); border-radius: 999px; }
-.bank-item-analysis { background: #f6f8fa; color: var(--text-muted); }
+/* 题目卡片标签：深蓝题号 / 淡蓝题型 / 灰色模块 / 淡绿答案（深蓝版设计稿） */
+.chip-no { background: #4a90e2; border-color: transparent; color: #fff; border-radius: 4px; }
+.chip-primary { background: #eef5ff; border-color: transparent; color: #4a90e2; border-radius: 4px; }
+.chip-success { background: #e8f8f1; border-color: transparent; color: #00a870; border-radius: 4px; }
+.chip-sub { background: var(--surface-muted); color: var(--text-muted); border-radius: 4px; }
+.bank-item-analysis { background: #e8f8f1; color: #4a5a55; }
 .bank-item-analysis b { color: var(--success); }
 .bank-item { border-radius: 10px; }
 
@@ -2635,11 +2635,11 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   background: var(--surface); color: var(--text-muted);
   font-size: calc(11px * var(--font-scale)); font-weight: 600; cursor: pointer;
 }
-.qb-answer-btn:hover { border-color: var(--primary); color: var(--primary); }
-.qb-set-item.active { background: #ebf3ff; border-color: var(--primary); }
+.qb-answer-btn:hover { border-color: #4a90e2; color: #4a90e2; }
+.qb-set-item.active { background: #f4f9ff; border-color: #4a90e2; }
 
-.btn-edit-question { color: var(--primary); border-color: var(--primary); }
-.btn-edit-question:hover { background: var(--primary); color: #fff; }
+.btn-edit-question { color: #4a90e2; border-color: #4a90e2; }
+.btn-edit-question:hover { background: #4a90e2; color: #fff; }
 
 /* 答案管理：图片识别导入 */
 .am-upload-zone {
