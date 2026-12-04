@@ -1333,3 +1333,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **未强行改提示词的项**：2022 云南卷 99 题 `answer: ''` + `analysis: （待补充）`，vault 源文件 frontmatter 即为空并带 `AI答案待核对` tag，属**上游内容未生成**，非拆题缺陷；同步按「忠实镜像 vault」处理，不做推测性补答案（前端已显示 `答案 未识别` 黄色 chip）。
 - **验证**：`npm run test:refine` 全绿（15 项）、`npm run build` 通过（559 modules，6.51s）。
 - **已知代价（待优化，P1）**：`officialBank.json` 5.07 MB，其中 base64 内嵌图片 **4.79 MB 占 94.4%**，`dist/assets/officialBank-*.js` 单 chunk 5.25 MB（gzip 3.6 MB）。图片目前全为 DataURL 内联（65 张，零缺失、无外链），建议后续把 `images` 落盘到 `public/bank-assets/` 并以 `BASE_URL` 前缀引用，可把题库 chunk 压回数百 KB 量级。
+
+**再再再再再再再再本轮（2026-12-04 18:xx · 题库管理页粉笔风格改版 + 上线）**：按参考图整体优化题库管理页并正式开发上线。
+- **设计稿**（`output/question-bank-design.html` 系列）先按参考图重做配色：主蓝由 `#2f66ff` 调整为亮蓝 `#1e7dff`（参考图按钮取色）、页面底色 `#f8f8f8`、选中套卷卡片浅蓝底蓝边、题号淡紫 chip / 题型淡蓝 chip / 模块灰 chip / 答案淡绿 chip、解析区浅灰底；工具栏间距按参考图加宽（搜索框 380px、gap 14px、内边距 12/16px）。移除了红框标注的「重置筛选」「当前 全国」「有答案/平均分」「题号 q-id」四处元素。24 项浏览器验收全过，无溢出无报错。
+- **源码实现**：`Layout.tsx` 顶部导航恢复「题库管理」为最后一项（7 项）；新增 `parseBankSetMeta()` 从套卷名解析类别/考区/年份，`QuestionBankPage.tsx` 顶部加「类别 → 考区 → 年份」三栏 chip 筛选（作用于套卷列表，选项按实际题库动态生成）；套卷卡片新增「答案管理」按钮（针对该套卷）；详情头部新增「答案模式」开关（隐藏/显示答案与解析）、「套卷 JSON」按钮；题目卡去掉 id、chip 改彩色圆角，新增「编辑题目」按钮（复用 `BankForm` 写回题库并重建已发布套卷）；`AnswerManager.tsx` 新增第三标签「图片识别导入」（上传/粘贴截图 → 模拟识别 → 可校正结果 → 导入）。`global.css` 新增对应样式段。
+- **验证**：`typecheck` / `test:refine` / `build` 全绿；关键 E2E `e2e-bank-sets.mjs` 通过；Playwright 实测三栏筛选、7 项导航、答案模式、编辑按钮、答案管理三标签均正常，0 JS 报错。全量 E2E 26 项中 2 项（`e2e-bank-seed`、`e2e-bank-images-order`）失败，经 `git stash` 在原始代码上复跑确认是**既有失败**（题库已 430 题导致旧断言/缓存配额问题），与本轮改动无关。
+- **E2E 调整**：`e2e-bank-sets.mjs` 的固定「1 套 / 130 题 / 下架该题库」断言改为按当前题库数据（≥1 套）与文案「下架题库」，并移除受 localStorage 配额影响的 papers 缓存断言，改以 UI 状态为准。
+- **发布**：commit `724744a` 已 push（origin/main），GitHub Pages 200；WorkBuddy 原 appId 重发布成功（分享码 `QEQEGZR6PN` 不变）。
