@@ -33,8 +33,8 @@ r.sidebarVisible = await page.locator('.qb-sidebar').isVisible()
 // 2. 套卷列表：130 题应聚合成 1 套
 r.setCount = await page.locator('.qb-set-item').count()
 r.setMeta = (await page.locator('.qb-set-item .qb-set-meta').first().textContent() || '').trim()
-// 3. 右侧详情显示题目
-r.detailTitle = (await page.locator('.qb-detail .pw-detail-title').textContent() || '').trim()
+// 3. 右侧详情显示题目（详情头部套卷标题区已按要求移除）
+r.detailTitleGone = await page.locator('.qb-detail .pw-detail-title').count()
 r.bankItems = await page.locator('.bank-item').count()
 // 4. 右侧不再有「推送到错题」
 r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).count()
@@ -45,6 +45,10 @@ r.bankHeaderButtons = (await page.locator('.header-actions .btn').allTextContent
 // 模块筛选已由下拉改为 tab，工具栏不再有 select
 r.bankToolbarSelects = await page.locator('.filter-bar .select').count()
 r.moduleTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
+// 本轮：搜索框内联到 tab 行的「全部」位置；移除「点击查看详情」与题卡来源文字
+r.inlineSearchInTabs = await page.locator('.qb-module-tabs .qb-inline-search input').count()
+r.sidebarHint = await page.locator('.qb-sidebar-hint').count()
+r.sourceTexts = await page.locator('.bank-item-source').count()
 r.detailObsidianBtn = await page.getByRole('button', { name: /Obsidian/ }).count()
 r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).count()
 // 本轮：详情头部「答案模式」开关与「套卷 JSON」已移除；左侧套卷有「删除套卷」
@@ -155,9 +159,14 @@ const ok = r.workbench === 1
   && r.managementButtonsOnList === 0
   && r.bankHeaderButtons.length === 0
   && r.bankToolbarSelects === 0
-  && r.moduleTabs.length === 7
+  && r.moduleTabs.length === 6
+  && !r.moduleTabs.some((s) => /^全部/.test(s))
   && r.moduleTabs.some((s) => /^政治理论/.test(s))
   && r.moduleTabs.some((s) => /^资料分析/.test(s))
+  && r.inlineSearchInTabs === 1
+  && r.sidebarHint === 0
+  && r.sourceTexts === 0
+  && r.detailTitleGone === 0
   && r.detailObsidianBtn === 0
   && r.detailStartBtn === 0
   && r.answerModeBtn === 0

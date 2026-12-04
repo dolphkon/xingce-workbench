@@ -2801,3 +2801,34 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   font-size: calc(11px * var(--font-scale)); font-weight: 600; cursor: pointer;
 }
 .qb-delete-btn:hover { border-color: #e54545; background: #fff1f1; }
+
+/* ===== 题库管理页：搜索框内联 tab + 套卷按钮一排 + 选中白底蓝框（2026-12-04 22:xx） ===== */
+/* 搜索框占据原「全部」tab 位置：与模块 tab 同排、等高 */
+.qb-module-tabs { gap: 8px; padding: 6px 2px 12px; }
+.qb-inline-search {
+  flex: 0 1 250px; min-width: 180px; max-width: 260px;
+  margin-right: 2px;
+}
+.qb-inline-search .input {
+  height: 32px; padding-top: 4px; padding-bottom: 4px;
+  font-size: calc(12.5px * var(--font-scale));
+}
+.qb-inline-search svg { left: 10px; }
+
+/* 左侧套卷操作按钮：三个一排，紧凑等宽；去掉左缩进 */
+.qb-set-actions {
+  flex-wrap: nowrap; gap: 5px; padding: 6px 10px 10px;
+}
+.qb-set-actions > button {
+  flex: 1 1 0; min-width: 0; justify-content: center;
+  padding: 4px 2px; gap: 2px; white-space: nowrap;
+  font-size: calc(10px * var(--font-scale)); line-height: 1.2;
+}
+.qb-set-actions > button svg { width: 11px; height: 11px; flex: none; }
+
+/* 选中套卷：白色背景 + 蓝色边框 */
+.qb-set-item.active {
+  background: #fff; border-color: #4a90e2; box-shadow: none;
+}
+.qb-set-item.active .qb-set-title,
+.qb-set-item.active .qb-set-main { color: #4a90e2; }

@@ -8,7 +8,7 @@ import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText } from '../../lib/utils'
 import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
-import { cleanBankSource, normalizeBankImport } from '../../lib/bankImport'
+import { normalizeBankImport } from '../../lib/bankImport'
 import { bankSetToPaper, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
 import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
@@ -24,8 +24,8 @@ const BANK_REGIONS = [
 ]
 // 年份按新→旧排列，覆盖 2027–2017
 const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
-// 工具栏模块 tab：全部 + 六大模块
-const MODULE_TABS = ['全部', ...BANK_MODULES] as const
+// 工具栏模块 tab：六大模块（「全部」入口已移除，点击已选中 tab 可切回全部）
+const MODULE_TABS = BANK_MODULES as readonly string[]
 
 interface DraftImage { stored: string; ocr: string }
 
@@ -374,17 +374,14 @@ export default function QuestionBankPage() {
         </div>
       </div>
 
-      <div className="filter-bar">
-        <div className="search-box">
+      {/* 模块 tab：搜索框占据原「全部」位置，右侧为六大模块；再次点击已选中 tab 可切回全部 */}
+      <div className="qb-module-tabs" role="tablist" aria-label="按模块筛选">
+        <div className="search-box qb-inline-search">
           <Icon name="search" size={15} />
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索题干、材料、答案…" />
         </div>
-      </div>
-
-      {/* 模块 tab：全部 + 六大模块，点击联动题目筛选 */}
-      <div className="qb-module-tabs" role="tablist" aria-label="按模块筛选">
         {MODULE_TABS.map((m) => {
-          const count = m === '全部' ? scopedItems.length : moduleStats.find(([name]) => name === m)?.[1] ?? 0
+          const count = moduleStats.find(([name]) => name === m)?.[1] ?? 0
           return (
             <button
               key={m}
@@ -392,7 +389,8 @@ export default function QuestionBankPage() {
               role="tab"
               aria-selected={moduleFilter === m}
               className={`qb-module-tab${moduleFilter === m ? ' active' : ''}`}
-              onClick={() => setModuleFilter(m)}
+              onClick={() => setModuleFilter((cur) => (cur === m ? '全部' : m))}
+              title="点击筛选该模块，再次点击显示全部"
             >
               {m} <span className="qb-module-tab-count">{count}</span>
             </button>
@@ -415,7 +413,6 @@ export default function QuestionBankPage() {
           <aside className="qb-sidebar">
             <div className="qb-sidebar-title">
               <span className="qb-sidebar-heading"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></span>
-              <span className="qb-sidebar-hint">点击查看详情</span>
             </div>
             <div className="qb-set-list">
               {sets.map((set, index) => (
@@ -450,21 +447,8 @@ export default function QuestionBankPage() {
             </div>
           </aside>
 
-          {/* 右侧：套卷详情 */}
+          {/* 右侧：套卷详情（标题与统计区已按需求移除） */}
           <div className="qb-detail">
-            <div className="qb-detail-head">
-              <div className="qb-detail-title-wrap">
-                <h3 className="pw-detail-title">{activeSet?.name ?? '题目列表'}</h3>
-                <div className="pw-detail-sub muted small">
-                  <span>套卷题 <b>{activeSet?.count ?? 0}</b></span>
-                  <span>当前匹配 <b>{filtered.length}</b></span>
-                  <span>有答案 <b>{activeSet?.answeredCount ?? 0}</b></span>
-                  <span>平均分 <b>—</b></span>
-                </div>
-              </div>
-              <div className="pw-detail-actions" />
-            </div>
-
             {syncResult && (
               <div className={`qb-sync-notice${syncResult.ok ? '' : ' warn'}`}>
                 <Icon name={syncResult.ok ? 'check' : 'alert'} size={14} /> {syncResult.message}
@@ -523,7 +507,6 @@ export default function QuestionBankPage() {
                       })}
                     </div>
                     {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
-                    {item.source && <div className="bank-item-source">{cleanBankSource(item.source)}</div>}
                     <div className="bank-item-actions">
                       <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
                       <button className="btn btn-sm btn-edit-question" title="编辑该题的题干、选项、答案与解析" onClick={() => setEditingQuestion(item)}><Icon name="edit" size={14} /> 编辑题目</button>
