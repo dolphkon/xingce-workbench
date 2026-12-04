@@ -1352,4 +1352,4 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **补齐设计稿元素**：左侧套卷列表加序号方块（选中蓝底白字）、标题行内橙色「未推送」/蓝色「已前台」状态标签、`共 N 题` 统计、右侧「点击查看详情」提示；详情头部统计改为 `套卷题 / 当前匹配 / 有答案 / 平均分` 四段式；`共 N 道` 文案改 `共 N 题`。
 - **样式改动**：`Layout.tsx` 在 `/question-bank` 路由给 `.app-shell` 加 `qb-route`，`global.css` 末尾新增对齐覆盖段——导航选中态与 Logo 改粉笔橙 `#ff6b00`，套卷选中卡改左侧 3px 蓝色内阴影，序号/状态标签/统计文案按设计稿排版。仅作用于题库管理页，不影响其他模块。
 - **E2E**：`e2e-bank-sets.mjs` 改为断言页头按钮 0、工具栏下拉 1、详情头部无 Obsidian/开始刷题、序号与状态标签存在；进入刷题改为从顶部导航到在线刷题列表再点套卷「开始刷题」。实测全过，1440/390px 无横向溢出，0 JS 报错。
-- **验证与发布**：`typecheck` / `build` 全绿；主仓库与发布副本 `xingce-workbench-ai` 已同步 4 个文件（Layout / QuestionBankPage / global.css / e2e-bank-sets）并各自 build 通过。
+- **验证与发布**：`typecheck` / `build` 全绿；主仓库与发布副本 `xingce-workbench-ai` 已同步 4 个文件（Layout / QuestionBankPage / global.css / e2e-bank-sets）并各自 build 通过。commit `cb8b77d` 已 push，GitHub Pages 200；用户确认后 WorkBuddy 原 appId 重发布成功，分享码 `QEQEGZR6PN` 不变。
