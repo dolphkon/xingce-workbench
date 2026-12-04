@@ -2658,12 +2658,7 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .am-upload-preview { display: block; max-width: 100%; max-height: 130px; margin: 10px auto 0; border-radius: 6px; }
 .am-notice { color: var(--primary); font-size: calc(12px * var(--font-scale)); }
 
-/* ===== 题库管理页：按设计稿结构对齐（粉笔橙导航 + 蓝选中） ===== */
-.qb-route .topnav-item:hover,
-.qb-route .topnav-item.active { color: #ff6b00; }
-.qb-route .topnav-item.active::after { background: #ff6b00; }
-.qb-route .logo-mark { background: #ff6b00; }
-
+/* ===== 题库管理页：按设计稿结构对齐（导航恢复全局蓝色，与其他页面一致） ===== */
 .qb-route .page-header { display: block; }
 .qb-sidebar-title { justify-content: space-between; }
 .qb-sidebar-heading { display: inline-flex; align-items: center; gap: 7px; }
@@ -2872,3 +2867,44 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 }
 .bank-form-options-head .form-label { margin-bottom: 0; }
 .bank-form-options-head .bank-form-symbols { margin-top: 0; flex: none; }
+
+/* ===== 题库管理页：筛选联动 + 套卷状态区分（2026-12-04 22:xx） ===== */
+/* 无对应套卷的筛选项仍可点击（用于看到「套卷尚未上架」），但视觉上降级 */
+.qb-chip.unavailable { color: #b7bec9; }
+.qb-chip.unavailable:hover { background: #f5f7fa; color: #8a94a6; }
+.qb-chip.unavailable.selected { background: #3c7dfc; color: #fff; box-shadow: 0 1px 3px rgba(60,125,252,.2); }
+
+/* 套卷列表：未选中卡片统一白底细边框 + 隔行浅灰，避免视觉混乱 */
+.qb-sidebar { background: #fff; }
+.qb-set-item {
+  position: relative; overflow: hidden;
+  background: #fff; border: 1px solid #e7ebf1; border-left: 3px solid transparent;
+  border-radius: 8px; margin-bottom: 10px;
+  box-shadow: 0 1px 2px rgba(31,35,41,.03);
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.qb-set-item:not(.active) { border-left-color: #e7ebf1; }
+.qb-set-item:nth-child(even) { background: #fafbfd; }
+.qb-set-item:hover { background: #f6f9ff; border-color: #c9d9ff; }
+.qb-set-item.active {
+  background: #eef3ff; border-color: #3c7dfc; border-left-color: #3c7dfc;
+  box-shadow: 0 3px 10px rgba(60,125,252,.12);
+}
+.qb-set-index { background: #eef1f6; color: #667085; }
+.qb-set-item.active .qb-set-index { background: #3c7dfc; color: #fff; }
+.qb-set-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qb-set-meta-path {
+  display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px;
+  background: #f2f4f7; color: #6b7280; font-weight: 600;
+}
+.qb-set-item.active .qb-set-meta-path { background: #dbe7ff; color: #3c7dfc; }
+.qb-set-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; min-height: 180px; padding: 24px 16px; text-align: center; color: var(--text-light);
+}
+.qb-set-empty svg { color: #b7bec9; }
+.qb-set-empty strong { font-size: calc(14px * var(--font-scale)); color: var(--text-muted); }
+.qb-set-empty span { font-size: calc(11px * var(--font-scale)); line-height: 1.6; }
+@media (max-width: 860px) {
+  .qb-set-item { margin-bottom: 0; }
+}

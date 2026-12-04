@@ -27,6 +27,17 @@ const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2
 // 工具栏模块 tab：六大模块（「全部」入口已移除，点击已选中 tab 可切回全部）
 const MODULE_TABS = BANK_MODULES as readonly string[]
 
+interface FilterMeta { category: string; region: string; year: string }
+
+/** 套卷元数据与筛选条件的匹配：推荐/全部 表示「不限」，不参与精确匹配 */
+function matchesMeta(meta: FilterMeta | undefined, category: string, region: string, year: string): boolean {
+  if (!meta) return true
+  if (category !== '全部' && meta.category !== category) return false
+  if (region !== '推荐' && meta.region !== region) return false
+  if (year !== '推荐' && meta.year !== year) return false
+  return true
+}
+
 interface DraftImage { stored: string; ocr: string }
 
 export default function QuestionBankPage() {
@@ -78,14 +89,26 @@ export default function QuestionBankPage() {
   const allSets = useMemo(() => groupBankIntoSets(items, publishedNames), [items, publishedNames])
   // 套卷元数据（类别/考区/年份）从套卷名解析，用于三栏筛选与选项生成
   const setMetaMap = useMemo(() => new Map(allSets.map((s) => [s.id, parseBankSetMeta(s.name)])), [allSets])
-  const sets = useMemo(() => allSets.filter((s) => {
-    const meta = setMetaMap.get(s.id)
-    if (!meta) return true
-    if (bankCategory !== '全部' && meta.category !== bankCategory) return false
-    if (bankRegion !== '推荐' && meta.region !== bankRegion) return false
-    if (bankYear !== '推荐' && meta.year !== bankYear) return false
-    return true
-  }), [allSets, setMetaMap, bankCategory, bankRegion, bankYear])
+  // 级联可用项：考区随类别收缩，年份随类别+考区收缩；筛选值与套卷一一对应
+  const availableCategories = useMemo(
+    () => new Set(allSets.map((s) => setMetaMap.get(s.id)?.category).filter((v): v is string => Boolean(v))),
+    [allSets, setMetaMap],
+  )
+  const availableRegions = useMemo(
+    () => new Set(allSets
+      .filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, '推荐', '推荐'))
+      .map((s) => setMetaMap.get(s.id)?.region)
+      .filter((v): v is string => Boolean(v))),
+    [allSets, setMetaMap, bankCategory],
+  )
+  const availableYears = useMemo(
+    () => new Set(allSets
+      .filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, bankRegion, '推荐'))
+      .map((s) => setMetaMap.get(s.id)?.year)
+      .filter((v): v is string => Boolean(v))),
+    [allSets, setMetaMap, bankCategory, bankRegion],
+  )
+  const sets = allSets.filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, bankRegion, bankYear))
   const activeSet = sets.find((s) => s.id === activeSetId) ?? sets[0] ?? null
 
   // 列表数据源 = 当前套卷的题目（无套卷时回退全库）
@@ -336,6 +359,24 @@ export default function QuestionBankPage() {
     setBankCategory('全部')
     setBankRegion('推荐')
     setBankYear('推荐')
+    setActiveSetId(null)
+  }
+
+  // 选择父级后重置下级，保证类别 → 考区 → 年份 → 套卷逐层收敛
+  const selectCategory = (value: string) => {
+    setBankCategory(value)
+    setBankRegion('推荐')
+    setBankYear('推荐')
+    setActiveSetId(null)
+  }
+  const selectRegion = (value: string) => {
+    setBankRegion(value)
+    setBankYear('推荐')
+    setActiveSetId(null)
+  }
+  const selectYear = (value: string) => {
+    setBankYear(value)
+    setActiveSetId(null)
   }
 
   return (
@@ -351,25 +392,49 @@ export default function QuestionBankPage() {
         <div className="qb-filter-row">
           <span className="qb-filter-label"><Icon name="layers" size={13} /> 类别</span>
           <div className="qb-filter-options">
-            {['全部', '行测', '职测A类', '职测C类'].map((v) => (
-              <span key={v} className={`qb-chip${bankCategory === v ? ' selected' : ''}`} onClick={() => setBankCategory(v)}>{v}</span>
-            ))}
+            {['全部', '行测', '职测A类', '职测C类'].map((v) => {
+              const available = v === '全部' || availableCategories.has(v)
+              return (
+                <span
+                  key={v}
+                  className={`qb-chip${bankCategory === v ? ' selected' : ''}${available ? '' : ' unavailable'}`}
+                  onClick={() => selectCategory(v)}
+                  title={available ? undefined : '当前题库暂无该类别套卷'}
+                >{v}</span>
+              )
+            })}
           </div>
         </div>
         <div className="qb-filter-row">
           <span className="qb-filter-label"><Icon name="target" size={13} /> 考区</span>
           <div className="qb-filter-options qb-region-options">
-            {BANK_REGIONS.map((v) => (
-              <span key={v} className={`qb-chip${bankRegion === v ? ' selected' : ''}`} onClick={() => setBankRegion(v)}>{v}</span>
-            ))}
+            {BANK_REGIONS.map((v) => {
+              const available = v === '推荐' || availableRegions.has(v)
+              return (
+                <span
+                  key={v}
+                  className={`qb-chip${bankRegion === v ? ' selected' : ''}${available ? '' : ' unavailable'}`}
+                  onClick={() => selectRegion(v)}
+                  title={available ? undefined : '当前类别下暂无该考区套卷'}
+                >{v}</span>
+              )
+            })}
           </div>
         </div>
         <div className="qb-filter-row">
           <span className="qb-filter-label"><Icon name="calendar" size={13} /> 年份</span>
           <div className="qb-filter-options">
-            {BANK_YEARS.map((v) => (
-              <span key={v} className={`qb-chip${bankYear === v ? ' selected' : ''}`} onClick={() => setBankYear(v)}>{v}</span>
-            ))}
+            {BANK_YEARS.map((v) => {
+              const available = v === '推荐' || availableYears.has(v)
+              return (
+                <span
+                  key={v}
+                  className={`qb-chip${bankYear === v ? ' selected' : ''}${available ? '' : ' unavailable'}`}
+                  onClick={() => selectYear(v)}
+                  title={available ? undefined : '当前类别/考区下暂无该年份套卷'}
+                >{v}</span>
+              )
+            })}
           </div>
         </div>
       </div>
@@ -416,7 +481,13 @@ export default function QuestionBankPage() {
               <span className="qb-sidebar-heading"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></span>
             </div>
             <div className="qb-set-list">
-              {sets.map((set, index) => (
+              {sets.length === 0 ? (
+                <div className="qb-set-empty">
+                  <Icon name="layers" size={24} />
+                  <strong>套卷尚未上架</strong>
+                  <span>当前类别 / 考区 / 年份暂无匹配套卷</span>
+                </div>
+              ) : sets.map((set, index) => (
                 <div key={set.id} className={`qb-set-item${set.id === activeSet?.id ? ' active' : ''}`}>
                   <button className="qb-set-main" onClick={() => setActiveSetId(set.id)} title={set.name}>
                     <span className="qb-set-index">{index + 1}</span>
@@ -424,7 +495,14 @@ export default function QuestionBankPage() {
                       {set.name}
                       <span className={`qb-set-status${set.published ? ' pub' : ''}`}>{set.published ? '已前台' : '未推送'}</span>
                     </span>
-                    <span className="qb-set-meta">共 <b>{set.count}</b> 题</span>
+                    <span className="qb-set-meta">
+                      {setMetaMap.get(set.id) && (
+                        <span className="qb-set-meta-path">
+                          {setMetaMap.get(set.id)?.category} · {setMetaMap.get(set.id)?.region} · {setMetaMap.get(set.id)?.year}
+                        </span>
+                      )}
+                      <span>共 <b>{set.count}</b> 题</span>
+                    </span>
                   </button>
                   <div className="qb-set-actions">
                     {set.published ? (
@@ -459,7 +537,14 @@ export default function QuestionBankPage() {
 
             <div className="card">
               <div className="card-body tight">
-                {filtered.length === 0 ? (
+                {sets.length === 0 ? (
+                  <EmptyState
+                    icon="layers"
+                    title="套卷尚未上架"
+                    description="当前类别 / 考区 / 年份暂无匹配套卷，请调整筛选条件"
+                    action={<button className="btn" onClick={clearFilters}><Icon name="x" size={15} /> 清空筛选</button>}
+                  />
+                ) : filtered.length === 0 ? (
                   <EmptyState
                     icon="search"
                     title="没有匹配的题目"

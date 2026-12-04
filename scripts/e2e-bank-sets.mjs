@@ -20,6 +20,7 @@ await page.goto(BASE + '#/question-bank')
 await page.waitForSelector('.page-title', { timeout: 8000 })
 
 const r = {}
+const chip = (row, text) => page.locator('.qb-filter-row').nth(row).getByText(text, { exact: true })
 // 空库 → 载入官方题库
 await page.getByRole('button', { name: /载入官方题库/ }).first().click()
 await page.waitForTimeout(1000)
@@ -73,6 +74,23 @@ r.deleteSetBtns = await page.locator('.qb-delete-btn').count()
 r.commonCountText = await page.evaluate(() => /共\s*\d+\s*题/.test(document.querySelector('.filter-bar')?.textContent || ''))
 r.setIndexCount = await page.locator('.qb-set-index').count()
 r.setStatusCount = await page.locator('.qb-set-status').count()
+// 本轮：导航/Logo 蓝色 + 套卷状态区分 + 三栏联动
+r.navActiveColor = await page.locator('.topnav-item.active').evaluate((el) => getComputedStyle(el).color)
+r.logoColor = await page.locator('.topbar-brand .logo-mark').evaluate((el) => getComputedStyle(el).backgroundColor)
+r.setMetaPaths = (await page.locator('.qb-set-meta-path').allTextContents()).map((s) => s.trim())
+r.selectedSetBg = await page.locator('.qb-set-item.active').evaluate((el) => getComputedStyle(el).backgroundColor)
+r.unselectedSetBg = await page.locator('.qb-set-item:not(.active)').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+await chip(1, '国家').click()
+await page.waitForTimeout(300)
+r.nationalSets = await page.locator('.qb-set-item').count()
+r.nationalYears = (await page.locator('.qb-filter-row').nth(2).locator('.qb-chip:not(.unavailable)').allTextContents()).map((s) => s.trim())
+await chip(0, '职测A类').click()
+await page.waitForTimeout(300)
+r.notOnShelf = await page.getByText('套卷尚未上架', { exact: true }).count()
+r.emptySets = await page.locator('.qb-set-item').count()
+await page.locator('.qb-detail').getByRole('button', { name: /清空筛选/ }).click()
+await page.waitForTimeout(300)
+r.restoredSets = await page.locator('.qb-set-item').count()
 
 // 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
@@ -195,6 +213,18 @@ const ok = r.workbench === 1
   && !r.commonCountText
   && r.setIndexCount >= 1
   && r.setStatusCount >= 1
+  && r.navActiveColor === 'rgb(28, 124, 255)'
+  && r.logoColor === 'rgb(28, 124, 255)'
+  && r.setMetaPaths.length >= 1
+  && /\d{4}/.test(r.setMetaPaths[0])
+  && r.selectedSetBg === 'rgb(238, 243, 255)'
+  && r.unselectedSetBg === 'rgb(250, 251, 253)'
+  && r.nationalSets === 1
+  && r.nationalYears.includes('2026')
+  && !r.nationalYears.includes('2023')
+  && r.notOnShelf >= 2
+  && r.emptySets === 0
+  && r.restoredSets >= 1
   && /第 1 题/.test(r.firstBankNo)
   && r.proofreadBtn === 0
   && r.deleteBtn === 0

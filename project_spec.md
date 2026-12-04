@@ -1382,3 +1382,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **③解析完整**：题卡解析去掉 `.slice(0,120)` 与省略号，CSS 加 `white-space:pre-wrap; max-height:none; overflow:visible` 保留换行、完整显示。
 - **④符号按钮**：编辑弹层 `BankForm` 把 `SymbolPicker` 从选项区下方移到 `.bank-form-options-head` 行的右上角（与「选项」标签同行）。
 - **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（共 N 道、chip/题数色 `rgb(60,125,252)`、无省略号、符号位于选项上方）；浏览器实测 4 项均生效、1440/390px 无溢出、0 报错。
+
+**再再再再再再再再再再再再再再本轮（2026-12-04 22:xx · 导航蓝色统一 + 套卷状态区分 + 三栏联动）**：用户按截图提 3 项需求。
+- **①导航与 Logo 恢复蓝色**：删除 `global.css` 中 `.qb-route` 对选中项/下划线/Logo 的橙色 `#ff6b00` 覆盖，恢复全局 `--primary:#1c7cff`；实测选中色、下划线、Logo 均 `rgb(28,124,255)`，与其他页面一致。
+- **②套卷列表状态区分**：未选中卡片统一白底/隔行 `#fafbfd` + `#e7ebf1` 细边框和左侧同色竖条，选中卡片改 `#eef3ff` 底 + `#3c7dfc` 边框与序号徽标；每套卷新增 `.qb-set-meta-path` 显示「类别 · 考区 · 年份」，让不同套卷一眼可辨。
+- **③类别/考区/年份/套卷联动**：新增 `matchesMeta()` 与 `availableCategories/Regions/Years`，考区随类别收缩、年份随类别+考区收缩；选择父级自动重置下级；无可用套卷的筛选项加 `.unavailable` 降级样式但仍可点击；左右两栏统一显示「套卷尚未上架」。修正 `parseBankSetMeta()`：四海公考全国模拟卷考区由「推荐」改「国家」，当前 4 套卷映射为 行测·国家·2026 / 行测·云南省·2022/2023/2024，做到一一对应。
+- **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（导航与 Logo 蓝、套卷选中/未选中底色、国家套卷 1 套且年份仅 2026、职测A类空态 2 处、清空后恢复）；浏览器实测级联与空态正确、1440/390px 无横向溢出、0 JS 报错；截图 `bank-linkage-top.png`、`bank-linkage-empty.png`、`bank-linkage-mobile.png`。
