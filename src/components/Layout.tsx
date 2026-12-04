@@ -15,6 +15,7 @@ const navItems = [
   { to: '/online-practice', label: '在线刷题', icon: 'play', end: false },
   { to: '/mothers', label: '母题库', icon: 'layers', end: false },
   { to: '/plans', label: '学习计划', icon: 'calendar', end: false },
+  { to: '/question-bank', label: '题库管理', icon: 'database', end: false },
 ]
 
 function defaultConfig(): GitHubConfig {

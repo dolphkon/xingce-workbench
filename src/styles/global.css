@@ -2541,3 +2541,120 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   .op-home-stat-top { flex-direction: column; align-items: stretch; }
   .op-home-ring { margin: 0 auto; }
 }
+
+/* ---------- 题库管理：粉笔参考风格（三栏筛选 / 彩色标签 / 答案模式 / 图片识别） ---------- */
+.qb-filter-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 16px 4px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+.qb-filter-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 7px 0 9px;
+  border-bottom: 1px solid var(--border);
+}
+.qb-filter-row:last-child { border-bottom: 0; }
+.qb-filter-label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-top: 3px;
+  min-width: 34px;
+}
+.qb-filter-options { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.qb-chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: calc(12.5px * var(--font-scale));
+  color: var(--text-light);
+  cursor: pointer;
+  transition: background .13s, color .13s;
+  user-select: none;
+  white-space: nowrap;
+}
+.qb-chip:hover { background: var(--primary-light); color: var(--primary); }
+.qb-chip.selected { background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(30,125,255,.25); }
+
+/* 工具栏间距：搜索框 / 下拉 / 统计条对齐留白 */
+.filter-bar { gap: 14px; padding: 12px 16px; }
+.filter-bar .search-box { flex: 0 1 380px; }
+.bank-module-stats { gap: 8px; }
+.bank-stat-chip { padding: 5px 10px; }
+
+/* 题目卡片标签：淡紫题号 / 淡蓝题型 / 灰色模块 / 淡绿答案 */
+.chip-no { background: #eef0ff; border-color: #e0e2ff; color: #6b6bff; border-radius: 999px; }
+.chip-primary { background: #e6f2ff; border-color: transparent; color: #2f7de1; border-radius: 999px; }
+.chip-success { background: #e3f9ec; border-color: transparent; color: #00a870; border-radius: 999px; }
+.chip-sub { background: var(--surface-muted); color: var(--text-muted); border-radius: 999px; }
+.bank-item-analysis { background: #f6f8fa; color: var(--text-muted); }
+.bank-item-analysis b { color: var(--success); }
+.bank-item { border-radius: 10px; }
+
+/* 答案模式：隐藏答案与解析 */
+.bank-item.hide-answer .chip-success,
+.bank-item.hide-answer .bank-item-analysis,
+.bank-item.hide-answer .bank-item-options span:first-child { visibility: hidden; }
+
+.qb-answer-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #e3f9ec;
+  color: #00a870;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qb-answer-mode .qb-switch {
+  width: 28px; height: 16px; border-radius: 999px; background: #00a870;
+  position: relative; transition: .18s;
+}
+.qb-answer-mode .qb-switch::after {
+  content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; top: 2px; right: 2px; transition: .18s;
+}
+.qb-answer-mode.off { background: var(--surface-muted); color: var(--text-muted); }
+.qb-answer-mode.off .qb-switch { background: var(--border-strong); }
+.qb-answer-mode.off .qb-switch::after { right: 14px; }
+
+.qb-answer-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale)); font-weight: 600; cursor: pointer;
+}
+.qb-answer-btn:hover { border-color: var(--primary); color: var(--primary); }
+.qb-set-item.active { background: #ebf3ff; border-color: var(--primary); }
+
+.btn-edit-question { color: var(--primary); border-color: var(--primary); }
+.btn-edit-question:hover { background: var(--primary); color: #fff; }
+
+/* 答案管理：图片识别导入 */
+.am-upload-zone {
+  display: block;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-muted);
+  border-radius: 10px;
+  padding: 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: .15s;
+  color: var(--primary);
+}
+.am-upload-zone:hover { border-color: var(--primary); background: var(--primary-light); }
+.am-upload-title { margin-top: 6px; font-size: calc(13px * var(--font-scale)); font-weight: 700; color: var(--text); }
+.am-upload-sub { margin-top: 3px; font-size: calc(11px * var(--font-scale)); color: var(--text-light); }
+.am-upload-preview { display: block; max-width: 100%; max-height: 130px; margin: 10px auto 0; border-radius: 6px; }
+.am-notice { color: var(--primary); font-size: calc(12px * var(--font-scale)); }

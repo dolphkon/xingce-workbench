@@ -118,3 +118,32 @@ export async function rebuildPublishedPapers(bank?: BankQuestion[]): Promise<num
   }
   return changed
 }
+
+/** 套卷筛选维度：类别 / 考区 / 年份（从套卷名解析，供题库管理页顶部三栏筛选使用） */
+export interface BankSetMeta {
+  category: string
+  region: string
+  year: string
+}
+
+const REGION_KEYWORDS: Array<[string, string]> = [
+  ['国家公务员', '国家'], ['国考', '国家'], ['云南', '云南省'], ['四海', '推荐'],
+  ['北京', '北京市'], ['上海', '上海市'], ['广东', '广东省'], ['江苏', '江苏省'],
+  ['浙江', '浙江省'], ['四川', '四川省'], ['山东', '山东省'], ['河南', '河南省'],
+  ['河北', '河北省'], ['湖南', '湖南省'], ['湖北', '湖北省'], ['福建', '福建省'],
+  ['安徽', '安徽省'], ['江西', '江西省'], ['辽宁', '辽宁省'], ['吉林', '吉林省'],
+  ['黑龙江', '黑龙江'], ['陕西', '陕西省'], ['山西', '山西省'], ['重庆', '重庆市'],
+  ['天津', '天津市'], ['贵州', '贵州省'], ['广西', '广西'], ['甘肃', '甘肃省'],
+  ['青海', '青海省'], ['宁夏', '宁夏'], ['新疆', '新疆'], ['海南', '海南省'],
+  ['西藏', '西藏'], ['内蒙古', '内蒙古'],
+]
+
+/** 从套卷名推断类别/考区/年份；无法识别时归入「全部/推荐/推荐」 */
+export function parseBankSetMeta(name: string): BankSetMeta {
+  const category = /职测\s*A|事业单位\s*A/.test(name) ? '职测A类'
+    : /职测\s*C|事业单位\s*C/.test(name) ? '职测C类' : '行测'
+  const region = REGION_KEYWORDS.find(([kw]) => name.includes(kw))?.[1] ?? '推荐'
+  const match = /(20\d{2})/.exec(name)
+  const year = match ? match[1] : '推荐'
+  return { category, region, year }
+}
