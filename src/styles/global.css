@@ -2599,10 +2599,9 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .bank-item-analysis b { color: var(--success); }
 .bank-item { border-radius: 10px; }
 
-/* 答案模式：隐藏答案与解析 */
+/* 答案模式：仅隐藏答案 chip 与解析，选项全文保留（不再误隐藏首个选项） */
 .bank-item.hide-answer .chip-success,
-.bank-item.hide-answer .bank-item-analysis,
-.bank-item.hide-answer .bank-item-options span:first-child { visibility: hidden; }
+.bank-item.hide-answer .bank-item-analysis { visibility: hidden; }
 
 .qb-answer-mode {
   display: inline-flex;
@@ -2670,7 +2669,7 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .qb-sidebar-heading { display: inline-flex; align-items: center; gap: 7px; }
 .qb-sidebar-hint { font-size: calc(11px * var(--font-scale)); color: var(--text-light); font-weight: 400; }
 
-.qb-set-item.active { background: #f7fbff; border-color: transparent; box-shadow: inset 3px 0 0 #4a90e2; }
+.qb-set-item.active { background: #eaf1ff; border-color: #d6e4fb; box-shadow: none; }
 .qb-set-main {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
@@ -2722,3 +2721,57 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 
 .pw-detail-sub { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 5px; }
 .pw-detail-sub b { color: var(--muted); font-weight: 600; }
+
+/* ===== 题库管理页：完整考区滚动 + 模块 tab + 粉笔风格选项卡（2026-12-04） ===== */
+/* 考区选项多，限制高度滚动，避免撑高筛选卡 */
+.qb-region-options { max-height: 64px; overflow-y: auto; padding-right: 4px; }
+.qb-region-options::-webkit-scrollbar { width: 5px; }
+.qb-region-options::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+
+/* 工具栏模块 tab：全部 + 六大模块，选中蓝底白字 */
+.qb-module-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 0 2px 12px;
+}
+.qb-module-tab {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 13px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text-muted);
+  font-size: calc(12.5px * var(--font-scale)); font-weight: 600; cursor: pointer;
+  transition: background .14s, color .14s, border-color .14s;
+}
+.qb-module-tab:hover { border-color: #4a90e2; color: #4a90e2; }
+.qb-module-tab.active { background: #4a90e2; border-color: #4a90e2; color: #fff; }
+.qb-module-tab-count { font-size: calc(11px * var(--font-scale)); opacity: .75; font-weight: 500; }
+
+/* 题卡选项：每个选项独立成行、字母圆形标记（粉笔参考图样式） */
+.bank-item-options { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+.bank-option-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 7px 11px; border: 1px solid var(--border); border-radius: 7px;
+  font-size: calc(13px * var(--font-scale)); color: var(--text); line-height: 1.6;
+}
+.bank-option-row.correct { border-color: #00a870; background: #e8f8f1; }
+.bank-option-key {
+  flex: none; width: 20px; height: 20px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  background: var(--surface-muted); color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale)); font-weight: 700; line-height: 1;
+}
+.bank-option-row.correct .bank-option-key { background: #00a870; color: #fff; }
+.bank-option-text { flex: 1; min-width: 0; }
+
+/* 套卷左右两栏背景对齐参考图：左侧浅灰、右侧白底 */
+.qb-sidebar { background: #f5f7fa; }
+.qb-detail { background: #fff; }
+
+/* 编辑弹层：题干尽量显示全 + 选项区域紧凑 */
+.bank-form-stem { min-height: 180px; }
+.bank-form-options { display: flex; flex-direction: column; gap: 6px; }
+.bank-form-option { display: flex; align-items: center; gap: 8px; }
+.bank-form-option-key {
+  flex: none; width: 22px; text-align: center;
+  color: var(--text-muted); font-weight: 700; font-size: calc(12px * var(--font-scale));
+}
+.bank-form-option .input { padding-top: 6px; padding-bottom: 6px; }
+.bank-form-symbols { margin-top: 8px; display: flex; justify-content: flex-end; }

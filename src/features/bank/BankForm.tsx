@@ -118,15 +118,15 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
 
       <div className="form-field">
         <label className="form-label">题干 <span className="req">*</span></label>
-        <textarea className="textarea" value={stem} onChange={(e) => setStem(e.target.value)} placeholder="题干文本" style={{ minHeight: 90 }} />
+        <textarea className="textarea bank-form-stem" value={stem} onChange={(e) => setStem(e.target.value)} placeholder="题干文本" />
       </div>
 
       <div className="form-field">
         <label className="form-label">选项 <span className="small light">（先点输入框，再点「符号」即可在光标处插入 1、2、3 或 ①②③ 等序号）</span></label>
-        <div className="form-row" style={{ gap: 8 }}>
+        <div className="bank-form-options">
           {OPTION_LETTERS.map((letter, index) => (
-            <div className="row" key={letter} style={{ gap: 6 }}>
-              <span className="chip" style={{ minWidth: 26, justifyContent: 'center' }}>{letter}</span>
+            <div className="bank-form-option" key={letter}>
+              <span className="bank-form-option-key">{letter}</span>
               <input
                 ref={(el) => { optionRefs.current[index] = el }}
                 className="input"
@@ -138,7 +138,7 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
             </div>
           ))}
         </div>
-        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="bank-form-symbols">
           <SymbolPicker onPick={insertOptionSymbol} />
         </div>
       </div>

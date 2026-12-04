@@ -42,7 +42,9 @@ r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).co
 r.pushToFront = await page.getByRole('button', { name: /推送到前台/ }).count()
 // 5.5 设计稿对齐：页头无按钮，工具栏只有模块下拉，详情头部无 Obsidian/开始刷题
 r.bankHeaderButtons = (await page.locator('.header-actions .btn').allTextContents()).map((s) => s.trim())
+// 模块筛选已由下拉改为 tab，工具栏不再有 select
 r.bankToolbarSelects = await page.locator('.filter-bar .select').count()
+r.moduleTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
 r.detailObsidianBtn = await page.getByRole('button', { name: /Obsidian/ }).count()
 r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).count()
 r.setIndexCount = await page.locator('.qb-set-index').count()
@@ -147,7 +149,10 @@ const ok = r.workbench === 1
   && r.setCards === 1
   && r.managementButtonsOnList === 0
   && r.bankHeaderButtons.length === 0
-  && r.bankToolbarSelects === 1
+  && r.bankToolbarSelects === 0
+  && r.moduleTabs.length === 7
+  && r.moduleTabs.some((s) => /^政治理论/.test(s))
+  && r.moduleTabs.some((s) => /^资料分析/.test(s))
   && r.detailObsidianBtn === 0
   && r.detailStartBtn === 0
   && r.setIndexCount >= 1

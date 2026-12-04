@@ -1353,3 +1353,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **样式改动**：`Layout.tsx` 在 `/question-bank` 路由给 `.app-shell` 加 `qb-route`，`global.css` 末尾新增对齐覆盖段——导航选中态与 Logo 改粉笔橙 `#ff6b00`，套卷选中卡改左侧 3px 蓝色内阴影，序号/状态标签/统计文案按设计稿排版。仅作用于题库管理页，不影响其他模块。
 - **E2E**：`e2e-bank-sets.mjs` 改为断言页头按钮 0、工具栏下拉 1、详情头部无 Obsidian/开始刷题、序号与状态标签存在；进入刷题改为从顶部导航到在线刷题列表再点套卷「开始刷题」。实测全过，1440/390px 无横向溢出，0 JS 报错。
 - **验证与发布**：`typecheck` / `build` 全绿；主仓库与发布副本 `xingce-workbench-ai` 已同步 4 个文件（Layout / QuestionBankPage / global.css / e2e-bank-sets）并各自 build 通过。commit `cb8b77d` 已 push，GitHub Pages 200；用户确认后 WorkBuddy 原 appId 重发布成功，分享码 `QEQEGZR6PN` 不变。
+
+**再再再再再再再再再本轮（2026-12-04 21:xx · 题库管理六项筛选项/选项/UI 优化并上线）**：用户按截图提出 6 项需求。
+- **①考区/年份补全**：`QuestionBankPage.tsx` 新增固定常量 `BANK_REGIONS`（推荐+国家+34 省级+广州/深圳/政法干警，共 36 项）与 `BANK_YEARS`（推荐+2027–2017，共 12 项），替换原先「只列题库实际取值」的动态 `regionOptions/yearOptions`；考区容器加 `max-height:64px` 滚动避免撑高筛选卡。选无数据考区时走既有空状态 + 清空筛选。
+- **②模块下拉→Tab**：工具栏「全部模块」select 移除，改 `MODULE_TABS`（全部 + BANK_MODULES 六大模块）按钮组 `.qb-module-tabs/.qb-module-tab`，带题数角标、点击联动 `moduleFilter`；原模块统计 chip 条一并移除（信息由 tab 角标承载）。
+- **③隐藏答案 bug**：`global.css` 删除 `.bank-item.hide-answer .bank-item-options span:first-child { visibility:hidden }`，隐藏答案仅隐藏答案 chip 与解析，A 选项不再消失。
+- **④编辑弹层**：`BankForm.tsx` 题干 textarea 改 `.bank-form-stem`（min-height 180px，尽量显示全），选项区改 `.bank-form-options/.bank-form-option` 紧凑四行 + A/B/C/D 字母标记；`.bank-form-symbols` 收紧底部留白。
+- **⑤题卡模块标签隐藏**：题头 `<span className="chip">{item.module}</span>` 移除（保留题型/subModule/答案 chip）。
+- **⑥套卷 UI 对齐粉笔参考图**：选项改 `.bank-item-options/.bank-option-row` 独立圆角行 + `.bank-option-key` 圆形字母，答案模式下正确项高亮（绿边绿圈，隐藏答案时不计算避免泄露）；套卷选中卡由左侧竖条改整行浅蓝填充 `#eaf1ff`；左栏背景 `#f5f7fa`、右栏白底。
+- **验证**：typecheck / test:refine（15+8 全过）/ build / e2e-bank-sets 全绿；E2E 断言适配 tab（工具栏 select=0、模块 tab=7）；浏览器实测考区 36、年份 12、tab 7、隐藏答案时 A 选项 `visible`、编辑题干 180px、module 标签 0；1440/390px 无横向溢出、0 JS 报错。

@@ -14,6 +14,19 @@ import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
 
+// 考区与年份筛选项：固定完整列表（与设计稿一致），不随当前题库数据收缩，
+// 这样即使某考区暂无套卷也能选中并看到明确的空状态。
+const BANK_REGIONS = [
+  '推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江',
+  '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省',
+  '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省',
+  '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警',
+]
+// 年份按新→旧排列，覆盖 2027–2017
+const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
+// 工具栏模块 tab：全部 + 六大模块
+const MODULE_TABS = ['全部', ...BANK_MODULES] as const
+
 interface DraftImage { stored: string; ocr: string }
 
 export default function QuestionBankPage() {
@@ -76,11 +89,6 @@ export default function QuestionBankPage() {
     return true
   }), [allSets, setMetaMap, bankCategory, bankRegion, bankYear])
   const activeSet = sets.find((s) => s.id === activeSetId) ?? sets[0] ?? null
-
-  // 三栏筛选项：只列当前题库实际存在的取值，避免空选项
-  const regionOptions = useMemo(() => Array.from(new Set(allSets.map((s) => setMetaMap.get(s.id)?.region ?? '推荐'))), [allSets, setMetaMap])
-  const yearOptions = useMemo(() => Array.from(new Set(allSets.map((s) => setMetaMap.get(s.id)?.year ?? '推荐')))
-    .filter((y) => y !== '推荐').sort((a, b) => b.localeCompare(a)), [allSets, setMetaMap])
 
   // 列表数据源 = 当前套卷的题目（无套卷时回退全库）
   const scopedItems = activeSet ? activeSet.questions : items
@@ -334,16 +342,16 @@ export default function QuestionBankPage() {
         </div>
         <div className="qb-filter-row">
           <span className="qb-filter-label"><Icon name="target" size={13} /> 考区</span>
-          <div className="qb-filter-options">
-            {['推荐', ...regionOptions.filter((r) => r !== '推荐')].map((v) => (
-              <span key={v} className={`qb-chip${bankRegion === v ? ' selected' : ''}`} onClick={() => setBankRegion(v)}>{v === '推荐' ? '推荐' : v}</span>
+          <div className="qb-filter-options qb-region-options">
+            {BANK_REGIONS.map((v) => (
+              <span key={v} className={`qb-chip${bankRegion === v ? ' selected' : ''}`} onClick={() => setBankRegion(v)}>{v}</span>
             ))}
           </div>
         </div>
         <div className="qb-filter-row">
           <span className="qb-filter-label"><Icon name="calendar" size={13} /> 年份</span>
           <div className="qb-filter-options">
-            {['推荐', ...yearOptions].map((v) => (
+            {BANK_YEARS.map((v) => (
               <span key={v} className={`qb-chip${bankYear === v ? ' selected' : ''}`} onClick={() => setBankYear(v)}>{v}</span>
             ))}
           </div>
@@ -355,17 +363,27 @@ export default function QuestionBankPage() {
           <Icon name="search" size={15} />
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索题干、材料、答案…" />
         </div>
-        <select className="select" style={{ width: 'auto', minWidth: 130 }} value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} title="按模块筛选">
-          <option value="全部">全部模块</option>
-          {BANK_MODULES.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
         <span className="spacer" />
-        {moduleStats.length > 0 && (
-          <span className="bank-module-stats" title="全库模块分布">
-            {moduleStats.map(([m, n]) => <span key={m} className="bank-stat-chip">{m} {n}</span>)}
-          </span>
-        )}
         <span className="small muted">共 {filtered.length} 题</span>
+      </div>
+
+      {/* 模块 tab：全部 + 六大模块，点击联动题目筛选 */}
+      <div className="qb-module-tabs" role="tablist" aria-label="按模块筛选">
+        {MODULE_TABS.map((m) => {
+          const count = m === '全部' ? scopedItems.length : moduleStats.find(([name]) => name === m)?.[1] ?? 0
+          return (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={moduleFilter === m}
+              className={`qb-module-tab${moduleFilter === m ? ' active' : ''}`}
+              onClick={() => setModuleFilter(m)}
+            >
+              {m} <span className="qb-module-tab-count">{count}</span>
+            </button>
+          )
+        })}
       </div>
 
       {items.length === 0 ? (
@@ -461,7 +479,6 @@ export default function QuestionBankPage() {
                     <div className="bank-item-head">
                       {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
                       <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
-                      <span className="chip">{item.module}</span>
                       {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
                       {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
                       <span className="spacer" />
@@ -482,7 +499,18 @@ export default function QuestionBankPage() {
                     )}
                     <div className="bank-item-stem">{formatQuestionText(item.stem).replace(/\n/g, ' ')}</div>
                     <div className="bank-item-options">
-                      {item.options.map((opt, i) => opt ? <span key={i}>{String.fromCharCode(65 + i)}. {opt}</span> : null)}
+                      {item.options.map((opt, i) => {
+                        if (!opt) return null
+                        const letter = String.fromCharCode(65 + i)
+                        // 答案模式下标记正确项；隐藏答案时不计算，避免通过高亮反推答案
+                        const correct = answerMode && item.answer.toUpperCase().includes(letter)
+                        return (
+                          <div key={i} className={`bank-option-row${correct ? ' correct' : ''}`}>
+                            <span className="bank-option-key">{letter}</span>
+                            <span className="bank-option-text">{opt}</span>
+                          </div>
+                        )
+                      })}
                     </div>
                     {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
                     {item.source && <div className="bank-item-source">{cleanBankSource(item.source)}</div>}
