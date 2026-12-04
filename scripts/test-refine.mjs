@@ -45,6 +45,27 @@ const cases = [
     },
     expect: { module: '资料分析', stem: '根据上述材料，第三产业增加值约为：', options: ['624亿元', '744亿元', '812亿元', '960亿元'], answer: '' },
   },
+  {
+    // 2026-12-04 同步样本：vault 中答案未生成的题写 answer:'' + analysis:'（待补充）'
+    // 回归点：① 不得把空答案默认成 A（凭空判错）；② 解析占位符必须归一为空串
+    name: '未生成答案的题：空答案保持为空，解析占位符归一为空串',
+    input: {
+      category: '单选题', module: '常识判断', material: '', answer: '', analysis: '（待补充）',
+      stem: '下列关于中国共产党百年奋斗历史意义的说法，正确的有几项？',
+      options: ['1', '2', '3', '4'],
+    },
+    expect: { answer: '', analysis: '', category: '单选题' },
+  },
+  {
+    name: '真实解析不得被占位符规则误清空',
+    input: {
+      category: '单选题', module: '常识判断', material: '', answer: 'C',
+      analysis: '宪法第110条规定，地方各级人民政府对本级人民代表大会负责并报告工作，故C正确。',
+      stem: '根据我国宪法规定，下列说法正确的是：',
+      options: ['甲', '乙', '丙', '丁'],
+    },
+    expect: { answer: 'C', analysis: '宪法第110条规定，地方各级人民政府对本级人民代表大会负责并报告工作，故C正确。' },
+  },
 ]
 
 let failed = 0

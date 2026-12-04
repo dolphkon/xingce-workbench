@@ -7,7 +7,8 @@
  *   1. 从单行文本中切出 A/B/C/D 四个独立选项；
  *   2. 将「文段 + 设问」拆成 material / stem；
  *   3. 回填散落在文本里的「答案：X」，规范化选项字母；
- *   4. 依据答案字母修正单选题/多选题，并兜底推断模块。
+ *   4. 依据答案字母修正单选题/多选题，并兜底推断模块；
+ *   5. 把「（待补充）」这类解析占位符归一为空串，避免前端显示无信息噪音。
  *
  * 纯函数、无副作用，便于单元测试与模型输出后统一调用。
  */
@@ -43,6 +44,14 @@ const INLINE_OPTION_RE = /(?:^|[\s\n，,；;。：:])([A-Da-dＡ-Ｄ])\s*[.．�
 
 /** 文本中的答案标注 */
 const ANSWER_RE = /(?:正确|参考|标准)?\s*答案\s*(?:是|为)?\s*[:：]?\s*([A-Da-dＡ-Ｄ][A-Da-dＡ-Ｄ、,，\s]*)/i
+
+/**
+ * 解析占位符：vault 里尚未生成解析的题目统一写「（待补充）」。
+ * 这类占位符不是真正的解析，必须归一为空串，否则前端 `analysis &&` 判断会失效，
+ * 答题卡上会显示「解析：（待补充）」这种无信息噪音。
+ * 见 2026-12-04 同步：2022 云南卷 99 道题均带此占位符。
+ */
+const PLACEHOLDER_ANALYSIS_RE = /^(?:[（(【\[]?\s*(?:待补充|待完善|暂无|无|略|见解析|答案见解析)\s*[）)】\]]?|[-—/／\\]+)$/
 
 function isBankModule(value: string): boolean {
   return (BANK_MODULES as readonly string[]).includes(value)
@@ -168,7 +177,10 @@ export function refineBankQuestion<T extends RefinableBankQuestion>(input: T): T
   material = stripAnswer(material)
   analysis = stripAnswer(analysis)
 
-  // ④ 类别与模块校正
+  // ④ 解析占位符归一：vault 中未生成解析的题写「（待补充）」，归一为空串
+  if (PLACEHOLDER_ANALYSIS_RE.test(analysis)) analysis = ''
+
+  // ⑤ 类别与模块校正
   const category: '单选题' | '多选题' = answer.length > 1 ? '多选题' : input.category === '多选题' ? '多选题' : '单选题'
   const guessedModule = guessModule(`${material} ${stem}`)
   // 模型常把片段阅读/资料分析误填为默认的「常识」；有明确关键词时按内容纠正
