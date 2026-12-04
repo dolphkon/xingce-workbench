@@ -139,6 +139,36 @@ await page.waitForTimeout(200)
 // 6.9 左侧套卷卡片的「进入刷题」小按钮已移除；题库页详情头部也不再重复放主入口
 r.leftPlayBtn = await page.locator('.qb-set-actions .icon-btn').count()
 
+// 6.10 编辑保存回归：题号不丢、解析改动同步到已推送套卷、刷新后不被种子合并覆盖
+const editMarker = 'E2E_EDIT_KEEP_9527'
+const idbHit = (store) => page.evaluate(async ({ store, marker }) => {
+  const db = await new Promise((resolve) => {
+    const req = indexedDB.open('xingce-workbench')
+    req.onsuccess = () => resolve(req.result)
+  })
+  const list = await new Promise((resolve) => {
+    const req = db.transaction(store, 'readonly').objectStore(store).getAll()
+    req.onsuccess = () => resolve(req.result)
+  })
+  return list.filter((item) => JSON.stringify(item).includes(marker)).length
+}, { store, marker: editMarker })
+r.seedVersionRecorded = await page.evaluate(() => Boolean(localStorage.getItem('xingce-bank-seed-version')))
+await page.locator('.btn-edit-question').first().click()
+await page.waitForSelector('.bank-form-stem')
+await page.locator('.form-field').last().locator('textarea').fill(editMarker)
+await page.getByRole('button', { name: /保存修改/ }).click()
+await page.waitForTimeout(1200)
+r.editedNoChip = (await page.locator('.bank-item .chip-no').first().textContent() || '').trim()
+r.editedUiHit = await page.locator('.bank-item-analysis', { hasText: editMarker }).count()
+r.editedInBank = await idbHit('bank')
+r.editedInPaper = await idbHit('papers')
+await page.reload()
+await page.waitForSelector('.page-title', { timeout: 8000 })
+await page.waitForTimeout(1200)
+await page.locator('.qb-inline-search input').fill(editMarker)
+await page.waitForTimeout(300)
+r.editedAfterReload = await page.locator('.bank-item-analysis', { hasText: editMarker }).count()
+
 // 7. 从顶部导航进入在线刷题列表 → 点击套卷「开始刷题」进入 runner
 await page.goto(BASE + '#/online-practice')
 await page.waitForSelector('.op-set-card', { timeout: 8000 })
@@ -232,6 +262,12 @@ const ok = r.workbench === 1
   && r.jsonModal === 1
   && r.jsonHasId
   && r.leftPlayBtn === 0
+  && r.seedVersionRecorded
+  && /第 1 题/.test(r.editedNoChip)
+  && r.editedUiHit === 1
+  && r.editedInBank === 1
+  && r.editedInPaper === 1
+  && r.editedAfterReload === 1
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0

@@ -66,6 +66,9 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
     const safeHtml = sanitizeRichHtml(materialHtml)
     const materialText = formatQuestionText(richTextToPlain(safeHtml))
     onSaved({
+      // 保留题库记录的原始元数据（题号、二级题型、页码、图片说明等），
+      // 否则编辑后题号丢失、套卷排序与在线刷题题号都会错位。
+      ...initial,
       id: initial?.id ?? uid(),
       category: cleanAnswer.length > 1 ? '多选题' : category,
       module,

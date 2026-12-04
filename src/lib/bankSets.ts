@@ -65,7 +65,8 @@ export function groupBankIntoSets(items: BankQuestion[], publishedNames: Set<str
 /** 把一套题库题转成可推送到在线刷题的 Paper；existing 用于幂等更新 */
 export function bankSetToPaper(set: BankSet, existing?: Paper): Paper {
   const now = Date.now()
-  const questions: QuizQuestion[] = set.questions.map((q) => bankQuestionToQuiz(q))
+  // 传入原试卷题作为 base：保留收藏/页码/分组等上下文，只让题库里真正可编辑的字段生效
+  const questions: QuizQuestion[] = set.questions.map((q, i) => bankQuestionToQuiz(q, existing?.questions[i]))
   return {
     id: existing?.id ?? `paper-${set.id}`,
     title: set.name,
@@ -81,6 +82,18 @@ export function bankSetToPaper(set: BankSet, existing?: Paper): Paper {
 
 /** 题库套卷的判定标记：与 bankSetToPaper 写入的 fileType/parseMethod 对齐 */
 export const BANK_PAPER_FILE_TYPE = '题库套卷'
+
+/** 试卷题内容指纹：覆盖题库编辑页可改的全部字段，避免只改答案/解析时前台仍显示旧内容 */
+function quizContentKey(q: QuizQuestion | undefined): string {
+  if (!q) return ''
+  const images = (q.images ?? [])
+    .map((src) => `${src.length}:${src.slice(0, 40)}:${src.slice(-40)}`)
+    .join('|')
+  return JSON.stringify([
+    q.id, q.title, q.options, q.answer, q.analysis, q.type, q.subModule, q.no,
+    q.section, q.page, images,
+  ])
+}
 
 /**
  * 按当前题库重建已发布的「题库套卷」Paper，修复刷题顺序与题库管理不一致。
@@ -107,11 +120,9 @@ export async function rebuildPublishedPapers(bank?: BankQuestion[]): Promise<num
     // 题库里该套卷已不存在（被清空）时不重建，避免把空卷推给前台
     if (!set || !set.questions.length) continue
     const rebuilt = bankSetToPaper(set, paper)
-    // 题号顺序、题目内容、题数任一变化都写回；用 id 序列 + 更新时间快速判定
+    // 题号顺序、题干/选项/答案/解析/图片任一变化都写回
     const same = rebuilt.questionCount === paper.questionCount
-      && rebuilt.questions.every((q, i) => q.id === paper.questions[i]?.id
-        && q.title === paper.questions[i]?.title
-        && (q.images?.length ?? 0) === (paper.questions[i]?.images?.length ?? 0))
+      && rebuilt.questions.every((q, i) => quizContentKey(q) === quizContentKey(paper.questions[i]))
     if (same) continue
     await put('papers', rebuilt)
     changed += 1

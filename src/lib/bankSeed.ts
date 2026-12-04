@@ -1,4 +1,4 @@
-import { put, readCachedAll } from './db'
+import { listAll, put, readCachedAll } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
 import { planBankSeedMerge } from './bankSeedPlan'
 import { rebuildPublishedPapers } from './bankSets'
@@ -50,12 +50,22 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
 
   const seedModule = await import('../data/officialBank.json')
   const seed = (Array.isArray(seedModule.default) ? seedModule.default : []) as BankQuestion[]
-  if (!seed.length) return null
+  if (!seed.length) {
+    markSeedVersion(sig)
+    return null
+  }
 
-  const existing = readCachedAll('bank')
+  let existing = readCachedAll('bank')
+  // 缓存可能因 localStorage 配额写入失败而为空，回读 IndexedDB 再判断，避免误标种子版本
+  if (!existing.length) existing = await listAll('bank')
   // 只在「已经导入过官方题库」的库上做增量合并：空库保持空态，交给题库页的「载入官方题库」显式入口，
   // 避免新用户首次访问就被无声写入 670KB 题库（含 base64 图）。
-  if (!existing.some((item) => String(item.id).startsWith('ob-'))) return null
+  // 注意：这里也必须先记下种子版本，否则用户随后手动导入同版本题库后刷新，
+  // 种子合并会把本地编辑过的题目按原始种子内容覆盖回去（编辑保存后刷新失效的根因）。
+  if (!existing.some((item) => String(item.id).startsWith('ob-'))) {
+    markSeedVersion(sig)
+    return null
+  }
   const deleted = readDeleted('bank')
   const plan = planBankSeedMerge(seed, existing, deleted, Date.now())
 
@@ -71,11 +81,16 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   // 已挂载的题库页/刷题页监听该事件，重新读取缓存即可看到新数据
   if (plan.toWrite.length) emitSyncApplied()
 
+  markSeedVersion(sig)
+
+  return { total: seed.length, added: plan.added, updated: plan.updated, sig }
+}
+
+/** 记录已合并的种子版本；写失败时下次启动重跑合并，planBankSeedMerge 是幂等的 */
+function markSeedVersion(sig: string): void {
   try {
     window.localStorage.setItem(BANK_SEED_VERSION_KEY, sig)
   } catch {
-    // 写失败时下次启动会重跑一次合并，planBankSeedMerge 是幂等的，无害
+    // localStorage 不可用时忽略
   }
-
-  return { total: seed.length, added: plan.added, updated: plan.updated, sig }
 }

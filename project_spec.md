@@ -1388,3 +1388,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **②套卷列表状态区分**：未选中卡片统一白底/隔行 `#fafbfd` + `#e7ebf1` 细边框和左侧同色竖条，选中卡片改 `#eef3ff` 底 + `#3c7dfc` 边框与序号徽标；每套卷新增 `.qb-set-meta-path` 显示「类别 · 考区 · 年份」，让不同套卷一眼可辨。
 - **③类别/考区/年份/套卷联动**：新增 `matchesMeta()` 与 `availableCategories/Regions/Years`，考区随类别收缩、年份随类别+考区收缩；选择父级自动重置下级；无可用套卷的筛选项加 `.unavailable` 降级样式但仍可点击；左右两栏统一显示「套卷尚未上架」。修正 `parseBankSetMeta()`：四海公考全国模拟卷考区由「推荐」改「国家」，当前 4 套卷映射为 行测·国家·2026 / 行测·云南省·2022/2023/2024，做到一一对应。
 - **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（导航与 Logo 蓝、套卷选中/未选中底色、国家套卷 1 套且年份仅 2026、职测A类空态 2 处、清空后恢复）；浏览器实测级联与空态正确、1440/390px 无横向溢出、0 JS 报错；截图 `bank-linkage-top.png`、`bank-linkage-empty.png`、`bank-linkage-mobile.png`。
+
+**再再再再再再再再再再再再再再本轮（2026-12-04 23:xx · 修复套卷题目编辑保存失效）**：用户反馈「编辑后无法保存更新」。复现后确认三处叠加根因：
+- **①编辑元数据丢失**：`BankForm.submit()` 重建对象时未展开 `initial`，`no / subModule / sourcePage / hasImage / imageNote` 被丢弃（实测题号 1 消失、套卷排序错位）。改为 `{ ...initial, ...覆盖字段 }`，题号与二级题型等原样保留。
+- **②种子合并覆盖本地编辑**：`autoSyncOfficialBank()` 在题库为空时提前返回却未记录 `BANK_SEED_VERSION_KEY`，用户手动导入官方题库后刷新，种子合并把编辑过的题按原始种子内容写回（表现为「刷新后修改丢失」）。新增 `markSeedVersion()`，所有提前返回路径都记录签名；缓存为空时先回读 IndexedDB 再判断，避免误标。
+- **③已推送套卷内容不同步**：`rebuildPublishedPapers()` 仅按 id/title/图片数量判断变化，只改答案或解析时 Paper 不更新。新增 `quizContentKey()` 指纹覆盖题干/选项/答案/解析/模块/题号/图片，`bankSetToPaper()` 传入原试卷题作 base 保留收藏/页码等上下文。
+- **验证**：typecheck / test:refine（15+8+15）/ build / e2e-bank-sets 全绿；E2E 新增断言（种子版本已记录、保存后题号仍为「第 1 题」、解析编辑同时写入 bank 与 papers、刷新后仍在）；实测答案/解析只改也能同步到已推送套卷，1440/390px 无溢出、0 报错；截图 `bank-edit-saved-desktop.png`、`bank-edit-saved-mobile.png`。
