@@ -1,31 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { EmptyState, Icon, Modal } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
-import { put, readCachedAll, remove } from '../../lib/db'
+import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText } from '../../lib/utils'
-import { BANK_CATEGORIES, BANK_MODULES, type BankQuestion, type Paper } from '../../types'
+import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { cleanBankSource, normalizeBankImport } from '../../lib/bankImport'
 import { bankSetToPaper, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
-import { canPickVault, clearVaultHandle, downloadVaultMarkdown, loadVaultHandle, pickVault, type SyncResult } from '../../lib/obsidianSync'
+import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
-import SmartComposePanel from './SmartComposePanel'
 
 interface DraftImage { stored: string; ocr: string }
 
 export default function QuestionBankPage() {
-  const navigate = useNavigate()
   const { items, error, refresh } = useCollection('bank')
-  const { items: mistakes } = useCollection('mistakes')
   const { items: papers, refresh: refreshPapers } = useCollection('papers')
   const [keyword, setKeyword] = useState('')
   const [moduleFilter, setModuleFilter] = useState<string>('全部')
-  const [categoryFilter, setCategoryFilter] = useState<string>('全部')
   // 三栏筛选：类别 / 考区 / 年份（作用于套卷列表）
   const [bankCategory, setBankCategory] = useState<string>('全部')
   const [bankRegion, setBankRegion] = useState<string>('推荐')
@@ -41,9 +36,7 @@ export default function QuestionBankPage() {
   // 题目列表改为只读：校对/删除入口已移除，仅保留「查看 JSON」
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
-  const [vaultConnected, setVaultConnected] = useState(false)
   const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
-  const [composeOpen, setComposeOpen] = useState(false)
   const [page, setPage] = useState(1)
   const pageSize = 20
 
@@ -93,40 +86,21 @@ export default function QuestionBankPage() {
   const scopedItems = activeSet ? activeSet.questions : items
   const filtered = useMemo(() => scopedItems.filter((item) => {
     if (moduleFilter !== '全部' && item.module !== moduleFilter) return false
-    if (categoryFilter !== '全部' && item.category !== categoryFilter) return false
     if (keyword.trim()) {
       const text = `${richTextToPlain(item.materialHtml || item.material)} ${item.stem} ${item.options.join(' ')} ${item.answer} ${item.analysis ?? ''} ${item.subModule ?? ''} ${item.no ?? ''} ${item.source ?? ''}`.toLowerCase()
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
-  }).sort((a, b) => (a.no ?? Infinity) - (b.no ?? Infinity) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [scopedItems, keyword, moduleFilter, categoryFilter])
+  }).sort((a, b) => (a.no ?? Infinity) - (b.no ?? Infinity) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [scopedItems, keyword, moduleFilter])
 
   // 筛选变化后回到第一页，避免停在第 N 页却没结果
-  useEffect(() => { setPage(1) }, [keyword, moduleFilter, categoryFilter])
+  useEffect(() => { setPage(1) }, [keyword, moduleFilter])
 
-  // 检测是否已授权 Obsidian 目录（刷新页面后浏览器仍保留句柄）
+  // 历史遗留：种子签名已一致但本地 paper 仍是旧快照（缺题/顺序错位）。
+  // 每次进题库页按当前题库重建一次已发布套卷，保证刷题顺序与这里一致（幂等，无变化不写库）。
   useEffect(() => {
-    void loadVaultHandle().then((handle) => setVaultConnected(Boolean(handle)))
-    // 历史遗留：种子签名已一致但本地 paper 仍是旧快照（缺题/顺序错位）。
-    // 每次进题库页按当前题库重建一次已发布套卷，保证刷题顺序与这里一致（幂等，无变化不写库）。
     void rebuildPublishedPapers().then((changed) => { if (changed) refreshPapers() })
   }, [refreshPapers])
-
-  const connectVault = async () => {
-    try {
-      await pickVault()
-      setVaultConnected(true)
-      setSyncResult({ ok: true, message: 'Obsidian 题库目录已连接（题库管理页现为只读，编辑请在试题工作台进行）', fileName: '' })
-    } catch (err) {
-      setSyncResult({ ok: false, message: err instanceof Error ? err.message : '连接 Obsidian 失败', fileName: '' })
-    }
-  }
-
-  const disconnectVault = async () => {
-    await clearVaultHandle()
-    setVaultConnected(false)
-    setSyncResult({ ok: true, message: '已断开 Obsidian 目录', fileName: '' })
-  }
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, pageCount)
@@ -256,15 +230,6 @@ export default function QuestionBankPage() {
     refreshPapers()
   }
 
-  /** 点击套卷进入刷题：先按当前题库顺序重建，确保已推送，带上 activePaperId 直达在线刷题 */
-  const practiceSet = async (set: BankSet) => {
-    await syncPublishedPapers()
-    const freshSet = groupBankIntoSets(readCachedAll('bank')).find((s) => s.id === set.id) ?? set
-    if (!freshSet.published) await pushToFront(freshSet)
-    const paper = readCachedAll('papers').find((p) => p.title === freshSet.name)
-    navigate('/online-practice', { state: { activePaperId: paper?.id, autoStart: true } })
-  }
-
   /** 解析 JSON 文本，给出预览（不写库） */
   const previewJsonImport = (text: string) => {
     try {
@@ -344,7 +309,6 @@ export default function QuestionBankPage() {
   const clearFilters = () => {
     setKeyword('')
     setModuleFilter('全部')
-    setCategoryFilter('全部')
     setBankCategory('全部')
     setBankRegion('推荐')
     setBankYear('推荐')
@@ -353,15 +317,7 @@ export default function QuestionBankPage() {
   return (
     <>
       <div className="page-header">
-        <div>
-          <h1 className="page-title">题库管理</h1>
-        </div>
-        <div className="header-actions">
-          <button className="btn" title="从 Obsidian 题库拉取最新内容（同 id 覆盖，不动自定义题）" onClick={() => void loadOfficialBank()}><Icon name="refresh" size={16} /> 同步官方题库</button>
-          <button className="btn" onClick={() => openJsonImport()}><Icon name="filetext" size={16} /> 导入题库 JSON</button>
-          <button className="btn" onClick={() => setAnswerManagerOpen(true)}><Icon name="check" size={16} /> 答案管理</button>
-          <button className="btn btn-primary" onClick={() => setComposeOpen(true)}><Icon name="layers" size={16} /> 智能组卷</button>
-        </div>
+        <h1 className="page-title">题库管理</h1>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -403,17 +359,13 @@ export default function QuestionBankPage() {
           <option value="全部">全部模块</option>
           {BANK_MODULES.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
-        <select className="select" style={{ width: 'auto', minWidth: 120 }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} title="按类别筛选">
-          <option value="全部">全部类别</option>
-          {BANK_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
         <span className="spacer" />
         {moduleStats.length > 0 && (
           <span className="bank-module-stats" title="全库模块分布">
             {moduleStats.map(([m, n]) => <span key={m} className="bank-stat-chip">{m} {n}</span>)}
           </span>
         )}
-        <span className="small muted">共 {filtered.length} 道</span>
+        <span className="small muted">共 {filtered.length} 题</span>
       </div>
 
       {items.length === 0 ? (
@@ -429,16 +381,22 @@ export default function QuestionBankPage() {
         <div className="qb-workbench">
           {/* 左侧：套卷列表 */}
           <aside className="qb-sidebar">
-            <div className="qb-sidebar-title"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></div>
+            <div className="qb-sidebar-title">
+              <span className="qb-sidebar-heading"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></span>
+              <span className="qb-sidebar-hint">点击查看详情</span>
+            </div>
             <div className="qb-set-list">
-              {sets.map((set) => (
+              {sets.map((set, index) => (
                 <div key={set.id} className={`qb-set-item${set.id === activeSet?.id ? ' active' : ''}`}>
                   <button className="qb-set-main" onClick={() => setActiveSetId(set.id)} title={set.name}>
-                    <span className="qb-set-title">{set.name}</span>
-                    <span className="qb-set-meta">{set.count} 题 · {set.answeredCount} 有答案</span>
+                    <span className="qb-set-index">{index + 1}</span>
+                    <span className="qb-set-title">
+                      {set.name}
+                      <span className={`qb-set-status${set.published ? ' pub' : ''}`}>{set.published ? '已前台' : '未推送'}</span>
+                    </span>
+                    <span className="qb-set-meta">共 <b>{set.count}</b> 题</span>
                   </button>
                   <div className="qb-set-actions">
-                    {set.published && <span className="chip chip-success qb-published">已前台</span>}
                     {set.published ? (
                       <button className="qb-unpublish-btn" onClick={() => void unpublishSet(set)} title="从在线刷题下架该套卷，题目仍保留在题库后台">
                         <Icon name="x" size={12} /> 下架题库
@@ -462,21 +420,20 @@ export default function QuestionBankPage() {
             <div className="qb-detail-head">
               <div className="qb-detail-title-wrap">
                 <h3 className="pw-detail-title">{activeSet?.name ?? '题目列表'}</h3>
-                <div className="pw-detail-sub muted small">{activeSet?.count ?? 0} 道套卷题 · {filtered.length} 道匹配筛选</div>
+                <div className="pw-detail-sub muted small">
+                  <span>套卷题 <b>{activeSet?.count ?? 0}</b></span>
+                  <span>当前匹配 <b>{filtered.length}</b></span>
+                  <span>有答案 <b>{activeSet?.answeredCount ?? 0}</b></span>
+                  <span>平均分 <b>—</b></span>
+                </div>
               </div>
               <div className="pw-detail-actions">
-                {canPickVault() && (
-                  vaultConnected
-                    ? <button className="btn btn-sm" title="断开 Obsidian 目录连接" onClick={() => void disconnectVault()}><Icon name="link" size={14} /> Obsidian 已连接</button>
-                    : <button className="btn btn-sm" title="授权 Obsidian 题库目录，校对后直接写回 md 文件" onClick={() => void connectVault()}><Icon name="folder" size={14} /> 连接 Obsidian</button>
-                )}
                 <button className={`qb-answer-mode${answerMode ? '' : ' off'}`} onClick={() => setAnswerMode((v) => !v)} title="切换答案模式">
                   {answerMode ? '答案模式' : '隐藏答案'} <span className="qb-switch" />
                 </button>
                 <button className="btn btn-sm" title="查看当前套卷 JSON" disabled={!activeSet} onClick={() => {
                   if (activeSet) setJsonView({ ...activeSet.questions[0], stem: activeSet.questions.map((q) => q.stem).join('\n') } as unknown as typeof activeSet.questions[0])
                 }}><Icon name="filetext" size={14} /> 套卷 JSON</button>
-                <button className="btn btn-primary btn-sm" disabled={!activeSet} onClick={() => { if (activeSet) void practiceSet(activeSet) }}><Icon name="play" size={14} /> 开始刷题</button>
               </div>
             </div>
 
@@ -695,15 +652,6 @@ export default function QuestionBankPage() {
             <div className="am-invalid">{importPreview.errors.slice(0, 5).join('；')}{importPreview.errors.length > 5 ? ' …' : ''}</div>
           )}
         </Modal>
-      )}
-
-      {composeOpen && (
-        <SmartComposePanel
-          bank={items}
-          mistakes={mistakes}
-          onClose={() => setComposeOpen(false)}
-          onComposed={(paper) => navigate('/online-practice', { state: { activePaperId: paper.id } })}
-        />
       )}
 
       {answerManagerOpen && (() => {

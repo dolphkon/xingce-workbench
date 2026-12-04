@@ -371,7 +371,7 @@ export default function Layout() {
   }, [settingsOpen])
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${location.pathname === '/question-bank' ? ' qb-route' : ''}`}>
       <GlobalGithubConfigModal />
       <header className="topbar">
         <div className="topbar-inner">

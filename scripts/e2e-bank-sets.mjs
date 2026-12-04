@@ -40,13 +40,18 @@ r.bankItems = await page.locator('.bank-item').count()
 r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).count()
 // 5. 左侧有「推送到前台」
 r.pushToFront = await page.getByRole('button', { name: /推送到前台/ }).count()
-// 5.5 题库管理页顶部按钮：同步官方题库 + 导入 JSON + 答案管理 + 智能组卷
+// 5.5 设计稿对齐：页头无按钮，工具栏只有模块下拉，详情头部无 Obsidian/开始刷题
 r.bankHeaderButtons = (await page.locator('.header-actions .btn').allTextContents()).map((s) => s.trim())
+r.bankToolbarSelects = await page.locator('.filter-bar .select').count()
+r.detailObsidianBtn = await page.getByRole('button', { name: /Obsidian/ }).count()
+r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).count()
+r.setIndexCount = await page.locator('.qb-set-index').count()
+r.setStatusCount = await page.locator('.qb-set-status').count()
 
 // 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
 await page.waitForTimeout(800)
-r.publishedChip = await page.locator('.qb-published').count()
+r.publishedChip = await page.locator('.qb-set-status.pub').count()
 r.papersCached = await page.evaluate(() => {
   const raw = localStorage.getItem('xingce-cache-v1-papers')
   if (!raw) return 0
@@ -58,7 +63,7 @@ r.unpublishBtn = await page.getByRole('button', { name: /下架题库/ }).count(
 await page.getByRole('button', { name: /下架题库/ }).first().click()
 await page.waitForTimeout(800)
 r.afterUnpublish = {
-  publishedChip: await page.locator('.qb-published').count(),
+  publishedChip: await page.locator('.qb-set-status.pub').count(),
   pushBtn: await page.getByRole('button', { name: /推送到前台/ }).count(),
   unpublishBtn: await page.getByRole('button', { name: /下架题库/ }).count(),
   bankItems: await page.locator('.bank-item').count(),
@@ -87,11 +92,13 @@ r.jsonHasId = await page.locator('.bank-json-view').textContent().then((t) => /o
 await page.locator('.modal-footer .btn').last().click()
 await page.waitForTimeout(200)
 
-// 6.9 左侧套卷卡片的「进入刷题」小按钮已移除；右侧头部主入口保留
+// 6.9 左侧套卷卡片的「进入刷题」小按钮已移除；题库页详情头部也不再重复放主入口
 r.leftPlayBtn = await page.locator('.qb-set-actions .icon-btn').count()
 
-// 7. 点击「开始刷题」→ 跳转到在线刷题并进入 runner
-await page.getByRole('button', { name: /开始刷题/ }).click()
+// 7. 从顶部导航进入在线刷题列表 → 点击套卷「开始刷题」进入 runner
+await page.goto(BASE + '#/online-practice')
+await page.waitForSelector('.op-set-card', { timeout: 8000 })
+await page.locator('.op-set-card .btn-primary').filter({ hasText: '开始刷题' }).first().click()
 await page.waitForTimeout(1200)
 r.urlAfterStart = page.url()
 r.runnerVisible = await page.locator('.pe-topbar').count().catch(() => 0)
@@ -139,11 +146,12 @@ const ok = r.workbench === 1
   && r.listAfterExit === 1
   && r.setCards === 1
   && r.managementButtonsOnList === 0
-  && r.bankHeaderButtons.length === 4
-  && r.bankHeaderButtons.some((s) => /同步官方题库/.test(s))
-  && r.bankHeaderButtons.some((s) => /导入题库 JSON/.test(s))
-  && r.bankHeaderButtons.some((s) => /答案管理/.test(s))
-  && r.bankHeaderButtons.some((s) => /智能组卷/.test(s))
+  && r.bankHeaderButtons.length === 0
+  && r.bankToolbarSelects === 1
+  && r.detailObsidianBtn === 0
+  && r.detailStartBtn === 0
+  && r.setIndexCount >= 1
+  && r.setStatusCount >= 1
   && /第 1 题/.test(r.firstBankNo)
   && r.proofreadBtn === 0
   && r.deleteBtn === 0

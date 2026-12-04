@@ -2658,3 +2658,67 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .am-upload-sub { margin-top: 3px; font-size: calc(11px * var(--font-scale)); color: var(--text-light); }
 .am-upload-preview { display: block; max-width: 100%; max-height: 130px; margin: 10px auto 0; border-radius: 6px; }
 .am-notice { color: var(--primary); font-size: calc(12px * var(--font-scale)); }
+
+/* ===== 题库管理页：按设计稿结构对齐（粉笔橙导航 + 蓝选中） ===== */
+.qb-route .topnav-item:hover,
+.qb-route .topnav-item.active { color: #ff6b00; }
+.qb-route .topnav-item.active::after { background: #ff6b00; }
+.qb-route .logo-mark { background: #ff6b00; }
+
+.qb-route .page-header { display: block; }
+.qb-sidebar-title { justify-content: space-between; }
+.qb-sidebar-heading { display: inline-flex; align-items: center; gap: 7px; }
+.qb-sidebar-hint { font-size: calc(11px * var(--font-scale)); color: var(--text-light); font-weight: 400; }
+
+.qb-set-item.active { background: #f7fbff; border-color: transparent; box-shadow: inset 3px 0 0 #4a90e2; }
+.qb-set-main {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 5px;
+  align-items: start;
+  padding: 12px 11px 4px;
+}
+.qb-set-index {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: #f2f3f5;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 700;
+}
+.qb-set-item.active .qb-set-index { background: #4a90e2; color: #fff; }
+.qb-set-title {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.42;
+  word-break: break-word;
+}
+.qb-set-status {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #fff3e8;
+  color: #ff6b00;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 1px;
+}
+.qb-set-status.pub { background: #eef5ff; color: #4a90e2; }
+.qb-set-meta { grid-column: 2; grid-row: 2; font-size: calc(11px * var(--font-scale)); color: var(--text-light); }
+.qb-set-meta b { color: var(--muted); font-weight: 600; }
+.qb-set-actions { padding: 6px 11px 12px 41px; }
+
+.pw-detail-sub { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 5px; }
+.pw-detail-sub b { color: var(--muted); font-weight: 600; }
