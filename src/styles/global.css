@@ -2832,3 +2832,43 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 }
 .qb-set-item.active .qb-set-title,
 .qb-set-item.active .qb-set-main { color: #4a90e2; }
+
+/* ===== 题库管理页：粉笔蓝统一 + 套卷题数 + 解析完整 + 符号按钮（2026-12-04 22:xx） ===== */
+/* 粉笔蓝主色 #3c7dfc（参考图采样 RGB(60,125,252)），浅底 #eef3ff、淡框 #dbe6ff */
+.qb-chip:hover { background: #eef3ff; color: #3c7dfc; }
+.qb-chip.selected { background: #3c7dfc; color: #fff; box-shadow: 0 1px 3px rgba(60,125,252,.2); }
+.chip-no { background: #3c7dfc; border-color: transparent; color: #fff; }
+.chip-primary { background: #eef3ff; border-color: transparent; color: #3c7dfc; }
+.qb-answer-btn:hover { border-color: #3c7dfc; color: #3c7dfc; }
+.btn-edit-question { color: #3c7dfc; border-color: #3c7dfc; }
+.btn-edit-question:hover { background: #3c7dfc; color: #fff; }
+.qb-set-status.pub { background: #eef3ff; color: #3c7dfc; }
+.qb-module-tab:hover { border-color: #3c7dfc; color: #3c7dfc; }
+.qb-module-tab.active { background: #3c7dfc; border-color: #3c7dfc; color: #fff; }
+.bank-option-key.correct { background: #3c7dfc !important; color: #fff !important; }
+.qb-set-item.active { border-color: #3c7dfc; }
+.qb-set-item.active .qb-set-index { background: #3c7dfc; color: #fff; }
+.qb-set-item.active .qb-set-title,
+.qb-set-item.active .qb-set-main { color: #3c7dfc; }
+
+/* tab 行右侧：当前选中套卷题目数 */
+.qb-tab-count {
+  margin-left: auto; padding: 4px 10px;
+  border: 1px solid #dbe6ff; border-radius: 6px;
+  background: #eef3ff; color: #3c7dfc;
+  font-size: calc(12px * var(--font-scale)); font-weight: 700; white-space: nowrap;
+}
+
+/* 解析完整显示（不截断、不断行省略），保留换行 */
+.bank-item-analysis {
+  display: block; max-height: none; overflow: visible;
+  white-space: pre-wrap; word-break: break-word;
+  -webkit-line-clamp: unset; line-clamp: unset;
+}
+
+/* 编辑弹层：符号按钮置于选项区域右上角（与「选项」标签同一行） */
+.bank-form-options-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+}
+.bank-form-options-head .form-label { margin-bottom: 0; }
+.bank-form-options-head .bank-form-symbols { margin-top: 0; flex: none; }

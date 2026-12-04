@@ -122,7 +122,12 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       </div>
 
       <div className="form-field">
-        <label className="form-label">选项 <span className="small light">（先点输入框，再点「符号」即可在光标处插入 1、2、3 或 ①②③ 等序号）</span></label>
+        <div className="bank-form-options-head">
+          <label className="form-label">选项 <span className="small light">（先点输入框，再点「符号」即可在光标处插入 1、2、3 或 ①②③ 等序号）</span></label>
+          <div className="bank-form-symbols">
+            <SymbolPicker onPick={insertOptionSymbol} />
+          </div>
+        </div>
         <div className="bank-form-options">
           {OPTION_LETTERS.map((letter, index) => (
             <div className="bank-form-option" key={letter}>
@@ -137,9 +142,6 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
               />
             </div>
           ))}
-        </div>
-        <div className="bank-form-symbols">
-          <SymbolPicker onPick={insertOptionSymbol} />
         </div>
       </div>
 

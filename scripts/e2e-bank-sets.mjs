@@ -49,6 +49,21 @@ r.moduleTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) 
 r.inlineSearchInTabs = await page.locator('.qb-module-tabs .qb-inline-search input').count()
 r.sidebarHint = await page.locator('.qb-sidebar-hint').count()
 r.sourceTexts = await page.locator('.bank-item-source').count()
+// 本轮：tab 行套卷题数、粉笔蓝、解析完整、符号按钮位置
+r.tabCountText = (await page.locator('.qb-tab-count').textContent() || '').trim()
+r.tabCountColor = await page.locator('.qb-tab-count').evaluate((el) => getComputedStyle(el).color)
+r.selectedChipColor = await page.locator('.qb-chip.selected').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+r.analysisEllipsis = await page.evaluate(() => /…$/.test(document.querySelector('.bank-item-analysis')?.textContent || ''))
+r.editSymbolInHead = await page.evaluate(async () => {
+  document.querySelector('.btn-edit-question')?.click()
+  await new Promise((r) => setTimeout(r, 250))
+  const head = document.querySelector('.bank-form-options-head')
+  const sym = head?.querySelector('.bank-form-symbols')
+  const opts = document.querySelector('.bank-form-options')
+  const ok = !!head && !!sym && !!opts && sym.getBoundingClientRect().bottom <= opts.getBoundingClientRect().top + 2
+  document.querySelector('.modal-header .icon-btn, .modal-close')?.click()
+  return ok
+})
 r.detailObsidianBtn = await page.getByRole('button', { name: /Obsidian/ }).count()
 r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).count()
 // 本轮：详情头部「答案模式」开关与「套卷 JSON」已移除；左侧套卷有「删除套卷」
@@ -167,6 +182,11 @@ const ok = r.workbench === 1
   && r.sidebarHint === 0
   && r.sourceTexts === 0
   && r.detailTitleGone === 0
+  && /共\s*\d+\s*道/.test(r.tabCountText)
+  && r.tabCountColor === 'rgb(60, 125, 252)'
+  && r.selectedChipColor === 'rgb(60, 125, 252)'
+  && r.analysisEllipsis === false
+  && r.editSymbolInHead === true
   && r.detailObsidianBtn === 0
   && r.detailStartBtn === 0
   && r.answerModeBtn === 0

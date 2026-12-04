@@ -396,6 +396,7 @@ export default function QuestionBankPage() {
             </button>
           )
         })}
+        <span className="qb-tab-count" title="当前选中套卷的题目数">共 {activeSet?.count ?? 0} 道</span>
       </div>
 
       {items.length === 0 ? (
@@ -506,7 +507,7 @@ export default function QuestionBankPage() {
                         )
                       })}
                     </div>
-                    {item.analysis && <div className="bank-item-analysis" title={formatQuestionText(item.analysis)}>解析：{formatQuestionText(item.analysis).replace(/\n/g, ' ').slice(0, 120)}{formatQuestionText(item.analysis).length > 120 ? '…' : ''}</div>}
+                    {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
                     <div className="bank-item-actions">
                       <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
                       <button className="btn btn-sm btn-edit-question" title="编辑该题的题干、选项、答案与解析" onClick={() => setEditingQuestion(item)}><Icon name="edit" size={14} /> 编辑题目</button>

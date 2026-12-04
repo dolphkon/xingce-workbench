@@ -1374,4 +1374,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **②详情头部**：移除右侧套卷标题与统计区（`.qb-detail-head` 整块：套卷名/套卷题/当前匹配/有答案/平均分）。
 - **③套卷列表**：三个操作按钮（推送·答案管理·删除套卷）改一排显示（`nowrap` + `flex:1` + 10px 字号），选中态改白底 `#fff` + 蓝框 `#4a90e2`。
 - **④题卡**：移除每题下方来源文字（`.bank-item-source`，如「四海公考…·第3题」）及 `cleanBankSource` import。
-- **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 断言适配（tab=6 且无「全部」、内联搜索=1、来源文字=0、详情标题=0、侧栏提示=0）；浏览器实测按钮一排、选中白底蓝框、tab 切回全部正常；1440/390px 无溢出、0 报错。commit `b03f77a` 之后的本轮已提交推送，WorkBuddy 原 appId 重发布成功，分享码 `QEQEGZR6PN` 不变。
+- **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 断言适配（tab=6 且无「全部」、内联搜索=1、来源文字=0、详情标题=0、侧栏提示=0）；浏览器实测按钮一排、选中白底蓝框、tab 切回全部正常；1440/390px 无溢出、0 报错。commit `c5959e7` 已提交推送，WorkBuddy 原 appId 重发布成功，分享码 `QEQEGZR6PN` 不变。
+
+**再再再再再再再再再再再再再再本轮（2026-12-04 22:xx · 套卷题数/粉笔蓝/解析完整/符号位置并上线）**：用户按截图提 4 项需求。
+- **①套卷题数**：模块 tab 行右侧新增 `.qb-tab-count`（`margin-left:auto`）显示「共 {activeSet.count} 道」，随选中套卷联动。
+- **②粉笔蓝**：参考图采样 RGB(60,125,252)=`#3c7dfc`，把题库页全部蓝色（`.qb-chip.selected`/`.chip-no`/`.chip-primary`/`.qb-module-tab.active`/`.bank-option-key.correct`/套卷选中边框/序号/编辑按钮/状态标签）从 `#4a90e2` 统一为 `#3c7dfc`，浅底 `#eef3ff`；全局 `--primary` 未动，避免影响其他模块。
+- **③解析完整**：题卡解析去掉 `.slice(0,120)` 与省略号，CSS 加 `white-space:pre-wrap; max-height:none; overflow:visible` 保留换行、完整显示。
+- **④符号按钮**：编辑弹层 `BankForm` 把 `SymbolPicker` 从选项区下方移到 `.bank-form-options-head` 行的右上角（与「选项」标签同行）。
+- **验证**：typecheck / test:refine（15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（共 N 道、chip/题数色 `rgb(60,125,252)`、无省略号、符号位于选项上方）；浏览器实测 4 项均生效、1440/390px 无溢出、0 报错。
