@@ -714,6 +714,11 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **独立真题列表页**：新增 `BankSetListPage.tsx`，路由 `/online-practice/:module`（不套主框架），顶部为粉笔风返回箭头 +「公考笔试 · 行测」；考区筛选 chip 顺序复用后台 `BANK_REGIONS`（默认「推荐」=不限），下方「共N套」灰条，套卷行含播放图标、标题、难度（无历史默认 4.4，有记录按历史正确率折算 1~5）、完成状态徽章（完成N次/未完成）。点任意套卷进入 `PaperExamRunner` 刷题详情；返回按钮回题库首页。机构专项/机构模拟复用同一页面，仅模块不同。
   - **交卷逻辑抽取**：`features/paper/practiceSession.ts` 统一答错入错题库 + 写 `practiceRecords` 的流程，题库首页与独立列表页共用，避免两份实现漂移。
   - **E2E**：`scripts/e2e-real-exam.mjs` 改为完整新链路（类别 tab / 三模块 / 职测占位 / 两个次要模块页面 / 真题页返回与考区顺序 / 点击列表进刷题 / 答题卡 / 交卷报告），并纳入 `e2e-runner.mjs`；1440/390px 无横向溢出、0 JS 报错。
+  - **列表页对齐与返回箭头（2026-12-05 12:2x）**：`BankSetListPage` 顶部栏加 `.qb-list-topbar-inner`（max-width 1180）与内容区同宽，标题与考区卡片左对齐；返回箭头 `chevron` + `rotate(180deg)` + stroke 2.8 呈粉笔左向粗箭头，窄屏回退 static 防溢出。刷题页 `.pe-scroll .module-guide-banner` 加 max-width 900 与 `.pe-question` 同宽，消除两侧错位空白。
+  - **刷题页工作台导航 + 年份联动（2026-12-05 12:4x）**：
+    - **共享工作台导航**：新增 `components/WorkbenchNav.tsx`（`WORK_NAV_ITEMS` / `WorkbenchBrand` / `WorkbenchNavLinks`），`Layout` 与全屏 `PaperExamRunner` 共用同一导航顺序与选中态；刷题页在练习工具栏上方加 `.pe-workbench-topbar`，题库项高亮，暗色主题沿用 surface 背景，窄屏换行可横向滚动。
+    - **缩小两侧间隙**：刷题内容区（`.pe-question`、`.pe-scroll .module-guide-banner`、`.pe-sheet-grid`、`.pe-sheet-group-title`）max-width 由 900 放宽到 1180，与题库列表同宽；题卡与模块横幅左右仍精确对齐（E2E diff=0）。
+    - **年份筛选联动**：`BankSetListPage` 考区行下新增 `.qb-year-card`（顺序复用 `BANK_YEARS`，与题库管理一致），年代 chip 按「类别+模块+考区」收敛可用项、不可用置灰；考区与年份共同过滤 `visiblePapers`，切考区时若原年份不可用自动回退「推荐」。E2E 覆盖 2022/2023 收敛与切考区回退，导航条 7 项与题库高亮，题卡宽度 1180；1440/390 无溢出 0 报错，截图 `output/three-new-*.png`。
 - **题型题量口径**：专项卡片显示本地题库真实题量（无题时显示 0）；近5年题型目录为内置展示口径（言语 6 / 判断 5 / 数量 8 / 资料 7 类），筛选仅对目录题量做确定性折算，不代表本地题库题量。
 - **E2E 调整**：`e2e-bank-sets.mjs` 的「刷题列表无管理工具」断言从整页收敛到 `.op-set-list` 内——首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理工具；原有「推送→进入答题→退出回列表」链路保持全绿。
 

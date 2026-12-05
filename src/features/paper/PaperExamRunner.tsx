@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
+import { WorkbenchBrand, WorkbenchNavLinks } from '../../components/WorkbenchNav'
 import QuestionStem from '../../components/QuestionStem'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { getModuleGuide } from '../../lib/moduleGuide'
@@ -222,6 +223,16 @@ export default function PaperExamRunner({
 
   const examClass = `practice-exam${dark ? ' practice-dark' : ''}`
 
+  // 全刷题页顶部复用工作台导航条，与主页保持同一导航顺序与选中态
+  const workbenchTopbar = (
+    <header className="topbar pe-workbench-topbar">
+      <div className="topbar-inner">
+        <WorkbenchBrand />
+        <WorkbenchNavLinks />
+      </div>
+    </header>
+  )
+
   const topbar = (
     <header className="pe-topbar">
       <button className="pe-icon" onClick={() => setConfirmExit(true)} title="退出练习" aria-label="退出练习"><Icon name="back" size={18} /></button>
@@ -312,6 +323,7 @@ export default function PaperExamRunner({
     })
     return (
       <div className={examClass}>
+        {workbenchTopbar}
         {topbar}
         <div className="pe-scroll pe-report-scroll">
           <div className="pe-report">
@@ -427,6 +439,7 @@ export default function PaperExamRunner({
 
   return (
     <div className={examClass}>
+      {workbenchTopbar}
       {topbar}
       {paused && <div className="pe-paused">已暂停 · 点击顶部播放按钮继续计时</div>}
       <div className="pe-scroll" ref={scrollRef}>

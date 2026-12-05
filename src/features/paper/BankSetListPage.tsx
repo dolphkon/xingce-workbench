@@ -6,6 +6,7 @@ import {
   BANK_PAPER_FILE_TYPE,
   BANK_REGIONS,
   BANK_SET_MODULES,
+  BANK_YEARS,
   bankModuleFromRoute,
   classifyBankSetModule,
   parseBankSetMeta,
@@ -29,6 +30,7 @@ export default function BankSetListPage() {
   const { items: papers, refresh: refreshPapers } = useCollection('papers')
   const { items: records, refresh: refreshRecords } = useCollection('practiceRecords')
   const [region, setRegion] = useState<string>('推荐')
+  const [year, setYear] = useState<string>('推荐')
   const [activePaper, setActivePaper] = useState<Paper | null>(null)
 
   useEffect(() => {
@@ -52,18 +54,42 @@ export default function BankSetListPage() {
     return Math.min(5, Math.max(1, 5 - accuracy / 20)).toFixed(1)
   }
 
+  // 类别 + 模块 + 考区先收敛，年份只在该范围内提供可选项（与题库管理级联一致）
+  const regionScopedPapers = useMemo(() => papers
+    .filter((paper) => paper.fileType === BANK_PAPER_FILE_TYPE)
+    .filter((paper) => parseBankSetMeta(paper.title).category === category)
+    .filter((paper) => classifyBankSetModule(paper.title) === moduleKey)
+    .filter((paper) => region === '推荐' || parseBankSetMeta(paper.title).region === region),
+  [papers, category, moduleKey, region])
+
+  const availableYears = useMemo(
+    () => new Set(regionScopedPapers.map((paper) => parseBankSetMeta(paper.title).year)),
+    [regionScopedPapers],
+  )
+
   const visiblePapers = useMemo(() => {
-    return papers
-      .filter((paper) => paper.fileType === BANK_PAPER_FILE_TYPE)
-      .filter((paper) => parseBankSetMeta(paper.title).category === category)
-      .filter((paper) => classifyBankSetModule(paper.title) === moduleKey)
-      .filter((paper) => region === '推荐' || parseBankSetMeta(paper.title).region === region)
+    return regionScopedPapers
+      .filter((paper) => year === '推荐' || parseBankSetMeta(paper.title).year === year)
       .sort((a, b) => {
         const ya = Number(parseBankSetMeta(a.title).year) || 0
         const yb = Number(parseBankSetMeta(b.title).year) || 0
         return yb - ya || a.title.localeCompare(b.title, 'zh')
       })
-  }, [papers, category, moduleKey, region])
+  }, [regionScopedPapers, year])
+
+  // 切换考区后若原年份在该考区不可用，回退到「推荐」，避免空列表无法恢复
+  const selectRegion = (value: string) => {
+    setRegion(value)
+    if (year !== '推荐') {
+      const available = papers
+        .filter((paper) => paper.fileType === BANK_PAPER_FILE_TYPE)
+        .filter((paper) => parseBankSetMeta(paper.title).category === category)
+        .filter((paper) => classifyBankSetModule(paper.title) === moduleKey)
+        .filter((paper) => value === '推荐' || parseBankSetMeta(paper.title).region === value)
+        .some((paper) => parseBankSetMeta(paper.title).year === year)
+      if (!available) setYear('推荐')
+    }
+  }
 
   const startExam = (paper: Paper) => setActivePaper(paper)
 
@@ -108,19 +134,39 @@ export default function BankSetListPage() {
       </header>
 
       <div className="qb-list-body">
-        <section className="qb-region-card" aria-label="考区筛选">
-          {BANK_REGIONS.map((item) => (
-            <button
-              type="button"
-              key={item}
-              className={`qb-region-chip${region === item ? ' active' : ''}`}
-              aria-pressed={region === item}
-              onClick={() => setRegion(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </section>
+        <div className="qb-filter-stack">
+          <section className="qb-region-card" aria-label="考区筛选">
+            {BANK_REGIONS.map((item) => (
+              <button
+                type="button"
+                key={item}
+                className={`qb-region-chip${region === item ? ' active' : ''}`}
+                aria-pressed={region === item}
+                onClick={() => selectRegion(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </section>
+
+          <section className="qb-region-card qb-year-card" aria-label="年份筛选">
+            {BANK_YEARS.map((item) => {
+              const available = item === '推荐' || availableYears.has(item)
+              return (
+                <button
+                  type="button"
+                  key={item}
+                  className={`qb-year-chip${year === item ? ' active' : ''}${available ? '' : ' unavailable'}`}
+                  aria-pressed={year === item}
+                  title={available ? undefined : '当前考区下暂无该年份套卷'}
+                  onClick={() => setYear(item)}
+                >
+                  {item}
+                </button>
+              )
+            })}
+          </section>
+        </div>
 
         <div className="qb-list-count">共{visiblePapers.length}套</div>
 

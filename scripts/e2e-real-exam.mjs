@@ -46,6 +46,7 @@ const EXPECTED_REGIONS = [
   '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省',
   '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警',
 ]
+const EXPECTED_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
 
 // 1. 题库首页：类别 tab 默认行测，三个数据模块来自题库推送
 await page.goto(BASE + '#/online-practice')
@@ -100,12 +101,33 @@ r.difficultyTexts = (await page.locator('.qb-list-main small').allTextContents()
 r.statusTexts = (await page.locator('.qb-list-status').allTextContents()).map((s) => s.trim())
 r.realExamHasYunnan = r.realExamTitles.some((t) => /云南/.test(t))
 
-// 4. 考区筛选顺序与后台一致，点云南省后只剩云南卷
+// 4. 年份筛选：顺序与后台一致；考区+年份联动，切考区后不可用年份回退推荐
+r.years = (await page.locator('.qb-year-chip').allTextContents()).map((s) => s.trim())
+r.activeYear = (await page.locator('.qb-year-chip.active').textContent() || '').trim()
+
+// 先点 2022 年，验证套卷列表按年份收敛
+await page.locator('.qb-year-chip', { hasText: '2022' }).click()
+await page.waitForTimeout(200)
+r.year2022Titles = (await page.locator('.qb-list-main b').allTextContents()).map((s) => s.trim())
+r.year2022Count = (await page.locator('.qb-list-count').textContent() || '').trim()
+
+// 再点云南省：2022 年云南卷仍可用，列表只含云南 2022；点 2023 后继续收敛
 await page.locator('.qb-region-chip', { hasText: '云南省' }).click()
 await page.waitForTimeout(200)
 r.yunnanOnly = (await page.locator('.qb-list-main b').allTextContents()).map((s) => s.trim())
+r.yunnanYearActive = (await page.locator('.qb-year-chip.active').textContent() || '').trim()
+r.yunnanAvailableYears = (await page.locator('.qb-year-chip:not(.unavailable)').allTextContents()).map((s) => s.trim())
+await page.locator('.qb-year-chip', { hasText: '2023' }).click()
+await page.waitForTimeout(200)
+r.yunnan2023Titles = (await page.locator('.qb-list-main b').allTextContents()).map((s) => s.trim())
+
+// 切回推荐考区：2023 仍可用；再切年份推荐恢复全部
 await page.locator('.qb-region-chip', { hasText: '推荐' }).click()
 await page.waitForTimeout(200)
+r.backRegionYearActive = (await page.locator('.qb-year-chip.active').textContent() || '').trim()
+await page.locator('.qb-year-chip', { hasText: '推荐' }).click()
+await page.waitForTimeout(200)
+r.restoredCount = (await page.locator('.qb-list-count').textContent() || '').trim()
 
 // 5. 返回按钮回到题库首页
 await page.locator('.qb-list-back').click()
@@ -119,6 +141,13 @@ await page.locator('.qb-list-item').first().click()
 await page.waitForSelector('.pe-topbar', { timeout: 8000 })
 await page.waitForTimeout(500)
 r.runnerTitle = (await page.locator('.pe-title').textContent() || '').trim()
+// 刷题页顶部工作台导航条与主页一致，题库项高亮
+r.workbenchTopbar = await page.locator('.pe-workbench-topbar').count()
+r.workbenchNavItems = (await page.locator('.pe-workbench-topbar .topnav-item span').allTextContents()).map((s) => s.trim())
+r.workbenchActiveNav = (await page.locator('.pe-workbench-topbar .topnav-item.active span').textContent() || '').trim()
+// 内容区宽度放宽：题目卡片左右间隙明显小于旧 900px 口径
+r.questionWidth = await page.locator('.pe-question').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+r.viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
 r.runnerGuideCount = await page.locator('.module-guide-banner').count()
 r.runnerGuideFirst = (await page.locator('.module-guide-banner .module-guide-title').first().textContent() || '').trim()
 // 模块横幅与题目卡片左边缘对齐（页边距一致）
@@ -186,6 +215,16 @@ const ok =
   && r.topbarAlign === 0
   && /^matrix\(-1, 0, 0, -1,/.test(r.backArrowTransform)
   && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
+  && JSON.stringify(r.years) === JSON.stringify(EXPECTED_YEARS)
+  && r.activeYear === '推荐'
+  && r.year2022Titles.length > 0
+  && r.year2022Titles.every((t) => /2022/.test(t))
+  && /^共\d+套$/.test(r.year2022Count)
+  && r.yunnanOnly.length > 0
+  && r.yunnanYearActive === '2022'
+  && r.yunnanAvailableYears.includes('推荐')
+  && r.yunnan2023Titles.every((t) => /云南/.test(t) && /2023/.test(t))
+  && r.backRegionYearActive === '2023'
   && r.activeRegion === '推荐'
   && /^共\d+套$/.test(r.countText)
   && r.realExamItems >= 3
@@ -196,6 +235,10 @@ const ok =
   && r.yunnanOnly.every((t) => /云南/.test(t))
   && /online-practice$/.test(r.backToHome)
   && /云南/.test(r.runnerTitle)
+  && r.workbenchTopbar === 1
+  && JSON.stringify(r.workbenchNavItems) === JSON.stringify(['总览', '错题库', '知识库', '题库', '母题库', '学习计划', '题库管理'])
+  && r.workbenchActiveNav === '题库'
+  && r.questionWidth >= Math.min(1180, r.viewportWidth - 48) - 2
   && r.runnerGuideCount >= 5
   && /题/.test(r.runnerGuideFirst)
   && r.guideQuestionAlign?.left === 0

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { WorkbenchBrand, WorkbenchNavLinks } from './WorkbenchNav'
 import { useAuth } from '../lib/auth'
 import { useGitHubSync } from '../lib/useGitHubSync'
 import { FONT_CHANGE_EVENT, FONT_SIZES, initFontSize, setFontIndex } from '../lib/fontSize'
@@ -7,16 +8,6 @@ import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../lib/t
 import { GITHUB_DEFAULTS, tokenCreateUrl, type GitHubConfig } from '../lib/github'
 import { Icon, Modal } from './ui'
 import DataManagement from './DataManagement'
-
-const navItems = [
-  { to: '/', label: '总览', icon: 'home', end: true },
-  { to: '/mistakes', label: '错题库', icon: 'target', end: false },
-  { to: '/knowledge', label: '知识库', icon: 'book', end: false },
-  { to: '/online-practice', label: '题库', icon: 'play', end: false },
-  { to: '/mothers', label: '母题库', icon: 'layers', end: false },
-  { to: '/plans', label: '学习计划', icon: 'calendar', end: false },
-  { to: '/question-bank', label: '题库管理', icon: 'database', end: false },
-]
 
 function defaultConfig(): GitHubConfig {
   return {
@@ -375,24 +366,8 @@ export default function Layout() {
       <GlobalGithubConfigModal />
       <header className="topbar">
         <div className="topbar-inner">
-          <NavLink to="/" className="topbar-brand" title="行测工作台首页">
-            <span className="logo-mark">行</span>
-            <span className="topbar-brand-text">行测工作台<small>XINGCE WORKBENCH</small></span>
-          </NavLink>
-          <nav className="topnav" aria-label="工作区导航">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => `topnav-item${isActive ? ' active' : ''}`}
-                title={item.label}
-              >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
-          </nav>
+          <WorkbenchBrand />
+          <WorkbenchNavLinks />
           <div className="topbar-right">
             <button
               className={`topbar-settings${settingsOpen ? ' active' : ''}`}
