@@ -2953,3 +2953,37 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .bank-shared-stem .bank-item-head { margin-bottom: 6px; }
 .qb-print-material-head { font-weight: 700; color: #333; margin-bottom: 4px; }
 .qb-print-stem-block { margin-top: 12px; break-inside: avoid; page-break-inside: avoid; }
+
+/* ===== 行测模块作答说明横幅（题库管理套卷 + 前台刷题共用，粉笔风格） ===== */
+.module-guide-banner {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 10px;
+  padding: 13px 16px 14px;
+  border-radius: 10px;
+  background: linear-gradient(100deg, var(--primary-light) 0%, var(--surface-muted) 78%, var(--surface-muted) 100%);
+  border: 1px solid var(--border);
+}
+.module-guide-art {
+  position: absolute;
+  right: 0; top: 0; bottom: 0;
+  width: 160px;
+  color: var(--primary);
+  pointer-events: none;
+}
+.module-guide-art svg { width: 100%; height: 100%; display: block; }
+.module-guide-title {
+  position: relative;
+  font-weight: 700;
+  font-size: calc(14px * var(--font-scale));
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.module-guide-desc {
+  position: relative;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-muted);
+  line-height: 1.6;
+  max-width: 92%;
+}
+html[data-theme='dark'] .module-guide-banner { background: linear-gradient(100deg, var(--primary-light) 0%, var(--surface-muted) 100%); }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { EmptyState, Icon, Modal } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
 import ImageLightbox from '../../components/ImageLightbox'
+import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
@@ -147,10 +148,25 @@ export default function QuestionBankPage() {
   )
   // 资料分析等共用材料题：把列表中连续的同组题聚合为「材料区 + 多题干区」卡片，
   // 材料只显示一次；数据仍逐题保留各自 material，其它页面零改动。
-  type BankRow = { kind: 'single'; item: BankQuestion } | { kind: 'group'; groupId: string; material: string; materialHtml?: string; items: BankQuestion[] }
+  type BankRow =
+    | { kind: 'single'; item: BankQuestion }
+    | { kind: 'group'; groupId: string; material: string; materialHtml?: string; items: BankQuestion[] }
+    | { kind: 'guide'; module: string; count: number }
+  // 每个模块在当前套卷的题目总数（不受搜索/模块 tab 影响），用于横幅题数
+  const moduleCountMap = useMemo(() => {
+    const map = new Map<string, number>()
+    scopedItems.forEach((q) => map.set(q.module, (map.get(q.module) ?? 0) + 1))
+    return map
+  }, [scopedItems])
   const rows = useMemo<BankRow[]>(() => {
     const out: BankRow[] = []
+    let lastModule = ''
     for (const item of paged) {
+      // 遇到新模块先插入作答说明横幅（沿用六大模块顺序，只在本模块首次出现时插入）
+      if (item.module !== lastModule) {
+        out.push({ kind: 'guide', module: item.module, count: moduleCountMap.get(item.module) ?? 0 })
+        lastModule = item.module
+      }
       const gid = item.materialGroupId
       if (gid) {
         const last = out[out.length - 1]
@@ -164,7 +180,7 @@ export default function QuestionBankPage() {
       }
     }
     return out
-  }, [paged])
+  }, [paged, moduleCountMap])
 
   // 材料区渲染（富文本内嵌图可点开灯箱）；共用材料组只在组头部渲染一次
   const renderMaterial = (item: BankQuestion) => {
@@ -668,7 +684,9 @@ export default function QuestionBankPage() {
                 ) : (
                   <>
                     <div className="bank-list">
-                {rows.map((row) => row.kind === 'single' ? (
+                {rows.map((row) => row.kind === 'guide' ? (
+                  <ModuleGuideBanner key={`guide-${row.module}-${row.count}`} module={row.module} count={row.count} />
+                ) : row.kind === 'single' ? (
                   <div className="bank-item" key={row.item.id}>{renderQuestionBody(row.item)}</div>
                 ) : (
                   <div className="bank-shared-group" key={row.groupId}>

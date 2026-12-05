@@ -43,6 +43,10 @@ r.setMeta = (await page.locator('.qb-set-item .qb-set-meta').first().textContent
 // 3. 右侧详情显示题目（详情头部套卷标题区已按要求移除）
 r.detailTitleGone = await page.locator('.qb-detail .pw-detail-title').count()
 r.bankItems = await page.locator('.bank-item').count()
+// 3.1 模块作答说明横幅：题库管理套卷每个模块开头显示「模块名（N题）+ 说明」
+r.bankGuideCount = await page.locator('.module-guide-banner').count()
+r.bankGuideFirst = (await page.locator('.module-guide-banner .module-guide-title').first().textContent() || '').trim()
+r.bankGuideFirstDesc = (await page.locator('.module-guide-banner .module-guide-desc').first().textContent() || '').trim()
 // 4. 右侧不再有「推送到错题」
 r.pushToMistake = await page.getByRole('button', { name: /推送到错题/ }).count()
 // 5. 左侧有「推送到前台」
@@ -278,6 +282,9 @@ r.runnerVisible = await page.locator('.pe-topbar').count().catch(() => 0)
 // 7.1 刷题首题顺序 = 题库首题（不再随机打乱）
 r.firstRunnerNo = (await page.locator('.pe-q-no').first().textContent() || '').trim()
 r.firstRunnerText = (await page.locator('.pe-q-text .stem-category-text').first().textContent() || '').replace(/\s+/g, '').slice(0, 30)
+// 7.2 前台刷题同步模块作答说明：整份套卷应有 6 个模块横幅，标题与题库一致
+r.runnerGuideCount = await page.locator('.module-guide-banner').count()
+r.runnerGuideTitles = (await page.locator('.module-guide-banner .module-guide-title').allTextContents()).map((s) => s.trim())
 
 // 8. 退出刷题：点退出 → 确认 → 应回到在线刷题列表，不被 autoStart effect 拉回
 await page.getByRole('button', { name: '退出练习' }).click()
@@ -520,6 +527,16 @@ const ok = r.workbench === 1
   && /共同材料/.test(r.sharedMaterialLabel)
   && r.sharedStemCount === 2
   && r.sharedMaterialRenderCount === 1
+  && r.bankGuideCount >= 1
+  && /^政治理论（20题）$/.test(r.bankGuideFirst)
+  && /四个选项中选出一个最恰当的答案/.test(r.bankGuideFirstDesc)
+  && r.runnerGuideCount === 6
+  && r.runnerGuideTitles.some((t) => t === '政治理论（20题）')
+  && r.runnerGuideTitles.some((t) => t === '常识判断（15题）')
+  && r.runnerGuideTitles.some((t) => t === '言语理解与表达（30题）')
+  && r.runnerGuideTitles.some((t) => t === '数量关系（10题）')
+  && r.runnerGuideTitles.some((t) => t === '判断推理（35题）')
+  && r.runnerGuideTitles.some((t) => t === '资料分析（20题）')
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
+import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import QuestionSketch from '../mistakes/QuestionSketch'
 import { FONT_SIZES, readFontIndex, setFontIndex } from '../../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../lib/theme'
@@ -68,6 +69,12 @@ export default function PaperExamRunner({
     && initialSession!.ids.length === questions.length
     && initialSession!.ids.every((id, index) => id === questions[index].id)
   const [pool] = useState<QuizQuestion[]>(() => questions)
+  // 各模块题数（整份套卷，供作答说明横幅显示）
+  const moduleCountMap = useMemo(() => {
+    const map = new Map<string, number>()
+    pool.forEach((q) => { if (q.type) map.set(q.type, (map.get(q.type) ?? 0) + 1) })
+    return map
+  }, [pool])
   const [answers, setAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.answers : {})
   const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.textAnswers : {})
   const [marks, setMarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.marks : {})
@@ -389,8 +396,12 @@ export default function PaperExamRunner({
         {pool.map((item, index) => {
           const options = visibleOptions(item)
           const chosen = answerFor(item)
+          // 模块切换处插入作答说明横幅（与题库管理套卷显示一致）
+          const showGuide = index === 0 || (item.type || '') !== (pool[index - 1]?.type || '')
           return (
-            <article id={`paper-practice-q-${index}`} key={item.id} className={`pe-question${activeIndex === index ? ' active' : ''}`}>
+            <Fragment key={item.id}>
+            {showGuide && <ModuleGuideBanner module={item.type || ''} count={moduleCountMap.get(item.type || '') ?? 0} />}
+            <article id={`paper-practice-q-${index}`} className={`pe-question${activeIndex === index ? ' active' : ''}`}>
               <div className="pe-q-head">
                 <span className="pe-q-no">{index + 1}.</span>
                 <span className="chip chip-primary">{item.type || '单选题'}</span>
@@ -420,6 +431,7 @@ export default function PaperExamRunner({
                 <QuestionSketch questionId={item.id} active={sketchEditing} onExit={() => setSketchEditing(false)} cardPrefix="paper-practice-q-" />
               )}
             </article>
+            </Fragment>
           )
         })}
         <div className="pe-bottom-space" />
