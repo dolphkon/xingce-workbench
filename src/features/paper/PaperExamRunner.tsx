@@ -137,6 +137,8 @@ export default function PaperExamRunner({
   const [paused, setPaused] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [groupMenu, setGroupMenu] = useState<string | null>(null)
+  /** 资料分析材料面板折叠状态：按材料组 key 独立记忆 */
+  const [collapsedMaterials, setCollapsedMaterials] = useState<Set<string>>(() => new Set())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmSubmit, setConfirmSubmit] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
@@ -256,53 +258,72 @@ export default function PaperExamRunner({
     )
   }
 
-  /** 资料分析题组：左侧固定材料，右侧题号 tab + 同材料多道题，tab 可切换并作答 */
-  const renderMaterialGroup = (block: MaterialBlock) => (
-    <section className="pe-material-group" data-material-group={block.key}>
-      <aside className="pe-material-pane">
-        <span className="pe-material-label"><Icon name="layers" size={13} /> 材料</span>
-        {block.materialHtml ? (
-          <div className="pe-material-rich bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(block.materialHtml) }} />
-        ) : (
-          <div className="pe-material-text">{formatQuestionText(block.material)}</div>
-        )}
-      </aside>
-      <div className="pe-questions-pane">
-        <div className="pe-group-tabs">
-          <div className="pe-group-tab-list">
-            {block.indexes.map((index) => (
-              <button
-                key={pool[index].id}
-                className={`pe-group-tab${activeIndex === index ? ' active' : ''}${answerFor(pool[index]) ? ' answered' : ''}`}
-                onClick={() => jumpTo(index)}
-                title={`第 ${questionNo(pool[index], index)} 题`}
-              >
-                {questionNo(pool[index], index)}题
-              </button>
-            ))}
-          </div>
+  /** 资料分析题组：左侧固定材料（可折叠），中间竖向折叠手柄，右侧题号 tab + 同材料多道题 */
+  const renderMaterialGroup = (block: MaterialBlock) => {
+    const collapsed = collapsedMaterials.has(block.key)
+    const toggleCollapse = () => setCollapsedMaterials((prev) => {
+      const next = new Set(prev)
+      if (next.has(block.key)) next.delete(block.key)
+      else next.add(block.key)
+      return next
+    })
+    return (
+      <section className={`pe-material-group${collapsed ? ' material-collapsed' : ''}`} data-material-group={block.key}>
+        <aside className="pe-material-pane">
+          <span className="pe-material-label">材料</span>
+          {block.materialHtml ? (
+            <div className="pe-material-rich bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(block.materialHtml) }} />
+          ) : (
+            <div className="pe-material-text">{formatQuestionText(block.material)}</div>
+          )}
+        </aside>
+        <div className="pe-material-splitter">
           <button
-            className={`pe-group-tab-more${groupMenu === block.key ? ' open' : ''}`}
-            onClick={() => setGroupMenu((value) => value === block.key ? null : block.key)}
-            aria-label="展开题号"
-            aria-expanded={groupMenu === block.key}
+            className="pe-material-collapse-btn"
+            onClick={toggleCollapse}
+            aria-label={collapsed ? '展开材料' : '收起材料'}
+            title={collapsed ? '展开材料' : '收起材料'}
           >
-            <Icon name="chevron" size={14} />
+            <span className="pe-collapse-grip" aria-hidden="true" />
           </button>
-          {groupMenu === block.key && (
-            <div className="pe-group-tab-dropdown">
+        </div>
+        <div className="pe-questions-pane">
+          <div className="pe-group-tabs">
+            <div className="pe-group-tab-list">
               {block.indexes.map((index) => (
-                <button key={pool[index].id} onClick={() => jumpTo(index)}>{questionNo(pool[index], index)}题</button>
+                <button
+                  key={pool[index].id}
+                  className={`pe-group-tab${activeIndex === index ? ' active' : ''}${answerFor(pool[index]) ? ' answered' : ''}`}
+                  onClick={() => jumpTo(index)}
+                  title={`第 ${questionNo(pool[index], index)} 题`}
+                >
+                  {questionNo(pool[index], index)}题
+                </button>
               ))}
             </div>
-          )}
+            <button
+              className={`pe-group-tab-more${groupMenu === block.key ? ' open' : ''}`}
+              onClick={() => setGroupMenu((value) => value === block.key ? null : block.key)}
+              aria-label="展开题号"
+              aria-expanded={groupMenu === block.key}
+            >
+              <Icon name="chevron" size={14} />
+            </button>
+            {groupMenu === block.key && (
+              <div className="pe-group-tab-dropdown">
+                {block.indexes.map((index) => (
+                  <button key={pool[index].id} onClick={() => jumpTo(index)}>{questionNo(pool[index], index)}题</button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="pe-group-questions">
+            {block.indexes.map((index) => renderQuestionCard(pool[index], index, true))}
+          </div>
         </div>
-        <div className="pe-group-questions">
-          {block.indexes.map((index) => renderQuestionCard(pool[index], index, true))}
-        </div>
-      </div>
-    </section>
-  )
+      </section>
+    )
+  }
 
   const submitExam = async () => {
     setConfirmSubmit(false)

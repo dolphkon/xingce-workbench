@@ -105,22 +105,40 @@ result.firstGroup = await page.evaluate(() => {
   const material = group?.querySelector('.pe-material-pane')?.textContent || ''
   const right = group?.querySelector('.pe-questions-pane')?.getBoundingClientRect()
   const left = group?.querySelector('.pe-material-pane')?.getBoundingClientRect()
+  const splitter = group?.querySelector('.pe-material-splitter')?.getBoundingClientRect()
+  const textEl = group?.querySelector('.pe-material-text')
+  const card = group?.querySelector('.pe-group-question')
   return {
     materialText: material.replace(/\s+/g, ' ').trim(),
     questions: group?.querySelectorAll('.pe-group-question').length ?? 0,
     tabs: Array.from(group?.querySelectorAll('.pe-group-tab') ?? []).map((el) => el.textContent?.trim() ?? ''),
     leftRight: left && right ? Math.round(right.left - left.right) : null,
+    splitterWidth: splitter ? Math.round(splitter.width) : null,
+    collapseBtn: group?.querySelectorAll('.pe-material-collapse-btn').length ?? 0,
+    materialIndent: textEl ? getComputedStyle(textEl).textIndent : '',
+    materialShadow: card ? getComputedStyle(card).boxShadow : '',
     rightStemHasMaterial: Array.from(group?.querySelectorAll('.pe-group-question .pe-q-text') ?? [])
       .some((el) => (el.textContent || '').includes('E2E共同材料')),
   }
 })
 
+// 滚动到资料分析组，模拟用户实际查看时的视图（手柄 sticky 在视口中部可见）
+await page.locator('.pe-material-group').first().scrollIntoViewIfNeeded()
+await page.waitForTimeout(200)
+result.splitterVisible = await page.locator('.pe-material-group').first().locator('.pe-material-collapse-btn').evaluate((el) => {
+  const r = el.getBoundingClientRect()
+  return r.top >= 0 && r.bottom <= window.innerHeight && r.width > 0
+})
 await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-initial.png' })
 
 // 题号 tab 切换后仍可作答
 await page.locator('.pe-material-group').first().locator('.pe-group-tab').nth(2).click()
 await page.waitForTimeout(150)
 result.activeTab = (await page.locator('.pe-material-group').first().locator('.pe-group-tab.active').textContent() || '').trim()
+result.activeTabStyle = await page.locator('.pe-material-group').first().locator('.pe-group-tab.active').evaluate((el) => ({
+  color: getComputedStyle(el).color,
+  underline: getComputedStyle(el, '::after').height,
+}))
 result.activeCardId = await page.locator('.pe-question.active').getAttribute('id')
 await page.locator('.pe-question.active .pe-option').nth(1).click()
 result.thirdTabAnswered = await page.locator('.pe-material-group').first().locator('.pe-group-tab').nth(2).evaluate((el) => el.classList.contains('answered'))
@@ -129,6 +147,16 @@ result.thirdTabAnswered = await page.locator('.pe-material-group').first().locat
 await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
 result.dropdownCount = await page.locator('.pe-material-group').first().locator('.pe-group-tab-dropdown button').count()
 await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
+
+// 材料折叠手柄：点击后材料列收窄、题目列变宽，再次点击恢复
+result.beforeCollapseWidth = await page.locator('.pe-material-group').first().locator('.pe-material-pane').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+await page.locator('.pe-material-group').first().locator('.pe-material-collapse-btn').click()
+await page.waitForTimeout(150)
+result.collapsedClass = await page.locator('.pe-material-group').first().evaluate((el) => el.classList.contains('material-collapsed'))
+result.afterCollapseWidth = await page.locator('.pe-material-group').first().locator('.pe-material-pane').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+await page.locator('.pe-material-group').first().locator('.pe-material-collapse-btn').click()
+await page.waitForTimeout(150)
+result.restoredCollapse = await page.locator('.pe-material-group').first().evaluate((el) => !el.classList.contains('material-collapsed'))
 
 await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group.png', fullPage: true })
 
@@ -151,7 +179,12 @@ const checks = [
   ['资料分析题组分栏', result.groupCount === 2],
   ['首组材料只显示一份', result.firstGroup.questions === 3 && result.firstGroup.materialText.includes('E2E共同材料')],
   ['题干不再重复材料', result.firstGroup.rightStemHasMaterial === false],
-  ['左侧材料在右题干之前', result.firstGroup.leftRight > 0 && result.firstGroup.leftRight < 20],
+  ['左侧材料在右题干之前', result.firstGroup.leftRight >= 0 && result.firstGroup.leftRight < 24],
+  ['粉笔竖向折叠手柄存在且可见', result.firstGroup.collapseBtn === 1 && result.firstGroup.splitterWidth === 14 && result.splitterVisible === true],
+  ['材料正文首行缩进2字符', result.firstGroup.materialIndent !== 'normal' && parseFloat(result.firstGroup.materialIndent) > 0],
+  ['题卡无橙色描边', result.firstGroup.materialShadow === 'none' || !/255, 139, 92/.test(result.firstGroup.materialShadow)],
+  ['选中tab粉笔蓝+短下划线', result.activeTabStyle?.color === 'rgb(60, 125, 252)' && parseFloat(result.activeTabStyle?.underline ?? '0') >= 2],
+  ['材料可折叠与恢复', result.collapsedClass === true && result.afterCollapseWidth < result.beforeCollapseWidth && result.restoredCollapse === true],
   ['题号tab为2/3/4题', JSON.stringify(result.firstGroup.tabs) === JSON.stringify(['2题', '3题', '4题'])],
   ['题号tab可切换', result.activeTab === '4题' && result.activeCardId === 'paper-practice-q-3'],
   ['切换后仍可作答', result.thirdTabAnswered === true],

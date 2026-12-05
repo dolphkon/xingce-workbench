@@ -1467,4 +1467,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 **本轮（2026-12-05 15:2x · 地区/年份 chip 颜色对齐粉笔）**：用户反馈套卷列表的地区/年份颜色太浅，要求按粉笔截图优化——未选中灰字、hover 蓝字、选中蓝底白字，字号和颜色保持与粉笔一致。
 - **取色**：目标截图为 2x 图，主色为未选中 `#8a9095`（中性灰）、粉笔蓝 `#3c7dfc`、白字；选中蓝底约 8px 圆角矩形、逻辑字号约 14px。
 - **实现**：只在 `.qb-list-page` 作用域覆盖 `.qb-chip.qb-region-chip/.qb-year-chip`，不动题库管理页的 `.qb-chip`。未选中 `color:#8a9095`、透明底、`font-size: calc(12px * var(--font-scale))`（默认 scale=1.2 即 14.4px，与粉笔一致）；hover（`:not(.active):not(.unavailable)`）仅 `color:#3c7dfc`、背景保持透明；选中（`.active/.selected`）`background:#3c7dfc; color:#fff`、8px 圆角、`padding:4px 12px`；不可用年份 `#c2c7cd`；暗色主题未选中 `#9aa3ae`；≤720px 降为 12px 基准防溢出。
-- **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam.mjs` 新增三态断言（未选中 `rgb(138,144,149)`、hover `rgb(60,125,252)` 且背景透明、选中白字蓝底圆角 8px、字号>=13）；hover 断言等待 250ms 跨过 0.13s transition；全量 30/30 E2E 通过、0 报错；截图 `output/region-year-chips.png`。改动待同步发布副本与提交。
+- **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam.mjs` 新增三态断言（未选中 `rgb(138,144,149)`、hover `rgb(60,125,252)` 且背景透明、选中白字蓝底圆角 8px、字号>=13）；hover 断言等待 250ms 跨过 0.13s transition；全量 30/30 E2E 通过、0 报错；截图 `output/region-year-chips.png`。改动已同步发布副本并构建，线上发布等待用户当轮确认。
+
+**本轮（2026-12-05 15:4x · 资料分析排版 1:1 复刻粉笔）**：用户给出粉笔截图，要求套卷资料分析排版 1:1 复刻——左侧共用材料、右侧不同题干 tab 可切换答题。
+- **布局**：`PaperExamRunner` 的 `.pe-material-group` 改三列 grid `材料 | 竖向手柄 | 题干`（`1.05fr : 14px : 1fr`），新增 `collapsedMaterials` 按材料组 key 独立记忆折叠态；中间新增 `.pe-material-splitter`（sticky 视口高度、`#eef1f6` 竖条 + 白色圆角胶囊按钮内的双竖线 `.pe-collapse-grip`），点击折叠材料列（grid 收为 `0 14px 1fr`），再点恢复；材料卡 `min-height: min(560px, 100vh-88px)` 占满视口、正文 `text-indent: 2em`、去橙色 box-shadow。
+- **右侧 tab**：`.pe-group-tabs` 去灰底白卡外框改纯文字横排 + 底部分隔线；选中态粉笔蓝 `#3c7dfc` 加粗 + `::after` 短粗下划线（3px、蓝底），未选中 `#94a3b8`；题卡去橙色边框与选项外框，题号/单选题 chip/工具图标沿用；题干列表连续排列、题号 tab 点击滚动定位仍可作答。
+- **验证**：typecheck / test:refine / build / 全量 30/30 E2E 全绿；`e2e-material-group.mjs` 新增 6 条断言（手柄存在且滚动后可见、材料首行缩进、题卡无橙边、选中 tab 粉笔蓝+3px 下划线、材料折叠与恢复、左右列关系），18/18 通过；0 横向溢出、0 JS 报错；截图 `output/material-group-initial.png`、`material-group.png`、`material-group-mobile.png`；全量首次有 1 条编辑器用例抖动，单独复跑及全量复跑均通过。
