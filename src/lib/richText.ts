@@ -69,6 +69,52 @@ export function plainToRichText(text: string): string {
   return escaped.split('\n').map((line) => `<p>${line || '<br>'}</p>`).join('')
 }
 
+/**
+ * 把题目原图 DataURL 转成编辑器内可编辑图片标记（带缩放手柄 / 删除按钮）。
+ * 用于校对弹层把「材料」与「题目原图」合并为同一个富文本编辑区：
+ * 原图进入编辑器后同样可粘贴文字混排、拖拽缩放、删除。
+ */
+export function imagesToRichHtml(images: string[]): string {
+  if (!images?.length) return ''
+  return images.map((src, index) => {
+    if (!src) return ''
+    const safeSrc = String(src).replace(/"/g, '&quot;')
+    return `<p><span class="rt-image" contenteditable="false"><img src="${safeSrc}" alt="题目原图 ${index + 1}" width="240" style="width:240px" data-w="240"><span class="rt-handle" title="拖拽调整大小"></span><span class="rt-remove" title="删除图片">×</span></span></p>`
+  }).join('')
+}
+
+/**
+ * 把题目原图并入材料 HTML，已存在的图片 src 不重复注入。
+ * 校对弹层打开时用它把 images 字段的原图放进同一个富文本编辑区。
+ */
+export function mergeImagesIntoRichHtml(html: string, images: string[]): string {
+  const srcs = (images ?? []).filter(Boolean).map((src) => String(src))
+  if (!srcs.length) return html
+  const doc = new DOMParser().parseFromString(html || '', 'text/html')
+  const existing = new Set(Array.from(doc.querySelectorAll('img')).map((img) => img.getAttribute('src') ?? ''))
+  const missing = srcs.filter((src) => !existing.has(src))
+  if (!missing.length) return html
+  return `${html || ''}${imagesToRichHtml(missing)}`
+}
+
+/**
+ * 从合并编辑区的 HTML 中拆出图片，返回「去图后的材料 HTML」与「图片 DataURL 列表」。
+ * - 带 .rt-image 包装的图片（注入的原图 / 用户新插入的图片）→ images，随题保存供刷题页/套卷使用
+ * - 历史裸 <img>（OCR / 外部注入的材料图）→ 保留在 materialHtml，不改变既有展示与 E2E 行为
+ * 这样原图只在 images 存一份，列表卡片不会重复渲染，材料纯文本也不会多出 [图] 占位。
+ */
+export function splitEditorHtml(html: string): { textHtml: string; images: string[] } {
+  if (!html) return { textHtml: '', images: [] }
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const images: string[] = []
+  doc.querySelectorAll('.rt-image').forEach((node) => {
+    const src = node.querySelector('img')?.getAttribute('src')
+    if (src) images.push(src)
+    node.remove()
+  })
+  return { textHtml: doc.body.innerHTML, images }
+}
+
 /** 从富文本中提取内嵌图片（DataURL，原始尺寸） */
 export function extractImagesFromHtml(html: string): string[] {
   if (!html) return []

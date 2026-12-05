@@ -25,7 +25,8 @@ const chip = (row, text) => page.locator('.qb-filter-row').nth(row).getByText(te
 await page.getByRole('button', { name: /载入官方题库/ }).first().click()
 await page.waitForTimeout(1000)
 page.once('dialog', async (d) => { await d.accept() })
-await page.getByRole('button', { name: /确认入库/ }).click()
+// noWaitAfter：确认入库会触发本地数据写入与可能的页面刷新，避免 Playwright 卡在导航等待
+await page.getByRole('button', { name: /确认入库/ }).click({ noWaitAfter: true })
 await page.waitForTimeout(2500)
 
 // 1. 左右分栏存在
@@ -310,6 +311,61 @@ await materialImg.click()
 await page.waitForTimeout(200)
 r.materialLightbox = await page.locator('.be-lightbox').count()
 await page.keyboard.press('Escape')
+
+// 6.11 校对弹层：材料与题目原图合并为单一富文本编辑区
+// 注入一张原图 + 一段材料文字到首题，打开校对验证原图进入编辑器、独立原图区消失，
+// 保存后图片回写 images、materialHtml 只留文字（列表卡片不重复渲染）。
+await page.evaluate(async () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 300
+  canvas.height = 200
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#e91e63'
+  ctx.fillRect(0, 0, 300, 200)
+  const src = canvas.toDataURL('image/png')
+  const { getById, put } = await import('/src/lib/db.ts')
+  const target = await getById('bank', 'ob-q-20261129-001')
+  if (!target) return
+  await put('bank', {
+    ...target,
+    images: [src],
+    materialHtml: '<p>E2E合并材料文字</p>',
+    material: 'E2E合并材料文字',
+    updatedAt: Date.now(),
+  })
+})
+await page.reload()
+await page.waitForSelector('.bank-item', { timeout: 8000 })
+await page.waitForTimeout(500)
+await page.locator('.btn-edit-question').first().click()
+await page.waitForSelector('.rte-body')
+r.mergedEditors = await page.locator('.modal-body .rte-body').count()
+r.mergedImageInEditor = await page.locator('.modal-body .rte-body img').count()
+r.mergedImageHasHandle = await page.locator('.modal-body .rte-body .rt-handle').count()
+r.mergedSeparateImagesBlock = await page.locator('.modal-body .bank-form-images').count()
+r.mergedLabelText = await page.locator('.modal-body .form-label').allTextContents().then((list) => list.map((s) => s.trim()).join(' | '))
+// 保存（选「仅保存」）后验证拆分结果
+await page.getByRole('button', { name: /保存修改/ }).click()
+await page.waitForTimeout(250)
+await page.getByRole('button', { name: /仅保存/ }).click()
+await page.waitForTimeout(1000)
+r.mergedSavedSplit = await page.evaluate(async () => {
+  const { getById } = await import('/src/lib/db.ts')
+  const target = await getById('bank', 'ob-q-20261129-001')
+  if (!target) return null
+  return {
+    images: (target.images || []).length,
+    htmlHasImg: /<img/i.test(target.materialHtml || ''),
+    htmlHasText: /E2E合并材料文字/.test(target.materialHtml || ''),
+    materialText: /E2E合并材料文字/.test(target.material || ''),
+  }
+})
+// 列表卡片：原图仍由 images 渲染一次，材料富文本区不再重复出现图片
+await page.reload()
+await page.waitForSelector('.bank-item', { timeout: 8000 })
+await page.waitForTimeout(500)
+r.mergedCardImages = await page.locator('.bank-item').first().locator('.bank-item-images img').count()
+r.mergedCardMaterialImgs = await page.locator('.bank-item').first().locator('.bank-item-material-rich img').count()
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
@@ -401,6 +457,18 @@ const ok = r.workbench === 1
   && r.materialImageInjected
   && r.materialImageDisplay.h > 200
   && r.materialLightbox === 1
+  && r.mergedEditors === 1
+  && r.mergedImageInEditor === 1
+  && r.mergedImageHasHandle >= 1
+  && r.mergedSeparateImagesBlock === 0
+  && /材料 \/ 题目原图/.test(r.mergedLabelText)
+  && r.mergedSavedSplit
+  && r.mergedSavedSplit.images === 1
+  && r.mergedSavedSplit.htmlHasImg === false
+  && r.mergedSavedSplit.htmlHasText === true
+  && r.mergedSavedSplit.materialText === true
+  && r.mergedCardImages === 1
+  && r.mergedCardMaterialImgs === 0
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0

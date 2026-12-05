@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
 import { Icon, Modal } from '../../components/ui'
-import QuestionImages from '../../components/QuestionImages'
 import RichTextEditor from '../../components/RichTextEditor'
 import { cleanBankSource } from '../../lib/bankImport'
-import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
+import { mergeImagesIntoRichHtml, plainToRichText, richTextToPlain, sanitizeRichHtml, splitEditorHtml } from '../../lib/richText'
 import { formatQuestionText, uid } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankCategory, type BankQuestion } from '../../types'
 
@@ -23,8 +22,13 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChange }: Props) {
   const [category, setCategory] = useState<BankCategory>(initial?.category ?? '单选题')
   const [module, setModule] = useState(initial?.module ?? BANK_MODULES[0])
+  // 材料与题目原图合并为同一个富文本编辑区：初始化时把 images 里的原图注入编辑器，
+  // 之后文字 / 图片 / 格式都在这一处统一处理；保存时再拆回 images 字段。
   const [materialHtml, setMaterialHtml] = useState(() =>
-    initial?.materialHtml || plainToRichText(formatQuestionText(initial?.material ?? '')),
+    mergeImagesIntoRichHtml(
+      initial?.materialHtml || plainToRichText(formatQuestionText(initial?.material ?? '')),
+      initial?.images ?? [],
+    ),
   )
   const [stem, setStem] = useState(formatQuestionText(initial?.stem ?? ''))
   const [options, setOptions] = useState<string[]>(() => {
@@ -35,8 +39,6 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
   const [answer, setAnswer] = useState(initial?.answer ?? '')
   const [analysis, setAnalysis] = useState(formatQuestionText(initial?.analysis ?? ''))
   const [source, setSource] = useState(() => cleanBankSource(initial?.source))
-  // 图片字段保留（编辑已有题时不丢数据），但题库编辑页不再提供上传入口
-  const images = initial?.images ?? []
   const [error, setError] = useState('')
   // 编辑题目保存后的二次确认：是否把本次改动沉淀为拆题优化规则
   const [pendingSave, setPendingSave] = useState<BankQuestion | null>(null)
@@ -68,7 +70,10 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
     }
     const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
     const now = Date.now()
-    const safeHtml = sanitizeRichHtml(materialHtml)
+    // 材料与题目原图同处一个编辑器：把带控件的图片拆回 images，其余文字/排版留在 materialHtml。
+    // 这样刷题页/套卷仍从 images 取原图，列表卡片也不会因 materialHtml 再渲染一遍图片。
+    const split = splitEditorHtml(sanitizeRichHtml(materialHtml))
+    const safeHtml = split.textHtml
     const materialText = formatQuestionText(richTextToPlain(safeHtml))
     const question: BankQuestion = {
       // 保留题库记录的原始元数据（题号、二级题型、页码、图片说明等），
@@ -84,7 +89,7 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
       answer: cleanAnswer,
       analysis: formatQuestionText(analysis),
       source: cleanBankSource(source.trim()) || undefined,
-      images,
+      images: split.images,
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
     }
@@ -122,19 +127,11 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
       </div>
 
       <div className="form-field">
-        <label className="form-label">材料（资料分析图表/言语文段等，可选）</label>
+        <label className="form-label">
+          材料 / 题目原图 <span className="small light">（文字、图片、排版在此统一编辑；原图可缩放或删除，题目原图来自题库/Obsidian 同步）</span>
+        </label>
         <RichTextEditor value={materialHtml} onChange={setMaterialHtml} placeholder="可粘贴文字、插入图表并拖拽调整大小" showOrderedList={false} />
       </div>
-
-      {/* 题目原图（Obsidian 同步 / OCR 入库）：只读展示，校对保存时原样回写，不提供上传入口 */}
-      {images.length > 0 && (
-        <div className="form-field">
-          <label className="form-label">
-            题目原图 <span className="small light">（{images.length} 张，来自题库/Obsidian 同步；保存时原样保留，点击可看大图）</span>
-          </label>
-          <QuestionImages images={images} altPrefix={`第 ${initial?.no ?? ''} 题`} variant="thumb" className="bank-form-images" />
-        </div>
-      )}
 
       <div className="form-field">
         <label className="form-label">题干 <span className="req">*</span></label>
