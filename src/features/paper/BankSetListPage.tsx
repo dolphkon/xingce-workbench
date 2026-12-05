@@ -94,15 +94,17 @@ export default function BankSetListPage() {
   return (
     <div className="qb-list-page">
       <header className="qb-list-topbar">
-        <button
-          type="button"
-          className="qb-list-back"
-          aria-label="返回题库"
-          onClick={() => navigate('/online-practice')}
-        >
-          <Icon name="chevron" size={18} />
-        </button>
-        <span className="qb-list-topbar-title">公考笔试 · {category}</span>
+        <div className="qb-list-topbar-inner">
+          <button
+            type="button"
+            className="qb-list-back"
+            aria-label="返回题库"
+            onClick={() => navigate('/online-practice')}
+          >
+            <Icon name="chevron" size={20} />
+          </button>
+          <span className="qb-list-topbar-title">公考笔试 · {category}</span>
+        </div>
       </header>
 
       <div className="qb-list-body">

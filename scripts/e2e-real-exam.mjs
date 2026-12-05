@@ -84,6 +84,13 @@ await page.waitForSelector('.qb-list-page', { timeout: 8000 })
 r.listUrl = page.url()
 r.topbarTitle = (await page.locator('.qb-list-topbar-title').textContent() || '').trim()
 r.backButton = await page.locator('.qb-list-back').count()
+// 顶部栏内容区与下方考区卡片左对齐；返回箭头为左向（rotate 180deg）
+r.topbarAlign = await page.evaluate(() => {
+  const title = document.querySelector('.qb-list-topbar-title')?.getBoundingClientRect()
+  const card = document.querySelector('.qb-region-card')?.getBoundingClientRect()
+  return title && card ? Math.round(title.left - card.left) : null
+})
+r.backArrowTransform = await page.locator('.qb-list-back svg').evaluate((el) => getComputedStyle(el).transform)
 r.regions = (await page.locator('.qb-region-chip').allTextContents()).map((s) => s.trim())
 r.activeRegion = (await page.locator('.qb-region-chip.active').textContent() || '').trim()
 r.countText = (await page.locator('.qb-list-count').textContent() || '').trim()
@@ -114,6 +121,13 @@ await page.waitForTimeout(500)
 r.runnerTitle = (await page.locator('.pe-title').textContent() || '').trim()
 r.runnerGuideCount = await page.locator('.module-guide-banner').count()
 r.runnerGuideFirst = (await page.locator('.module-guide-banner .module-guide-title').first().textContent() || '').trim()
+// 模块横幅与题目卡片左边缘对齐（页边距一致）
+r.guideQuestionAlign = await page.evaluate(() => {
+  const banner = document.querySelector('.pe-scroll .module-guide-banner')?.getBoundingClientRect()
+  const question = document.querySelector('.pe-scroll .pe-question')?.getBoundingClientRect()
+  if (!banner || !question) return null
+  return { left: Math.round(banner.left - question.left), right: Math.round(banner.right - question.right) }
+})
 
 // 7. 答题卡按模块分组
 await page.locator('.pe-sheet-tab').click()
@@ -169,6 +183,8 @@ const ok =
   && /real-exams/.test(r.listUrl)
   && r.topbarTitle === '公考笔试 · 行测'
   && r.backButton === 1
+  && r.topbarAlign === 0
+  && /^matrix\(-1, 0, 0, -1,/.test(r.backArrowTransform)
   && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
   && r.activeRegion === '推荐'
   && /^共\d+套$/.test(r.countText)
@@ -182,6 +198,8 @@ const ok =
   && /云南/.test(r.runnerTitle)
   && r.runnerGuideCount >= 5
   && /题/.test(r.runnerGuideFirst)
+  && r.guideQuestionAlign?.left === 0
+  && r.guideQuestionAlign?.right === 0
   && r.sheetGroupCount >= 5
   && r.sheetNumCount >= 100
   && r.sheetGroupTitles.some((t) => /常识判断/.test(t))
