@@ -16,7 +16,7 @@ const r = {}
 async function prep() {
   await page.goto(BASE)
   await page.evaluate(() => {
-    for (const k of ['bank', 'papers']) {
+    for (const k of ['bank', 'papers', 'practiceRecords']) {
       localStorage.removeItem(`xingce-cache-v1-${k}`)
       localStorage.removeItem(`xingce-deleted-v1-${k}`)
     }
@@ -28,45 +28,104 @@ async function prep() {
   page.once('dialog', async (d) => { await d.accept() })
   await page.getByRole('button', { name: /确认入库/ }).click({ noWaitAfter: true })
   await page.waitForTimeout(2500)
+  // 前台题库只展示题库管理已推送的套卷，这里逐套推送
+  for (let i = 0; i < 50; i += 1) {
+    const btn = page.locator('.qb-push-btn').first()
+    if (!(await btn.count())) break
+    await btn.click()
+    await page.waitForTimeout(150)
+  }
+  await page.waitForTimeout(600)
 }
 
 await prep()
 
-// 1. 首页：历年真题入口在智能组卷之前
+const EXPECTED_REGIONS = [
+  '推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江',
+  '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省',
+  '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省',
+  '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警',
+]
+
+// 1. 题库首页：类别 tab 默认行测，三个数据模块来自题库推送
 await page.goto(BASE + '#/online-practice')
-await page.waitForSelector('.op-home-quick', { timeout: 8000 })
+await page.waitForSelector('.qb-category-tabs', { timeout: 8000 })
+r.categoryTabs = (await page.locator('.qb-category-tab').allTextContents()).map((s) => s.trim())
+r.activeCategory = (await page.locator('.qb-category-tab.active').textContent() || '').trim()
 const quickLabels = (await page.locator('.op-home-quick-card h3').allTextContents()).map((s) => s.trim())
 r.quickLabels = quickLabels
-r.realIndex = quickLabels.indexOf('历年真题')
-r.composeIndex = quickLabels.indexOf('智能组卷')
+r.moduleLabels = quickLabels.slice(0, 3)
+r.moduleCounts = (await page.locator('.op-home-module-count').allTextContents()).map((s) => s.trim())
 
-// 2. 点击历年真题 → 弹层列出真题套卷（云南 2022/2023/2024）
+// 2. 职测 tab 切换后显示开发中占位，再切回行测
+await page.locator('.qb-category-tab', { hasText: '职测A类' }).click()
+await page.waitForTimeout(200)
+r.placeholderText = (await page.locator('.qb-category-placeholder').textContent() || '').replace(/\s+/g, ' ').trim()
+await page.locator('.qb-category-tab', { hasText: '行测' }).click()
+await page.waitForTimeout(200)
+
+// 2.1 另两个模块同样进入独立列表页（专项当前为空、模拟至少 1 套）
+r.otherModules = {}
+for (const key of ['special', 'mock']) {
+  await page.locator(`.op-home-quick-module[data-module="${key}"]`).click()
+  await page.waitForSelector('.qb-list-page', { timeout: 8000 })
+  r.otherModules[key] = {
+    title: (await page.locator('.qb-list-topbar-title').textContent() || '').trim(),
+    count: (await page.locator('.qb-list-count').textContent() || '').trim(),
+    items: await page.locator('.qb-list-item').count(),
+  }
+  await page.locator('.qb-list-back').click()
+  await page.waitForSelector('.qb-category-tabs', { timeout: 8000 })
+}
+
+// 3. 点击历年真题 → 独立粉笔风列表页
 await page.locator('.op-home-quick-real').click()
-await page.waitForSelector('.op-home-modal', { timeout: 8000 })
-r.realExamItems = await page.locator('.op-real-exam-item').count()
-r.realExamTitles = (await page.locator('.op-real-exam-main b').allTextContents()).map((s) => s.trim())
+await page.waitForSelector('.qb-list-page', { timeout: 8000 })
+r.listUrl = page.url()
+r.topbarTitle = (await page.locator('.qb-list-topbar-title').textContent() || '').trim()
+r.backButton = await page.locator('.qb-list-back').count()
+r.regions = (await page.locator('.qb-region-chip').allTextContents()).map((s) => s.trim())
+r.activeRegion = (await page.locator('.qb-region-chip.active').textContent() || '').trim()
+r.countText = (await page.locator('.qb-list-count').textContent() || '').trim()
+r.realExamItems = await page.locator('.qb-list-item').count()
+r.realExamTitles = (await page.locator('.qb-list-main b').allTextContents()).map((s) => s.trim())
+r.difficultyTexts = (await page.locator('.qb-list-main small').allTextContents()).map((s) => s.trim())
+r.statusTexts = (await page.locator('.qb-list-status').allTextContents()).map((s) => s.trim())
 r.realExamHasYunnan = r.realExamTitles.some((t) => /云南/.test(t))
 
-// 3. 选第一套真题开始刷题
-await page.locator('.op-real-exam-item .btn-primary').first().click()
+// 4. 考区筛选顺序与后台一致，点云南省后只剩云南卷
+await page.locator('.qb-region-chip', { hasText: '云南省' }).click()
+await page.waitForTimeout(200)
+r.yunnanOnly = (await page.locator('.qb-list-main b').allTextContents()).map((s) => s.trim())
+await page.locator('.qb-region-chip', { hasText: '推荐' }).click()
+await page.waitForTimeout(200)
+
+// 5. 返回按钮回到题库首页
+await page.locator('.qb-list-back').click()
+await page.waitForSelector('.qb-category-tabs', { timeout: 8000 })
+r.backToHome = page.url()
+await page.locator('.op-home-quick-real').click()
+await page.waitForSelector('.qb-list-page', { timeout: 8000 })
+
+// 6. 点击套卷列表进入刷题详情
+await page.locator('.qb-list-item').first().click()
 await page.waitForSelector('.pe-topbar', { timeout: 8000 })
 await page.waitForTimeout(500)
 r.runnerTitle = (await page.locator('.pe-title').textContent() || '').trim()
 r.runnerGuideCount = await page.locator('.module-guide-banner').count()
 r.runnerGuideFirst = (await page.locator('.module-guide-banner .module-guide-title').first().textContent() || '').trim()
 
-// 4. 答题卡按模块分组
+// 7. 答题卡按模块分组
 await page.locator('.pe-sheet-tab').click()
 await page.waitForTimeout(300)
 r.sheetGroupCount = await page.locator('.pe-sheet-group').count()
 r.sheetGroupTitles = (await page.locator('.pe-sheet-group-title').allTextContents()).map((s) => s.replace(/\s+/g, ' ').trim())
 r.sheetNumCount = await page.locator('.pe-sheet-num').count()
-// 点击第 2 题定位
 await page.locator('.pe-sheet-num').nth(1).click()
 await page.waitForTimeout(300)
 r.jumpActiveIndex = await page.locator('.pe-question.active').getAttribute('id')
 
-// 5. 作答几题后交卷（选前 3 题的 A）
+// 8. 作答几题后交卷
 for (let i = 0; i < 3; i += 1) {
   await page.locator('.pe-question').nth(i).locator('.pe-option').first().click()
 }
@@ -77,7 +136,7 @@ await page.getByRole('button', { name: '确认', exact: true }).click()
 await page.waitForSelector('.pe-report', { timeout: 8000 })
 await page.waitForTimeout(500)
 
-// 6. 交卷详情：得分数据、文字点评、模块统计、无分布图
+// 9. 交卷详情：得分数据、文字点评、模块统计、无分布图
 r.reportScoreSection = await page.locator('.pr-score-section').count()
 r.myScore = (await page.locator('.pr-score-value').first().textContent() || '').trim()
 r.scoreLabels = (await page.locator('.pr-score-label, .pr-score-mini span').allTextContents()).map((s) => s.trim())
@@ -88,20 +147,38 @@ r.hasDistributionChart = await page.locator('.pr-distribution, .pr-chart, [class
 r.examSection = await page.locator('.pr-section').filter({ hasText: '考试情况' }).count()
 r.moduleRows = await page.locator('.pr-module-row').count()
 r.firstModuleRow = (await page.locator('.pr-module-row').nth(1).textContent() || '').replace(/\s+/g, ' ').trim()
-// 题目回顾含模块横幅
 r.reportGuideCount = await page.locator('.module-guide-banner').count()
 
-// 7. 无横向溢出、无 JS 报错
+// 10. 无横向溢出、无 JS 报错
 r.overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
 
 const ok =
-  r.realIndex === 0
-  && r.composeIndex === 1
+  JSON.stringify(r.categoryTabs) === JSON.stringify(['行测', '职测A类', '职测C类'])
+  && r.activeCategory === '行测'
+  && JSON.stringify(r.moduleLabels) === JSON.stringify(['历年真题', '机构专项刷题集', '机构套卷模拟'])
+  && /^\d+ 套$/.test(r.moduleCounts[0] ?? '')
+  && /开发中/.test(r.placeholderText)
+  && r.otherModules.special.title === '公考笔试 · 行测'
+  && /^共\d+套$/.test(r.otherModules.special.count)
+  && r.otherModules.mock.title === '公考笔试 · 行测'
+  && /^共\d+套$/.test(r.otherModules.mock.count)
+  && r.otherModules.mock.items >= 1
+  && /real-exams/.test(r.listUrl)
+  && r.topbarTitle === '公考笔试 · 行测'
+  && r.backButton === 1
+  && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
+  && r.activeRegion === '推荐'
+  && /^共\d+套$/.test(r.countText)
   && r.realExamItems >= 3
   && r.realExamHasYunnan
+  && r.difficultyTexts.every((t) => /^难度\d\.\d$/.test(t))
+  && r.statusTexts.every((t) => /未完成|完成\d+次/.test(t))
+  && r.yunnanOnly.length > 0
+  && r.yunnanOnly.every((t) => /云南/.test(t))
+  && /online-practice$/.test(r.backToHome)
   && /云南/.test(r.runnerTitle)
   && r.runnerGuideCount >= 5
   && /题/.test(r.runnerGuideFirst)
@@ -129,7 +206,7 @@ const ok =
 
 await browser.close()
 if (!ok) {
-  console.error('E2E FAIL: 历年真题 / 答题 / 答题卡分组 / 交卷详情验证未通过')
+  console.error('E2E FAIL: 题库 tab / 真题列表 / 答题 / 答题卡 / 交卷详情验证未通过')
   process.exit(1)
 }
-console.log('E2E PASS: 历年真题 → 答题 → 答题卡分组 → 交卷详情 全链路通过')
+console.log('E2E PASS: 题库类别 → 历年真题列表 → 答题 → 答题卡 → 交卷详情 全链路通过')

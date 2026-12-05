@@ -9,6 +9,7 @@ import MistakeDetail from './features/mistakes/MistakeDetail'
 import ArchivePage from './features/mistakes/ArchivePage'
 import PracticePage from './features/mistakes/PracticePage'
 import OnlinePracticePage from './features/paper/OnlinePracticePage'
+import BankSetListPage from './features/paper/BankSetListPage'
 import QuestionBankPage from './features/bank/QuestionBankPage'
 import KnowledgePage from './features/knowledge/KnowledgePage'
 import DocEditor from './features/knowledge/DocEditor'
@@ -24,6 +25,8 @@ export default function App() {
   }, [])
   return (
     <Routes>
+      {/* 独立粉笔风套卷列表页：不套主框架，返回按钮回到题库首页 */}
+      <Route path="/online-practice/:module" element={<BankSetListPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/mistakes" element={<MistakesPage />} />

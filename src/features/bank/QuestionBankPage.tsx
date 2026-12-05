@@ -11,22 +11,13 @@ import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText } from '../../lib/utils'
 import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { normalizeBankImport } from '../../lib/bankImport'
-import { bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
+import { BANK_REGIONS, BANK_YEARS, bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
 import { buildStrategyFromEdit, saveStrategy } from '../../lib/refineStrategy'
 import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
 
-// 考区与年份筛选项：固定完整列表（与设计稿一致），不随当前题库数据收缩，
-// 这样即使某考区暂无套卷也能选中并看到明确的空状态。
-const BANK_REGIONS = [
-  '推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江',
-  '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省',
-  '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省',
-  '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警',
-]
-// 年份按新→旧排列，覆盖 2027–2017
-const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
+// 考区与年份筛选项统一维护在 lib/bankSets.ts，前台题库「历年真题」页复用同一顺序。
 // 模块 tab：「全部」+ 当前套卷实际包含的模块（见下方 visibleModules）
 const ALL_MODULE_TAB = '全部'
 

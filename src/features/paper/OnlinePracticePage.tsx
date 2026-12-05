@@ -2,17 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
-import { bankSetToPaper, groupBankIntoSets, rebuildPublishedPapers } from '../../lib/bankSets'
-import { put, readCachedAll } from '../../lib/db'
-import { dateKey, formatClock, uid } from '../../lib/utils'
-import type { BankQuestion, Mistake, Paper, PracticeRecord } from '../../types'
+import {
+  BANK_PAPER_FILE_TYPE,
+  BANK_MODULE_ROUTES,
+  BANK_SET_MODULES,
+  classifyBankSetModule,
+  parseBankSetMeta,
+  rebuildPublishedPapers,
+  type BankSetModule,
+} from '../../lib/bankSets'
+import { dateKey, formatClock } from '../../lib/utils'
+import type { Paper, PracticeRecord } from '../../types'
 import PaperExamRunner, { type ExamResult } from './PaperExamRunner'
+import { savePracticeSession } from './practiceSession'
 
 type TypeTab = 'yy' | 'pd' | 'sl' | 'zl'
 type ExamOption = '全部' | '国考' | '省考' | '事业单位'
 type YearOption = '全部' | '2026' | '2025' | '2024' | '2023' | '2022'
 type ProvinceOption = '全部' | '北京' | '广东' | '江苏' | '浙江' | '山东' | '四川'
 type FilterKind = 'exam' | 'year' | 'province'
+type CategoryTab = '行测' | '职测A类' | '职测C类'
+const CATEGORY_TABS: CategoryTab[] = ['行测', '职测A类', '职测C类']
 
 interface TypeItem {
   name: string
@@ -96,8 +106,8 @@ function rateOf(record: PracticeRecord): number {
   return record.total ? Math.round((record.correct / record.total) * 100) : 0
 }
 
-/** 在线刷题：五模块首页（快捷入口 / 专项题集 / 今日统计 / 近5年题型 / 刷题记录）。
- *  题库推送的套卷仍保留在「专项题集」面板内，点选即进入全屏答题，错题自动入库。 */
+/** 题库首页：考试类别 tab + 三个推送数据模块（历年真题 / 机构专项刷题集 / 机构套卷模拟）。
+ *  模块数据只来自题库管理已推送的套卷，点模块进入粉笔风独立列表页；其余面板为原刷题辅助区。 */
 export default function OnlinePracticePage() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -114,7 +124,7 @@ export default function OnlinePracticePage() {
   const [openMenu, setOpenMenu] = useState<FilterKind | null>(null)
   const [showAllTypes, setShowAllTypes] = useState(false)
   const [showAllRecords, setShowAllRecords] = useState(false)
-  const [showRealExams, setShowRealExams] = useState(false)
+  const [category, setCategory] = useState<CategoryTab>('行测')
   const [toast, setToast] = useState('')
 
   const toastTimer = useRef<number | null>(null)
@@ -136,7 +146,6 @@ export default function OnlinePracticePage() {
       setOpenMenu(null)
       setShowAllTypes(false)
       setShowAllRecords(false)
-      setShowRealExams(false)
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -190,24 +199,23 @@ export default function OnlinePracticePage() {
     return counts
   }, [bank])
 
-  // 历年真题：从题库按 source 聚合真题套卷（年份 + 公务员考试/真题特征），按年份新→旧排列
-  const realExamSets = useMemo(() => {
-    const sets = groupBankIntoSets(bank as BankQuestion[])
-    return sets
-      .filter((set) => /公务员录用考试|真题|历年|回忆版/.test(set.name))
-      .sort((a, b) => {
-        const ya = Number((a.name.match(/20\d{2}/) ?? [])[0] ?? 0)
-        const yb = Number((b.name.match(/20\d{2}/) ?? [])[0] ?? 0)
-        return yb - ya || a.name.localeCompare(b.name, 'zh')
-      })
-  }, [bank])
+  // 前台题库的唯一数据来源：题库管理中已推送的套卷（papers），按考试类别与三模块归类
+  const publishedPapers = useMemo(
+    () => papers
+      .filter((paper) => paper.fileType === BANK_PAPER_FILE_TYPE)
+      .filter((paper) => parseBankSetMeta(paper.title).category === category),
+    [papers, category],
+  )
 
-  /** 从历年真题套卷构造临时 Paper 直接进入刷题（不写库，退出即返回首页） */
-  const startRealExam = (setId: string) => {
-    const set = realExamSets.find((item) => item.id === setId)
-    if (!set) return
-    setShowRealExams(false)
-    setActivePaper(bankSetToPaper(set))
+  const moduleCounts = useMemo(() => {
+    const counts: Record<BankSetModule, number> = { real: 0, special: 0, mock: 0 }
+    publishedPapers.forEach((paper) => { counts[classifyBankSetModule(paper.title)] += 1 })
+    return counts
+  }, [publishedPapers])
+
+  /** 进入独立套卷列表页（粉笔风），保留当前考试类别 */
+  const openModule = (key: BankSetModule) => {
+    navigate(`/online-practice/${BANK_MODULE_ROUTES[key]}?category=${encodeURIComponent(category)}`)
   }
   const streak = useMemo(() => {
     let days = 0
@@ -270,69 +278,7 @@ export default function OnlinePracticePage() {
 
   const finishExam = async (results: ExamResult[], elapsed: number) => {
     if (!activePaper) return
-    const now = Date.now()
-    // 答错的题自动进错题库：按题目 ID 去重，已有则累加复习次数
-    const wrongResults = results.filter((result) => result.chosen && !result.correct)
-    const cachedMistakes = new Map(readCachedAll('mistakes').map((item) => [item.id, item]))
-    await Promise.all(wrongResults.map(async (result) => {
-      const index = results.indexOf(result)
-      const question = activePaper.questions[index]
-      const found = cachedMistakes.get(question.id)
-      const record: Mistake = found
-        ? {
-          ...found,
-          userAnswer: result.chosen,
-          reviewCount: found.reviewCount + 1,
-          lastReviewedAt: now,
-          updatedAt: now,
-          source: found.source || `${activePaper.title}（在线试卷）`,
-        }
-        : {
-          id: question.id,
-          title: question.title,
-          type: question.type || '其他',
-          options: question.options,
-          answer: question.answer,
-          userAnswer: result.chosen,
-          analysis: question.analysis || '',
-          tags: ['在线试卷'],
-          images: question.images ?? [],
-          createdAt: now,
-          updatedAt: now,
-          lastReviewedAt: now,
-          reviewCount: 1,
-          correctCount: 0,
-          source: `${activePaper.title}（在线试卷）`,
-          subType: question.subType,
-          point: question.point,
-          reviewStatus: 'unmastered',
-        }
-      await put('mistakes', record)
-    }))
-
-    const correctCount = results.filter((result) => result.correct).length
-    const wrongCount = wrongResults.length
-    const skippedCount = results.length - correctCount - wrongCount
-    const history: PracticeRecord = {
-      id: uid(),
-      paperId: activePaper.id,
-      paperTitle: activePaper.title,
-      startedAt: now - elapsed * 1000,
-      finishedAt: now,
-      elapsed,
-      total: results.length,
-      correct: correctCount,
-      wrong: wrongCount,
-      skipped: skippedCount,
-      details: results.map((result) => ({
-        questionId: result.id, title: result.title, chosen: result.chosen,
-        answer: result.answer, correct: result.correct,
-      })),
-      createdAt: now,
-      updatedAt: now,
-    }
-    await put('practiceRecords', history)
-    refreshRecords()
+    await savePracticeSession(activePaper, results, elapsed, refreshRecords)
   }
 
   const exitExam = () => {
@@ -399,16 +345,41 @@ export default function OnlinePracticePage() {
 
   return (
     <div className="page online-practice-page op-home">
-      {/* ① 顶部快捷入口：历年真题可直接进入刷题，其余为开发中占位 */}
-      <section className="op-home-quick" aria-label="快捷入口">
-        <button type="button" className="op-home-quick-card op-home-quick-real" onClick={() => setShowRealExams(true)}>
-          <span className="op-home-quick-icon op-home-qi-blue"><Icon name="filetext" size={26} /></span>
-          <span className="op-home-quick-text">
-            <h3>历年真题</h3>
-            <p>历年公务员考试真题</p>
-          </span>
-          <Icon name="chevron" size={16} className="op-home-quick-arrow" />
-        </button>
+      {/* 考试类别切换：当前只开发行测，其余 tab 保留为后期扩展入口 */}
+      <div className="qb-category-tabs" role="tablist" aria-label="考试类别">
+        {CATEGORY_TABS.map((tab) => (
+          <button
+            type="button"
+            role="tab"
+            key={tab}
+            aria-selected={category === tab}
+            className={`qb-category-tab${category === tab ? ' active' : ''}`}
+            onClick={() => setCategory(tab)}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
+      {/* ① 三个数据模块均来自题库管理推送；其后为原快捷入口占位 */}
+      <section className="op-home-quick" aria-label="题库模块">
+        {BANK_SET_MODULES.map((module, index) => (
+          <button
+            type="button"
+            data-module={module.key}
+            className={`op-home-quick-card op-home-quick-module${index === 0 ? ' op-home-quick-real' : ''}`}
+            key={module.key}
+            onClick={() => openModule(module.key)}
+          >
+            <span className={`op-home-quick-icon op-home-qi-${module.tone}`}><Icon name={module.icon} size={26} /></span>
+            <span className="op-home-quick-text">
+              <h3>{module.label}</h3>
+              <p>{module.desc}</p>
+            </span>
+            <span className="op-home-module-count">{moduleCounts[module.key]} 套</span>
+            <Icon name="chevron" size={16} className="op-home-quick-arrow" />
+          </button>
+        ))}
         {TOP_ACTIONS.map((action) => (
           <button type="button" className="op-home-quick-card" key={action.label} onClick={() => showToast('开发中')}>
             <span className={`op-home-quick-icon op-home-qi-${action.tone}`}><Icon name={action.icon} size={26} /></span>
@@ -421,7 +392,7 @@ export default function OnlinePracticePage() {
         ))}
       </section>
 
-      <div className="op-home-grid">
+      {category === '行测' ? (<div className="op-home-grid">
         <div className="op-home-col">
           {/* ② 专项题集 + 已推送套卷 */}
           <section className="op-home-panel">
@@ -440,15 +411,15 @@ export default function OnlinePracticePage() {
               ))}
             </div>
             <div className="op-home-sets">
-              <div className="op-home-sets-head">我的套卷 <span>{papers.length} 套</span></div>
-              {papers.length === 0 ? (
+              <div className="op-home-sets-head">已推送套卷 <span>{publishedPapers.length} 套</span></div>
+              {publishedPapers.length === 0 ? (
                 <div className="op-home-sets-empty">
                   <span>还没有推送的套卷，到题库管理推送后即可在这里刷题</span>
                   <button type="button" className="op-home-link" onClick={() => navigate('/question-bank')}>去题库管理 ›</button>
                 </div>
               ) : (
                 <div className="op-set-list">
-                  {papers.map((paper) => {
+                  {publishedPapers.map((paper) => {
                     const history = historyFor(paper.id)
                     const best = history.length
                       ? Math.max(...history.map((record) => rateOf(record)))
@@ -602,7 +573,14 @@ export default function OnlinePracticePage() {
             )}
           </section>
         </div>
-      </div>
+      </div>) : (
+        <div className="qb-category-placeholder">
+          <span className="qb-category-placeholder-icon"><Icon name="layers" size={36} /></span>
+          <h2>{category}题库开发中</h2>
+          <p>当前版本仅开放行测题库，职测A类 / 职测C类将在后续版本上线。</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCategory('行测')}>返回行测</button>
+        </div>
+      )}
 
       {toast && <div className="op-home-toast" role="status">{toast}</div>}
 
@@ -649,28 +627,6 @@ export default function OnlinePracticePage() {
                       </span>
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showRealExams && (
-        <div className="op-home-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowRealExams(false) }}>
-          <div className="op-home-modal" role="dialog" aria-label="历年真题">
-            <div className="op-home-modal-head"><h2>历年真题</h2><button type="button" className="icon-btn" onClick={() => setShowRealExams(false)} aria-label="关闭"><Icon name="x" size={17} /></button></div>
-            <div className="op-home-modal-body">
-              {realExamSets.length === 0 ? (
-                <p className="muted">题库暂无历年真题，请先在题库管理载入官方题库。</p>
-              ) : realExamSets.map((set) => (
-                <div className="op-real-exam-item" key={set.id}>
-                  <span className="op-real-exam-icon"><Icon name="filetext" size={20} /></span>
-                  <span className="op-real-exam-main">
-                    <b>{set.name}</b>
-                    <small>共 {set.count} 题 · {set.answeredCount} 题含答案</small>
-                  </span>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => startRealExam(set.id)}>开始刷题</button>
                 </div>
               ))}
             </div>

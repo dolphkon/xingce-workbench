@@ -9,6 +9,56 @@ import { bankQuestionToQuiz } from './bankSync'
 /** 没有来源信息的题目归入此组 */
 export const UNGROUPED_SET = '未分组题目'
 
+/**
+ * 题库管理页与前台题库共用的考区顺序：新增/调整时只改这里，
+ * 保证「历年真题」页的考区 tab 与后台筛选栏完全一致。
+ */
+export const BANK_REGIONS = [
+  '推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江',
+  '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省',
+  '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省',
+  '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警',
+] as const
+
+/** 年份顺序：新→旧，覆盖 2027–2017；推荐表示不限 */
+export const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017'] as const
+
+/** 前台题库的三个数据模块，数据均来自题库管理已推送的套卷 */
+export type BankSetModule = 'real' | 'special' | 'mock'
+
+/**
+ * 按套卷名归类到前台三模块：
+ * - mock：机构模拟卷/套卷/预测卷（含未明确标注的机构题集）
+ * - special：机构专项刷题集（专项、题集、强化训练等）
+ * - real：历年真题（公务员录用考试/真题/回忆版等）
+ * 顺序有意把 mock 前置，避免「国考模拟题」被误判为真题。
+ */
+export function classifyBankSetModule(name: string): BankSetModule {
+  if (/模拟|模考|预测|押题|冲刺|全真|套题|套卷/.test(name)) return 'mock'
+  if (/专项|刷题集|题集|专训|强化|练习|训练/.test(name)) return 'special'
+  if (/公务员录用考试|真题|历年|回忆版|国考|省考|事业单位/.test(name)) return 'real'
+  return 'mock'
+}
+
+/** 前台题库三模块的展示信息 */
+export const BANK_SET_MODULES: Array<{ key: BankSetModule; label: string; desc: string; icon: string; tone: string }> = [
+  { key: 'real', label: '历年真题', desc: '公务员录用考试真题', icon: 'filetext', tone: 'blue' },
+  { key: 'special', label: '机构专项刷题集', desc: '分模块专项强化训练', icon: 'notepad', tone: 'teal' },
+  { key: 'mock', label: '机构套卷模拟', desc: '机构模考与预测套卷', icon: 'layers', tone: 'orange' },
+]
+
+/** 三模块对应的独立列表页路由片段 */
+export const BANK_MODULE_ROUTES: Record<BankSetModule, string> = {
+  real: 'real-exams',
+  special: 'special-sets',
+  mock: 'mock-sets',
+}
+
+/** 路由片段反查模块，非法值回退到历年真题 */
+export function bankModuleFromRoute(route?: string): BankSetModule {
+  return (Object.keys(BANK_MODULE_ROUTES) as BankSetModule[]).find((key) => BANK_MODULE_ROUTES[key] === route) ?? 'real'
+}
+
 /** 稳定字符串哈希，保证套卷 ID 跨刷新一致（推送幂等、选中态不丢） */
 function hashName(name: string): string {
   let h = 5381

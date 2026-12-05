@@ -708,6 +708,12 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **答题卡按模块分组**：新增 `sheetGroups`（连续同模块题号聚组），答题卡按「模块展示名 + N题」分段渲染题号网格，每段标题用 `getModuleGuide(module)?.label`（常识→常识判断、言语理解→言语理解与表达）；点击题号 `jumpTo` 定位到对应题。支持长列表滚动（max-height 62vh）。
   - **交卷详情重构**：顶部两卡布局（`.pr-top-cards`）——得分数据卡（我的得分 X/100、总用时、最高分、平均分、已击败考生、难度徽章）+ **卷面点评文字卡**；**取消得分分布图**；考试情况区总行改名「行测」、模块行展示名映射并输出「总题数/答对/正确率/用时」；题目回顾按模块切换插入作答说明横幅。得分统计由新增 `lib/paperReportStats.ts` 纯函数 `computePaperReportStats(history, myCorrect, myTotal, myAccuracy)` 计算：同套卷历史（按 paperId 过滤、排除本次最新一条）得最高分/平均分/击败率/难度（正确率 0→难度5、100→难度1，clamp 1~5），无历史用本次数据估算；`composePaperReview` 按得分档位+强弱模块+平均用时生成中文点评（用时<=5秒提示认真读题）。7 条单测见 14，`test:refine` 接入。
   - **E2E**：新增 `scripts/e2e-real-exam.mjs`——真题入口顺序（真题 index0 / 智能组卷 index1）、真题列表含云南卷、进入刷题模块横幅、答题卡分组数与题号定位、作答交卷、得分数据/文字点评/模块统计/无分布图/题目回顾横幅、1440/390 无溢出 0 报错，全绿。
+- **题库前台重构（2026-12-05 11:2x，按粉笔截图）**：
+  - **导航改名 + 类别 tab**：顶部导航「在线刷题」改为「题库」；`OnlinePracticePage.tsx` 顶部新增「行测 / 职测A类 / 职测C类」tab（默认行测），切到职测 A/C 显示开发中占位并可一键回到行测。当前版本仅开发行测。
+  - **三个数据模块**：首页最前改为「历年真题 / 机构专项刷题集 / 机构套卷模拟」三张入口卡，显示已推送套卷数。数据**只来自题库管理已推送的 `papers`**（`fileType==='题库套卷'`），不再从 `bank` 直接聚合；`lib/bankSets.ts` 新增 `classifyBankSetModule`（模拟/专项/真题三级正则，避免「国考模拟题」误判为真题）、`BANK_SET_MODULES`、`BANK_MODULE_ROUTES`，并把 `BANK_REGIONS` / `BANK_YEARS` 从题库管理页上提共享，前台考区顺序与后台筛选栏完全一致。
+  - **独立真题列表页**：新增 `BankSetListPage.tsx`，路由 `/online-practice/:module`（不套主框架），顶部为粉笔风返回箭头 +「公考笔试 · 行测」；考区筛选 chip 顺序复用后台 `BANK_REGIONS`（默认「推荐」=不限），下方「共N套」灰条，套卷行含播放图标、标题、难度（无历史默认 4.4，有记录按历史正确率折算 1~5）、完成状态徽章（完成N次/未完成）。点任意套卷进入 `PaperExamRunner` 刷题详情；返回按钮回题库首页。机构专项/机构模拟复用同一页面，仅模块不同。
+  - **交卷逻辑抽取**：`features/paper/practiceSession.ts` 统一答错入错题库 + 写 `practiceRecords` 的流程，题库首页与独立列表页共用，避免两份实现漂移。
+  - **E2E**：`scripts/e2e-real-exam.mjs` 改为完整新链路（类别 tab / 三模块 / 职测占位 / 两个次要模块页面 / 真题页返回与考区顺序 / 点击列表进刷题 / 答题卡 / 交卷报告），并纳入 `e2e-runner.mjs`；1440/390px 无横向溢出、0 JS 报错。
 - **题型题量口径**：专项卡片显示本地题库真实题量（无题时显示 0）；近5年题型目录为内置展示口径（言语 6 / 判断 5 / 数量 8 / 资料 7 类），筛选仅对目录题量做确定性折算，不代表本地题库题量。
 - **E2E 调整**：`e2e-bank-sets.mjs` 的「刷题列表无管理工具」断言从整页收敛到 `.op-set-list` 内——首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理工具；原有「推送→进入答题→退出回列表」链路保持全绿。
 
@@ -882,7 +888,7 @@ font-family: -apple-system, "PingFang SC", ...
 npm run test:refine   # esbuild 逐个打包 questionRefine/examClean/questionClean/answerBatch/bankSeedPlan → 回归用例（4 题库后处理 + 8 噪音清洗 + 8 通用拆题规范化 + 15 答案批量导入导出 + 8 种子合并）
 npm run test:seed     # 仅跑题库种子签名合并回归（8 项）
 npm run test:blocks   # 有序列表自定义序号（6 组断言）+ 1~6 级标题往返 + 公式 OCR 文本归一化（6 组）纯函数回归
-npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 28 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作、标题级别注释与公式识别入口、清除格式全场景、超链接跨块与替换、插入文档三来源），任何一组失败即整轮失败
+npm run test:e2e      # scripts/e2e-runner.mjs 顺序启动本地 dev server 并执行全部 29 组 E2E（含手机端知识库、选区稳定性、跨块自由选区与高亮收尾、跨块真实操作序列、回车/有序列表、斜杠工具列表弹出与收起、键盘与剪贴板基础操作、标题级别注释与公式识别入口、清除格式全场景、超链接跨块与替换、插入文档三来源），任何一组失败即整轮失败
 npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命令跑完整质量门禁
 ```
 
@@ -891,7 +897,7 @@ npm run test:all      # test:refine + test:blocks + build + test:e2e 一条命�
 ```bash
 node scripts/e2e-bank-import.mjs       # 题库页：一键载入官方 130 题→确认入库→分页/模块统计/零报错
 node scripts/e2e-bank-sets.mjs         # 题库页：套卷分栏/推送/下架/进入刷题/退出回到列表，且刷题页无管理工具/零报错
-node scripts/e2e-real-exam.mjs         # 历年真题→答题→答题卡按模块分组定位→交卷详情（得分/点评/模块统计/无分布图），零报错
+node scripts/e2e-real-exam.mjs         # 题库类别 tab→三模块→真题页考区筛选/返回/点击列表→答题→答题卡分组→交卷详情（得分/点评/模块统计/无分布图），零报错
 node scripts/e2e-editor-number-list.mjs # 有序列表：自定义编号/续号/重置/正文起点退格退出列表/保存重载持久化
 node scripts/e2e-editor-format-delete.mjs # 清除格式/图片显示与删除控件/文档引用与代码块删除/相对图片路径
 node scripts/e2e-editor-typora.mjs    # 标题居中/冗余信息清零/Typora 正文排版/编辑保存与删除入口

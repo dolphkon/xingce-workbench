@@ -1,0 +1,150 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Icon } from '../../components/ui'
+import { useCollection } from '../../lib/hooks'
+import {
+  BANK_PAPER_FILE_TYPE,
+  BANK_REGIONS,
+  BANK_SET_MODULES,
+  bankModuleFromRoute,
+  classifyBankSetModule,
+  parseBankSetMeta,
+  rebuildPublishedPapers,
+} from '../../lib/bankSets'
+import type { Paper, PracticeRecord } from '../../types'
+import PaperExamRunner, { type ExamResult } from './PaperExamRunner'
+import { savePracticeSession } from './practiceSession'
+
+const DEFAULT_DIFFICULTY = '4.4'
+
+/** 独立套卷列表页：粉笔风筛选 + 难度/完成状态，数据仅来自题库管理已推送的套卷 */
+export default function BankSetListPage() {
+  const navigate = useNavigate()
+  const { module: moduleRoute } = useParams()
+  const [searchParams] = useSearchParams()
+  const moduleKey = bankModuleFromRoute(moduleRoute)
+  const moduleLabel = BANK_SET_MODULES.find((item) => item.key === moduleKey)?.label ?? '历年真题'
+  const category = searchParams.get('category') || '行测'
+
+  const { items: papers, refresh: refreshPapers } = useCollection('papers')
+  const { items: records, refresh: refreshRecords } = useCollection('practiceRecords')
+  const [region, setRegion] = useState<string>('推荐')
+  const [activePaper, setActivePaper] = useState<Paper | null>(null)
+
+  useEffect(() => {
+    void rebuildPublishedPapers().then(() => refreshPapers())
+  }, [refreshPapers])
+
+  const sortedRecords = useMemo(
+    () => [...records].sort((a, b) => b.finishedAt - a.finishedAt),
+    [records],
+  )
+
+  const recordsFor = (paperId: string): PracticeRecord[] =>
+    sortedRecords.filter((record) => record.paperId === paperId)
+
+  const difficultyOf = (paperId: string): string => {
+    const history = recordsFor(paperId)
+    if (!history.length) return DEFAULT_DIFFICULTY
+    const accuracy = history.reduce((sum, record) => (
+      sum + (record.total ? (record.correct / record.total) * 100 : 0)
+    ), 0) / history.length
+    return Math.min(5, Math.max(1, 5 - accuracy / 20)).toFixed(1)
+  }
+
+  const visiblePapers = useMemo(() => {
+    return papers
+      .filter((paper) => paper.fileType === BANK_PAPER_FILE_TYPE)
+      .filter((paper) => parseBankSetMeta(paper.title).category === category)
+      .filter((paper) => classifyBankSetModule(paper.title) === moduleKey)
+      .filter((paper) => region === '推荐' || parseBankSetMeta(paper.title).region === region)
+      .sort((a, b) => {
+        const ya = Number(parseBankSetMeta(a.title).year) || 0
+        const yb = Number(parseBankSetMeta(b.title).year) || 0
+        return yb - ya || a.title.localeCompare(b.title, 'zh')
+      })
+  }, [papers, category, moduleKey, region])
+
+  const startExam = (paper: Paper) => setActivePaper(paper)
+
+  const finishExam = async (results: ExamResult[], elapsed: number) => {
+    if (!activePaper) return
+    await savePracticeSession(activePaper, results, elapsed, refreshRecords)
+  }
+
+  const exitExam = () => {
+    setActivePaper(null)
+    refreshPapers()
+    refreshRecords()
+  }
+
+  if (activePaper) {
+    return (
+      <PaperExamRunner
+        key={activePaper.id}
+        title={`在线练习（${activePaper.title}）`}
+        questions={activePaper.questions}
+        sessionKey={activePaper.id}
+        onFinish={finishExam}
+        onExit={exitExam}
+      />
+    )
+  }
+
+  return (
+    <div className="qb-list-page">
+      <header className="qb-list-topbar">
+        <button
+          type="button"
+          className="qb-list-back"
+          aria-label="返回题库"
+          onClick={() => navigate('/online-practice')}
+        >
+          <Icon name="chevron" size={18} />
+        </button>
+        <span className="qb-list-topbar-title">公考笔试 · {category}</span>
+      </header>
+
+      <div className="qb-list-body">
+        <section className="qb-region-card" aria-label="考区筛选">
+          {BANK_REGIONS.map((item) => (
+            <button
+              type="button"
+              key={item}
+              className={`qb-region-chip${region === item ? ' active' : ''}`}
+              aria-pressed={region === item}
+              onClick={() => setRegion(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </section>
+
+        <div className="qb-list-count">共{visiblePapers.length}套</div>
+
+        <section className="qb-list-card">
+          {visiblePapers.length === 0 ? (
+            <div className="qb-list-empty">
+              <span>暂无已推送的{moduleLabel}，请先在题库管理中推送对应套卷。</span>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => navigate('/question-bank')}>去题库管理</button>
+            </div>
+          ) : visiblePapers.map((paper) => {
+            const history = recordsFor(paper.id)
+            return (
+              <button type="button" className="qb-list-item" key={paper.id} onClick={() => startExam(paper)}>
+                <span className="qb-list-play"><Icon name="play" size={16} /></span>
+                <span className="qb-list-main">
+                  <b>{paper.title}</b>
+                  <small>难度{difficultyOf(paper.id)}</small>
+                </span>
+                <span className={`qb-list-status${history.length ? ' done' : ' todo'}`}>
+                  {history.length ? `完成${history.length}次` : '未完成'}
+                </span>
+              </button>
+            )
+          })}
+        </section>
+      </div>
+    </div>
+  )
+}
