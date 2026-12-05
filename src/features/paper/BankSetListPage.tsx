@@ -144,18 +144,23 @@ export default function BankSetListPage() {
 
       <div className="qb-list-body">
         <div className="qb-filter-stack">
-          <section className="qb-region-card" aria-label="考区筛选">
-            {BANK_REGIONS.map((item) => (
-              <button
-                type="button"
-                key={item}
-                className={`qb-region-chip${region === item ? ' active' : ''}`}
-                aria-pressed={region === item}
-                onClick={() => selectRegion(item)}
-              >
-                {item}
-              </button>
-            ))}
+          <section className="qb-filter-card qb-region-card" aria-label="考区筛选">
+            <div className="qb-filter-row">
+              <span className="qb-filter-label"><Icon name="location" size={13} /> 地区</span>
+              <div className="qb-filter-options">
+                {BANK_REGIONS.map((item) => (
+                  <button
+                    type="button"
+                    key={item}
+                    className={`qb-chip qb-region-chip${region === item ? ' selected active' : ''}`}
+                    aria-pressed={region === item}
+                    onClick={() => selectRegion(item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
           </section>
 
           {/* 年份行样式与题库管理三栏筛选完全一致：标签 + qb-chip，默认「推荐」即全部 */}

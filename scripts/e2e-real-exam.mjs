@@ -95,6 +95,15 @@ r.topbarAlign = await page.evaluate(() => {
   const card = document.querySelector('.qb-region-card')?.getBoundingClientRect()
   return title && card ? Math.round(title.left - card.left) : null
 })
+// 返回箭头与下方考区卡片左边缘对齐（箭头在内容区内，不再外挂）
+r.backAlign = await page.evaluate(() => {
+  const back = document.querySelector('.qb-list-back')?.getBoundingClientRect()
+  const card = document.querySelector('.qb-region-card')?.getBoundingClientRect()
+  return back && card ? Math.round(back.left - card.left) : null
+})
+// 考区行格式与年份行一致：地区标签 + 圆角 chip
+r.regionLabel = (await page.locator('.qb-region-card .qb-filter-label').textContent() || '').replace(/\s+/g, ' ').trim()
+r.regionChipClass = await page.locator('.qb-region-chip').first().getAttribute('class')
 r.backArrowTransform = await page.locator('.qb-list-back svg').evaluate((el) => getComputedStyle(el).transform)
 r.regions = (await page.locator('.qb-region-chip').allTextContents()).map((s) => s.trim())
 r.activeRegion = (await page.locator('.qb-region-chip.active').textContent() || '').trim()
@@ -172,10 +181,20 @@ r.guideQuestionAlign = await page.evaluate(() => {
   return { left: Math.round(banner.left - question.left), right: Math.round(banner.right - question.right) }
 })
 
-// 7. 答题卡按模块分组
+// 7. 答题卡：收起时固定在左下角，展开后四周与题目卡片对齐
+r.sheetClosedPos = await page.evaluate(() => {
+  const sheet = document.querySelector('.pe-sheet')?.getBoundingClientRect()
+  return sheet ? { left: Math.round(sheet.left), bottomGap: Math.round(window.innerHeight - sheet.bottom) } : null
+})
 await page.locator('.pe-sheet-tab').click()
 await page.waitForTimeout(300)
 r.sheetOpen = await page.locator('.pe-sheet.open').count()
+r.sheetAlign = await page.evaluate(() => {
+  const sheet = document.querySelector('.pe-sheet.open')?.getBoundingClientRect()
+  const question = document.querySelector('.pe-question')?.getBoundingClientRect()
+  if (!sheet || !question) return null
+  return { left: Math.round(sheet.left - question.left), right: Math.round(sheet.right - question.right), bottomGap: Math.round(window.innerHeight - sheet.bottom) }
+})
 r.sheetGroupCount = await page.locator('.pe-sheet-group').count()
 r.sheetGroupTitles = (await page.locator('.pe-sheet-group-title').allTextContents()).map((s) => s.replace(/\s+/g, ' ').trim())
 r.sheetNumCount = await page.locator('.pe-sheet-num').count()
@@ -230,9 +249,11 @@ const ok =
   && r.listWorkbenchActiveNav === '题库'
   && r.topbarTitle === '公考笔试 · 行测'
   && r.backButton === 1
-  && r.topbarAlign === 0
+  && r.backAlign === 0
   && /^matrix\(-1, 0, 0, -1,/.test(r.backArrowTransform)
   && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
+  && /qb-chip/.test(r.regionChipClass ?? '')
+  && r.regionLabel === '地区'
   && JSON.stringify(r.years) === JSON.stringify(EXPECTED_YEARS)
   && r.yearLabel === '年份'
   && r.activeYear === '推荐'
@@ -266,6 +287,11 @@ const ok =
   && r.guideQuestionAlign?.left === 0
   && r.guideQuestionAlign?.right === 0
   && r.sheetOpen === 1
+  && r.sheetClosedPos?.left === 0
+  && r.sheetClosedPos?.bottomGap === 0
+  && r.sheetAlign?.left === 0
+  && r.sheetAlign?.right === 0
+  && r.sheetAlign?.bottomGap === 0
   && r.sheetGroupCount >= 5
   && r.sheetNumCount >= 100
   && r.sheetGroupTitles.some((t) => /常识判断/.test(t))
