@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
-import { WorkbenchBrand, WorkbenchNavLinks } from '../../components/WorkbenchNav'
 import QuestionStem from '../../components/QuestionStem'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { getModuleGuide } from '../../lib/moduleGuide'
@@ -223,18 +222,9 @@ export default function PaperExamRunner({
 
   const examClass = `practice-exam${dark ? ' practice-dark' : ''}`
 
-  // 全刷题页顶部复用工作台导航条，与主页保持同一导航顺序与选中态
-  const workbenchTopbar = (
-    <header className="topbar pe-workbench-topbar">
-      <div className="topbar-inner">
-        <WorkbenchBrand />
-        <WorkbenchNavLinks />
-      </div>
-    </header>
-  )
-
+  // 导航条已移至套卷列表页，刷题页只保留练习工具栏；标题仅用于导出与记录
   const topbar = (
-    <header className="pe-topbar">
+    <header className="pe-topbar" data-paper-title={title}>
       <button className="pe-icon" onClick={() => setConfirmExit(true)} title="退出练习" aria-label="退出练习"><Icon name="back" size={18} /></button>
       <div className="pe-timer">
         <Icon name="clock" size={14} />
@@ -245,7 +235,7 @@ export default function PaperExamRunner({
           </button>
         )}
       </div>
-      <div className="pe-title">{title}</div>
+      <div className="pe-title-spacer" />
       <div className="pe-actions">
         <button className="pe-icon" onClick={() => setSettingsOpen((value) => !value)} title="设置" aria-label="设置"><Icon name="settings" size={17} /></button>
         <button className="pe-icon" onClick={download} title="下载练习题" aria-label="下载练习题"><Icon name="download" size={17} /></button>
@@ -323,7 +313,6 @@ export default function PaperExamRunner({
     })
     return (
       <div className={examClass}>
-        {workbenchTopbar}
         {topbar}
         <div className="pe-scroll pe-report-scroll">
           <div className="pe-report">
@@ -439,9 +428,20 @@ export default function PaperExamRunner({
 
   return (
     <div className={examClass}>
-      {workbenchTopbar}
       {topbar}
-      {paused && <div className="pe-paused">已暂停 · 点击顶部播放按钮继续计时</div>}
+      {paused && (
+        <div className="pe-pause-overlay" role="dialog" aria-label="作答已暂停">
+          <div className="pe-pause-card">
+            <div className="pe-pause-badge" aria-hidden="true">
+              <Icon name="sparkle" size={15} className="pe-pause-spark left" />
+              <span className="pe-pause-icon"><Icon name="pause" size={30} /></span>
+              <Icon name="sparkle" size={13} className="pe-pause-spark right" />
+            </div>
+            <div className="pe-pause-text">作答已暂停</div>
+            <button type="button" className="pe-pause-resume" onClick={() => setPaused(false)}>继续作答</button>
+          </div>
+        </div>
+      )}
       <div className="pe-scroll" ref={scrollRef}>
         {pool.map((item, index) => {
           const options = visibleOptions(item)

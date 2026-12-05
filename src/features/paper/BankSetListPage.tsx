@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../../components/ui'
+import { WorkbenchBrand, WorkbenchNavLinks } from '../../components/WorkbenchNav'
 import { useCollection } from '../../lib/hooks'
 import {
   BANK_PAPER_FILE_TYPE,
@@ -119,6 +120,14 @@ export default function BankSetListPage() {
 
   return (
     <div className="qb-list-page">
+      {/* 工作台导航条从刷题详情移到这里，与主页同款且「题库」高亮 */}
+      <header className="topbar qb-list-workbench-topbar">
+        <div className="topbar-inner">
+          <WorkbenchBrand />
+          <WorkbenchNavLinks />
+        </div>
+      </header>
+
       <header className="qb-list-topbar">
         <div className="qb-list-topbar-inner">
           <button
@@ -149,22 +158,28 @@ export default function BankSetListPage() {
             ))}
           </section>
 
-          <section className="qb-region-card qb-year-card" aria-label="年份筛选">
-            {BANK_YEARS.map((item) => {
-              const available = item === '推荐' || availableYears.has(item)
-              return (
-                <button
-                  type="button"
-                  key={item}
-                  className={`qb-year-chip${year === item ? ' active' : ''}${available ? '' : ' unavailable'}`}
-                  aria-pressed={year === item}
-                  title={available ? undefined : '当前考区下暂无该年份套卷'}
-                  onClick={() => setYear(item)}
-                >
-                  {item}
-                </button>
-              )
-            })}
+          {/* 年份行样式与题库管理三栏筛选完全一致：标签 + qb-chip，默认「推荐」即全部 */}
+          <section className="qb-filter-card qb-year-card" aria-label="年份筛选">
+            <div className="qb-filter-row">
+              <span className="qb-filter-label"><Icon name="calendar" size={13} /> 年份</span>
+              <div className="qb-filter-options">
+                {BANK_YEARS.map((item) => {
+                  const available = item === '推荐' || availableYears.has(item)
+                  return (
+                    <button
+                      type="button"
+                      key={item}
+                      className={`qb-chip qb-year-chip${year === item ? ' selected active' : ''}${available ? '' : ' unavailable'}`}
+                      aria-pressed={year === item}
+                      title={available ? undefined : '当前考区下暂无该年份套卷'}
+                      onClick={() => setYear(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
           </section>
         </div>
 

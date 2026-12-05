@@ -83,6 +83,10 @@ for (const key of ['special', 'mock']) {
 await page.locator('.op-home-quick-real').click()
 await page.waitForSelector('.qb-list-page', { timeout: 8000 })
 r.listUrl = page.url()
+// 工作台导航条已从刷题页移到套卷列表页，「题库」高亮
+r.listWorkbenchTopbar = await page.locator('.qb-list-workbench-topbar').count()
+r.listWorkbenchNavItems = (await page.locator('.qb-list-workbench-topbar .topnav-item span').allTextContents()).map((s) => s.trim())
+r.listWorkbenchActiveNav = (await page.locator('.qb-list-workbench-topbar .topnav-item.active span').textContent() || '').trim()
 r.topbarTitle = (await page.locator('.qb-list-topbar-title').textContent() || '').trim()
 r.backButton = await page.locator('.qb-list-back').count()
 // 顶部栏内容区与下方考区卡片左对齐；返回箭头为左向（rotate 180deg）
@@ -104,6 +108,7 @@ r.realExamHasYunnan = r.realExamTitles.some((t) => /云南/.test(t))
 // 4. 年份筛选：顺序与后台一致；考区+年份联动，切考区后不可用年份回退推荐
 r.years = (await page.locator('.qb-year-chip').allTextContents()).map((s) => s.trim())
 r.activeYear = (await page.locator('.qb-year-chip.active').textContent() || '').trim()
+r.yearLabel = (await page.locator('.qb-year-card .qb-filter-label').textContent() || '').replace(/\s+/g, ' ').trim()
 
 // 先点 2022 年，验证套卷列表按年份收敛
 await page.locator('.qb-year-chip', { hasText: '2022' }).click()
@@ -140,16 +145,25 @@ await page.waitForSelector('.qb-list-page', { timeout: 8000 })
 await page.locator('.qb-list-item').first().click()
 await page.waitForSelector('.pe-topbar', { timeout: 8000 })
 await page.waitForTimeout(500)
-r.runnerTitle = (await page.locator('.pe-title').textContent() || '').trim()
-// 刷题页顶部工作台导航条与主页一致，题库项高亮
-r.workbenchTopbar = await page.locator('.pe-workbench-topbar').count()
-r.workbenchNavItems = (await page.locator('.pe-workbench-topbar .topnav-item span').allTextContents()).map((s) => s.trim())
-r.workbenchActiveNav = (await page.locator('.pe-workbench-topbar .topnav-item.active span').textContent() || '').trim()
+// 刷题页不再显示试卷标题与工作台导航条，试卷名仅保留在 data 属性用于导出/记录
+r.runnerTitleVisible = await page.locator('.pe-title').count()
+r.paperTitleAttr = (await page.locator('.pe-topbar').getAttribute('data-paper-title') || '').trim()
+r.runnerWorkbenchTopbar = await page.locator('.pe-workbench-topbar').count()
 // 内容区宽度放宽：题目卡片左右间隙明显小于旧 900px 口径
 r.questionWidth = await page.locator('.pe-question').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
 r.viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
 r.runnerGuideCount = await page.locator('.module-guide-banner').count()
 r.runnerGuideFirst = (await page.locator('.module-guide-banner .module-guide-title').first().textContent() || '').trim()
+r.guideTitleFont = await page.locator('.module-guide-banner .module-guide-title').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+
+// 6.1 暂停作答：遮罩卡片 + 继续作答按钮恢复
+await page.locator('.pe-timer button').click()
+await page.waitForTimeout(150)
+r.pauseOverlay = await page.locator('.pe-pause-overlay').count()
+r.pauseText = (await page.locator('.pe-pause-text').textContent() || '').trim()
+await page.locator('.pe-pause-resume').click()
+await page.waitForTimeout(150)
+r.pauseOverlayAfter = await page.locator('.pe-pause-overlay').count()
 // 模块横幅与题目卡片左边缘对齐（页边距一致）
 r.guideQuestionAlign = await page.evaluate(() => {
   const banner = document.querySelector('.pe-scroll .module-guide-banner')?.getBoundingClientRect()
@@ -161,6 +175,7 @@ r.guideQuestionAlign = await page.evaluate(() => {
 // 7. 答题卡按模块分组
 await page.locator('.pe-sheet-tab').click()
 await page.waitForTimeout(300)
+r.sheetOpen = await page.locator('.pe-sheet.open').count()
 r.sheetGroupCount = await page.locator('.pe-sheet-group').count()
 r.sheetGroupTitles = (await page.locator('.pe-sheet-group-title').allTextContents()).map((s) => s.replace(/\s+/g, ' ').trim())
 r.sheetNumCount = await page.locator('.pe-sheet-num').count()
@@ -210,12 +225,16 @@ const ok =
   && /^共\d+套$/.test(r.otherModules.mock.count)
   && r.otherModules.mock.items >= 1
   && /real-exams/.test(r.listUrl)
+  && r.listWorkbenchTopbar === 1
+  && JSON.stringify(r.listWorkbenchNavItems) === JSON.stringify(['总览', '错题库', '知识库', '题库', '母题库', '学习计划', '题库管理'])
+  && r.listWorkbenchActiveNav === '题库'
   && r.topbarTitle === '公考笔试 · 行测'
   && r.backButton === 1
   && r.topbarAlign === 0
   && /^matrix\(-1, 0, 0, -1,/.test(r.backArrowTransform)
   && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
   && JSON.stringify(r.years) === JSON.stringify(EXPECTED_YEARS)
+  && r.yearLabel === '年份'
   && r.activeYear === '推荐'
   && r.year2022Titles.length > 0
   && r.year2022Titles.every((t) => /2022/.test(t))
@@ -234,15 +253,19 @@ const ok =
   && r.yunnanOnly.length > 0
   && r.yunnanOnly.every((t) => /云南/.test(t))
   && /online-practice$/.test(r.backToHome)
-  && /云南/.test(r.runnerTitle)
-  && r.workbenchTopbar === 1
-  && JSON.stringify(r.workbenchNavItems) === JSON.stringify(['总览', '错题库', '知识库', '题库', '母题库', '学习计划', '题库管理'])
-  && r.workbenchActiveNav === '题库'
+  && /云南/.test(r.paperTitleAttr)
+  && r.runnerTitleVisible === 0
+  && r.runnerWorkbenchTopbar === 0
   && r.questionWidth >= Math.min(1180, r.viewportWidth - 48) - 2
   && r.runnerGuideCount >= 5
   && /题/.test(r.runnerGuideFirst)
+  && r.guideTitleFont >= 16
+  && r.pauseOverlay === 1
+  && r.pauseText === '作答已暂停'
+  && r.pauseOverlayAfter === 0
   && r.guideQuestionAlign?.left === 0
   && r.guideQuestionAlign?.right === 0
+  && r.sheetOpen === 1
   && r.sheetGroupCount >= 5
   && r.sheetNumCount >= 100
   && r.sheetGroupTitles.some((t) => /常识判断/.test(t))

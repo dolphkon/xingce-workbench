@@ -716,9 +716,16 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
   - **E2E**：`scripts/e2e-real-exam.mjs` 改为完整新链路（类别 tab / 三模块 / 职测占位 / 两个次要模块页面 / 真题页返回与考区顺序 / 点击列表进刷题 / 答题卡 / 交卷报告），并纳入 `e2e-runner.mjs`；1440/390px 无横向溢出、0 JS 报错。
   - **列表页对齐与返回箭头（2026-12-05 12:2x）**：`BankSetListPage` 顶部栏加 `.qb-list-topbar-inner`（max-width 1180）与内容区同宽，标题与考区卡片左对齐；返回箭头 `chevron` + `rotate(180deg)` + stroke 2.8 呈粉笔左向粗箭头，窄屏回退 static 防溢出。刷题页 `.pe-scroll .module-guide-banner` 加 max-width 900 与 `.pe-question` 同宽，消除两侧错位空白。
   - **刷题页工作台导航 + 年份联动（2026-12-05 12:4x）**：
-    - **共享工作台导航**：新增 `components/WorkbenchNav.tsx`（`WORK_NAV_ITEMS` / `WorkbenchBrand` / `WorkbenchNavLinks`），`Layout` 与全屏 `PaperExamRunner` 共用同一导航顺序与选中态；刷题页在练习工具栏上方加 `.pe-workbench-topbar`，题库项高亮，暗色主题沿用 surface 背景，窄屏换行可横向滚动。
+    - **共享工作台导航**：新增 `components/WorkbenchNav.tsx`（`WORK_NAV_ITEMS` / `WorkbenchBrand` / `WorkbenchNavLinks`），`Layout` 与独立套卷列表页共用同一导航顺序与选中态（原置于刷题页的实现已于后续迭代迁移到套卷列表页），题库项高亮，暗色主题沿用 surface 背景，窄屏换行可横向滚动。
     - **缩小两侧间隙**：刷题内容区（`.pe-question`、`.pe-scroll .module-guide-banner`、`.pe-sheet-grid`、`.pe-sheet-group-title`）max-width 由 900 放宽到 1180，与题库列表同宽；题卡与模块横幅左右仍精确对齐（E2E diff=0）。
     - **年份筛选联动**：`BankSetListPage` 考区行下新增 `.qb-year-card`（顺序复用 `BANK_YEARS`，与题库管理一致），年代 chip 按「类别+模块+考区」收敛可用项、不可用置灰；考区与年份共同过滤 `visiblePapers`，切考区时若原年份不可用自动回退「推荐」。E2E 覆盖 2022/2023 收敛与切考区回退，导航条 7 项与题库高亮，题卡宽度 1180；1440/390 无溢出 0 报错，截图 `output/three-new-*.png`。
+  - **五处体验优化（2026-12-05 13:0x，按 6 张截图）**：
+    - **导航迁移**：工作台导航条由 `PaperExamRunner` 移到 `BankSetListPage` 顶部（`.qb-list-workbench-topbar`），左侧返回箭头 +「公考笔试 · 行测」标题仍与考区卡片左对齐；刷题页只保留练习工具栏，试卷名仅存 `data-paper-title` 供导出/记录，不再占据顶栏。
+    - **年份行同后台**：`BankSetListPage` 年份行改为与题库管理三栏筛选一致的 `.qb-filter-card` + `.qb-filter-row` + `.qb-filter-label`（日历图标 +「年份」）+ `qb-chip` 圆角 chip，默认选中「推荐」即全部，可用年份按考区级联、不可用置灰。
+    - **模块说明放大**：`.practice-exam .module-guide-banner` 内边距 13/14→18/20、标题 14→17px、说明 12→14px、装饰弧形 160→200px；交卷详情中的横幅显式 `width:100%`，与题目回顾列表同宽。
+    - **答题卡浮层**：`.pe-sheet` 由底部抽屉改为居中可折叠浮层（宽 min(1000px, 100%-32px)），头部含「答题卡」、当前进度与折叠箭头；按模块分组展示题号，已答/未答/标记状态与图例清晰可见，点击题号继续定位。
+    - **暂停浮层**：`.pe-pause-overlay` 半透明遮罩 + 白色圆角卡片，顶部蓝色圆形暂停图标配星光、文案「作答已暂停」、蓝色「继续作答」按钮；点击按钮恢复计时。
+    - **E2E**：`e2e-real-exam.mjs` 新增列表页导航 7 项与题库高亮、年份标签、刷题页无标题/无导航、横幅字号 >=16px、暂停遮罩出现与恢复、答题卡浮层展开等断言，全绿；截图 `output/five-list-desktop.png`、`five-runner-desktop.png`、`five-sheet-desktop.png`、`five-pause-desktop.png`、`five-runner-mobile.png`，1440/390 无溢出 0 报错。
 - **题型题量口径**：专项卡片显示本地题库真实题量（无题时显示 0）；近5年题型目录为内置展示口径（言语 6 / 判断 5 / 数量 8 / 资料 7 类），筛选仅对目录题量做确定性折算，不代表本地题库题量。
 - **E2E 调整**：`e2e-bank-sets.mjs` 的「刷题列表无管理工具」断言从整页收敛到 `.op-set-list` 内——首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理工具；原有「推送→进入答题→退出回列表」链路保持全绿。
 

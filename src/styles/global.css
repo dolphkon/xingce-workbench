@@ -1438,16 +1438,8 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; font-size: calc(13px * var(--font-scale)); }
 .pe-settings-row .segmented button { padding: 5px 9px; }
 .pe-settings-hint { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: calc(11px * var(--font-scale)); color: var(--text-light); }
-.pe-paused {
-  flex: 0 0 auto; padding: 6px 16px; text-align: center;
-  background: var(--warning-bg); color: var(--warning);
-  font-size: calc(12px * var(--font-scale)); font-weight: 600;
-}
-/* 全屏刷题页顶部复用工作台导航条：与主页同高，暗色主题下与练习工具栏一致 */
-.pe-workbench-topbar { position: relative; z-index: 6; flex: 0 0 62px; height: 62px; }
-html[data-theme='dark'] .pe-workbench-topbar,
-.practice-dark .pe-workbench-topbar { background: var(--surface); }
-.pe-workbench-topbar .topbar-inner { gap: 18px; }
+/* 刷题页只保留练习工具栏；工作台导航条已移到套卷列表页顶部 */
+.pe-title-spacer { flex: 1; min-width: 0; }
 
 .pe-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 0; }
 /* 刷题页模块横幅与题目卡片同宽居中，左右页边距一致；与题库列表同宽 1180，缩小两侧间隙 */
@@ -3089,4 +3081,47 @@ html[data-theme='dark'] .qb-list-status.todo { background: rgba(240, 140, 24, .1
   .qb-list-item { align-items: flex-start; gap: 9px; padding: 14px 12px; }
   .qb-list-status { padding: 4px 9px; font-size: calc(11px * var(--font-scale)); }
   .qb-category-tab { padding: 8px 12px; font-size: calc(13px * var(--font-scale)); }
+}
+
+/* ===== 本轮优化：导航移到套卷列表 / 年份筛选同后台 / 横幅放大 / 答题卡浮层 / 暂停弹层 ===== */
+.qb-list-workbench-topbar { z-index: 12; }
+.qb-list-page .qb-list-topbar { top: 64px; }
+.qb-list-page .qb-filter-card { margin-bottom: 0; padding: 10px 16px 4px; border-radius: 12px; }
+.qb-list-page .qb-filter-row { border-bottom: 0; }
+.qb-list-page .qb-chip.qb-year-chip { min-width: 0; padding: 2px 10px; border-radius: 999px; font-size: calc(12.5px * var(--font-scale)); text-align: center; }
+.qb-list-page .qb-chip.qb-year-chip.active { padding: 2px 10px; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(60, 125, 252, .2); }
+.qb-list-page .qb-chip.qb-year-chip.unavailable { opacity: 1; color: #b7bec9; cursor: not-allowed; }
+
+/* 模块作答说明放大，交卷详情中的横幅保持与题目列表同宽 */
+.practice-exam .module-guide-banner { padding: 18px 22px 20px; border-radius: 12px; }
+.practice-exam .module-guide-art { width: 200px; }
+.practice-exam .module-guide-title { font-size: calc(17px * var(--font-scale)); margin-bottom: 8px; }
+.practice-exam .module-guide-desc { font-size: calc(14px * var(--font-scale)); max-width: 86%; }
+.pe-report .module-guide-banner { width: 100%; }
+
+/* 答题卡：由底部抽屉改为可折叠浮层，显示各模块题号与作答情况 */
+.practice-exam .pe-sheet { left: 16px; right: auto; bottom: 14px; width: auto; align-items: stretch; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.practice-exam .pe-sheet.open { left: 50%; right: auto; transform: translateX(-50%); width: min(1000px, calc(100% - 32px)); border-radius: 14px; box-shadow: 0 12px 40px rgba(15, 23, 42, .2); }
+.practice-exam .pe-sheet-tab { height: 38px; border-radius: 11px 11px 0 0; }
+.practice-exam .pe-sheet.open .pe-sheet-tab { width: 100%; height: 46px; border-radius: 13px 13px 0 0; border-bottom: 1px solid var(--border); }
+.practice-exam .pe-sheet.open .pe-sheet-tab span { margin-left: 4px; font-size: calc(14px * var(--font-scale)); font-weight: 700; }
+.practice-exam .pe-sheet.open .pe-sheet-tab b { margin-left: auto; margin-right: 8px; }
+.practice-exam .pe-sheet-body { padding: 14px 20px 16px; }
+
+/* 暂停作答：粉笔风遮罩卡片 */
+.pe-pause-overlay { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(15, 23, 42, .55); backdrop-filter: blur(2px); }
+.pe-pause-card { position: relative; width: 240px; padding: 0 18px 20px; border-radius: 16px; background: #fff; color: #1f2d3d; text-align: center; box-shadow: 0 18px 48px rgba(15, 23, 42, .28); }
+.pe-pause-badge { position: relative; height: 76px; margin-top: -38px; display: grid; place-items: center; }
+.pe-pause-icon { width: 68px; height: 68px; display: grid; place-items: center; border: 4px solid #fff; border-radius: 50%; background: linear-gradient(145deg, #6aa6ff, #3c7dfc); color: #fff; box-shadow: 0 8px 18px rgba(60, 125, 252, .34); }
+.pe-pause-icon svg { stroke-width: 3; }
+.pe-pause-spark { position: absolute; color: #ffcb45; fill: #ffcb45; }
+.pe-pause-spark.left { left: 34px; top: 8px; }
+.pe-pause-spark.right { right: 32px; top: 2px; }
+.pe-pause-text { margin: 2px 0 14px; font-size: calc(13px * var(--font-scale)); font-weight: 600; color: #4b5563; }
+.pe-pause-resume { width: 100px; height: 34px; border: 0; border-radius: 17px; background: var(--primary); color: #fff; font-size: calc(13px * var(--font-scale)); font-weight: 700; cursor: pointer; }
+.pe-pause-resume:hover { background: var(--primary-dark); }
+@media (max-width: 720px) {
+  .practice-exam .pe-sheet.open { width: calc(100% - 20px); }
+  .practice-exam .pe-sheet-body { padding: 12px 10px 14px; }
+  .practice-exam .module-guide-desc { max-width: 100%; }
 }
