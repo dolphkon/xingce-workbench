@@ -1399,3 +1399,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **①恢复「全部」tab**：搜索框右侧、政治理论左侧新增 `.qb-module-tab`「全部」，角标为当前套卷总题数（如 130），默认选中；点击任一模块后点「全部」可回到整套卷视图。移除原「点击已选中 tab 切回全部」的隐式切换。
 - **②动态模块 tab**：`visibleModules = BANK_MODULES.filter(m => moduleStats 含 m)`，只渲染当前套卷真实包含的模块，顺序固定不随题数跳动；切换套卷时若当前 `moduleFilter` 在新套卷不存在则自动回「全部」。实测四海卷 7 个 tab（全部 130 + 六模块），云南卷 6 个 tab（全部 100 + 五模块，无政治理论）。
 - **验证**：typecheck / test:refine（15+8+15）/ build / e2e-bank-sets 全绿；E2E 新增断言（tab=7、「全部」首位且 aria-selected=true、云南卷无政治理论 tab、切回原卷恢复）；浏览器实测配色/选中态正常、1440/390px 无横向溢出、0 JS 报错；截图 `bank-tabs-all-desktop.png`、`bank-tabs-yunnan.png`、`bank-tabs-mobile.png`。
+
+**再再再再再再再再再再再再再再再本轮（2026-12-05 08:xx · 套卷漏题与题库独立性修复）**：用户反馈截图题号 55 直接跳到 59（漏 56/57/58），并要求错题库、母题库与题库模块互为独立。
+- **①漏题根因 = 错题回写题库**：`MistakeForm.submit()` 调用 `syncMistakeToBank()`，把错题按 `bankId` 覆盖写回 bank；`mistakeToBankQuestion()` 未带 `no/source`，导致原题 no 丢失、source 被改成「题库管理」而脱离套卷分组（实测 2022 云南卷 100→99 题，正是跳号现象）。修复：删除 `syncMistakeToBank`/`mistakeToBankQuestion`，保存错题只写 mistakes store；`bankId` 仅保留历史溯源、不再生成也不写库；表单提示改为「错题库与题库模块相互独立」。复现验证：保存错题后四套卷分组与 no 全部不变、无「题库管理」污染。
+- **②三库独立**：错题库/母题库不写 bank；题库模块只显示实际拆题入库的数据，同一题在两侧互为独立。
+- **③题号顺序统一**：新增 `compareByQuestionNo()`（no 升序、无号排末、createdAt+id 兜底），`groupBankIntoSets` 与题库列表共用；修正 `bankQuestionToQuiz()`/`quizToBankQuestion()` 的 no 优先级为「题库为准」，避免旧 Paper 快照覆盖拆题题号。
+- **验证**：typecheck / test:refine（6+8+8+15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（四海/云南首 20 题题号 1..20 连续、错题保存前后 bank 总数与 ob-q-20261129-056 的 no/source 完全一致且无「题库管理」污染）；浏览器实测无溢出、0 报错；截图 `bank-no-order-fixed.png`。

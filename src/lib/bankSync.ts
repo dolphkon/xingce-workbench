@@ -1,41 +1,12 @@
 /**
- * 错题 ↔ 题库后台 双向同步工具。
+ * 题库后台 ↔ 在线试卷 的题目转换工具。
  *
- * 错题库录入/编辑错题时，自动把同一道题同步写入 `bank` store：
- * - 新建：生成新的题库记录 ID，回写错题的 bankId；
- * - 编辑：按 bankId 更新原题库记录，保留题库记录的 createdAt，避免重复入库；
- * - 从题库推送过来的错题：初始 bankId 就是原题库记录 ID，保存后更新原记录。
+ * 错题库、母题库与题库模块互相独立：错题录入/编辑只写 mistakes store，
+ * 不会回写 bank，也不会出现在任何套卷里。题库数据以实际拆题入库为准。
  */
-import { getById, put, readCachedAll } from './db'
+import { put, readCachedAll } from './db'
 import { formatQuestionText, questionCategory, splitQuizTitle, uid } from './utils'
-import { plainToRichText, richTextToPlain, sanitizeRichHtml } from './richText'
-import { BANK_MODULES, type BankCategory, type BankQuestion, type Mistake, type Paper, type QuizQuestion } from '../types'
-
-/** 把错题转成题库题目；existing 用于编辑时保留题库记录创建时间 */
-export function mistakeToBankQuestion(mistake: Mistake, existing?: BankQuestion): BankQuestion {
-  const now = Date.now()
-  const safeHtml = sanitizeRichHtml(mistake.materialHtml || plainToRichText(formatQuestionText(mistake.material || '')))
-  const cleanAnswer = mistake.answer.trim().toUpperCase().replace(/[^A-D]/g, '')
-  const category: BankCategory = mistake.category ?? (cleanAnswer.length > 1 ? '多选题' : '单选题')
-  const module = mistake.module && BANK_MODULES.includes(mistake.module as (typeof BANK_MODULES)[number])
-    ? mistake.module
-    : (BANK_MODULES.includes(mistake.type as (typeof BANK_MODULES)[number]) ? mistake.type : BANK_MODULES[0])
-  return {
-    id: mistake.bankId ?? existing?.id ?? mistake.id,
-    category: cleanAnswer.length > 1 ? '多选题' : category,
-    module,
-    material: richTextToPlain(safeHtml),
-    materialHtml: safeHtml || undefined,
-    stem: formatQuestionText(mistake.title),
-    options: mistake.options.map((o) => formatQuestionText(o)),
-    answer: cleanAnswer,
-    analysis: formatQuestionText(mistake.analysis),
-    source: mistake.source?.trim() || undefined,
-    images: mistake.images,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-  }
-}
+import { BANK_MODULES, type BankQuestion, type Paper, type QuizQuestion } from '../types'
 
 /** 把试卷题转成题库题目，供「编辑题库」弹窗预填；existing 用于保留题库原 ID 与创建时间 */
 export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): BankQuestion {
@@ -53,7 +24,8 @@ export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): Ba
     answer: cleanAnswer,
     analysis: formatQuestionText(q.analysis || ''),
     source: existing?.source || '在线试卷拆题',
-    no: q.no ?? existing?.no,
+    // 题号以题库为准（拆题入库时的顺序），避免旧 Paper 的过期题号覆盖回来
+    no: existing?.no ?? q.no,
     subModule: q.subModule ?? existing?.subModule,
     sourcePage: q.page ?? existing?.sourcePage,
     hasImage: (q.images?.length ?? 0) > 0,
@@ -78,7 +50,8 @@ export function bankQuestionToQuiz(b: BankQuestion, base?: QuizQuestion): QuizQu
     point: base?.point,
     hasImage: b.hasImage ?? b.images.length > 0,
     imageNote: b.imageNote ?? base?.imageNote,
-    no: base?.no ?? b.no,
+    // 题号以题库为准，旧 Paper 快照的 no 不能覆盖拆题入库时的顺序
+    no: b.no ?? base?.no,
     images: b.images,
     section: base?.section,
     page: base?.page,
@@ -101,13 +74,4 @@ export async function syncPaperToBank(paper: Paper): Promise<{ synced: number; s
     synced += 1
   }
   return { synced, skipped }
-}
-
-/** 同步错题到题库后台，返回实际使用的题库记录 ID */
-export async function syncMistakeToBank(mistake: Mistake, bankId?: string): Promise<string> {
-  const id = bankId ?? mistake.bankId ?? mistake.id
-  const existing = (await getById('bank', id)) as BankQuestion | undefined
-  const question = mistakeToBankQuestion({ ...mistake, bankId: id }, existing)
-  await put('bank', question)
-  return id
 }

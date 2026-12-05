@@ -9,7 +9,7 @@ import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText } from '../../lib/utils'
 import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { normalizeBankImport } from '../../lib/bankImport'
-import { bankSetToPaper, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
+import { bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
 import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
@@ -120,7 +120,7 @@ export default function QuestionBankPage() {
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
-  }).sort((a, b) => (a.no ?? Infinity) - (b.no ?? Infinity) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [scopedItems, keyword, moduleFilter])
+  }).sort(compareByQuestionNo), [scopedItems, keyword, moduleFilter])
 
   // 筛选变化后回到第一页，避免停在第 N 页却没结果
   useEffect(() => { setPage(1) }, [keyword, moduleFilter])

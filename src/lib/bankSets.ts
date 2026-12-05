@@ -43,6 +43,15 @@ export interface BankSet {
   published: boolean
 }
 
+/**
+ * 题号升序比较器：无题号的题排最后，再用创建时间与 ID 兜底保证稳定。
+ * 题库管理列表、套卷分组、推送到前台三处必须共用同一规则，
+ * 否则「拆题时的题号顺序」在页面与刷题端会对不上。
+ */
+export function compareByQuestionNo(a: BankQuestion, b: BankQuestion): number {
+  return (a.no ?? Infinity) - (b.no ?? Infinity) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+}
+
 /** 按套卷名聚合题库；按题号排序，套卷按题数降序 */
 export function groupBankIntoSets(items: BankQuestion[], publishedNames: Set<string> = new Set()): BankSet[] {
   const map = new Map<string, BankQuestion[]>()
@@ -55,7 +64,7 @@ export function groupBankIntoSets(items: BankQuestion[], publishedNames: Set<str
   return Array.from(map.entries()).map(([name, questions]) => ({
     id: `set-${hashName(name)}`,
     name,
-    questions: questions.slice().sort((a, b) => (a.no ?? 0) - (b.no ?? 0) || a.createdAt - b.createdAt),
+    questions: questions.slice().sort(compareByQuestionNo),
     count: questions.length,
     answeredCount: questions.filter((q) => q.answer.trim()).length,
     published: publishedNames.has(name),

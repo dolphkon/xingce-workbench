@@ -4,7 +4,6 @@ import { Icon } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
 import { put } from '../../lib/db'
 import { readCategories } from '../../lib/categories'
-import { syncMistakeToBank } from '../../lib/bankSync'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { parseQuestionText, recognizeImage, warmupOcr } from '../../lib/ocr'
 import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
@@ -215,35 +214,8 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
       const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
       const safeHtml = sanitizeRichHtml(materialHtml)
       const id = initial?.id ?? uid()
-      const bankId = await syncMistakeToBank({
-        id,
-        title: formatQuestionText(title),
-        type,
-        options,
-        answer: cleanAnswer,
-        userAnswer: userAnswer.trim().toUpperCase(),
-        analysis: analysis.trim(),
-        tags: parseTags(tagsInput),
-        source: source.trim() || undefined,
-        accuracy,
-        images,
-        reviewStatus,
-        createdAt: initial?.createdAt ?? now,
-        updatedAt: now,
-        lastReviewedAt: initial?.lastReviewedAt,
-        reviewCount: initial?.reviewCount ?? 0,
-        correctCount: initial?.correctCount ?? 0,
-        motherId: linkMother ? effectiveMotherId || undefined : undefined,
-        categoryId,
-        subType: subType.trim() || undefined,
-        point: linkMother ? point.trim() || undefined : undefined,
-        linkMother,
-        bankId: initial?.bankId,
-        category,
-        module,
-        material: richTextToPlain(safeHtml),
-        materialHtml: safeHtml || undefined,
-      })
+      // 错题库与题库模块互相独立：错题只写入 mistakes，不再回写 bank。
+      // 即便同一道题在题库套卷里存在，两侧也互不干扰（题库以实际拆题入库的数据为准）。
       const record: Mistake = {
         id,
         title: formatQuestionText(title),
@@ -267,7 +239,8 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
         subType: subType.trim() || undefined,
         point: linkMother ? point.trim() || undefined : undefined,
         linkMother,
-        bankId,
+        // 历史字段：仅保留已有溯源 ID，新建错题不再生成，也不触发任何题库写入
+        bankId: initial?.bankId,
         category: cleanAnswer.length > 1 ? '多选题' : category,
         module,
         material: richTextToPlain(safeHtml),
@@ -428,7 +401,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
 
       <div className="form-section-divider"><span>错题库补充信息</span></div>
       <p className="form-hint" style={{ marginTop: -4, marginBottom: 10 }}>
-        以下内容仅错题库存档使用；上方题目信息保存后会自动同步到题库后台。
+        错题库与题库模块相互独立：此处保存只更新错题库，不会新增或改动题库套卷中的题目。
       </p>
 
       <div className="form-field">

@@ -109,6 +109,57 @@ await page.locator('.qb-set-main').first().click()
 await page.waitForTimeout(300)
 r.restoredTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
 
+// 5.95 套卷题号连续且与拆题顺序一致：四海卷 1..130 无缺号，云南卷 1..100 无缺号
+const nosOfSet = async (index) => {
+  await page.locator('.qb-set-main').nth(index).click()
+  await page.waitForTimeout(250)
+  return page.evaluate(() => Array.from(document.querySelectorAll('.bank-item-stem'))
+    .map((_, i) => Number((document.querySelectorAll('.chip-no')[i]?.textContent || '').replace(/[^\d]/g, '')))
+    .filter((n) => Number.isFinite(n)))
+}
+r.firstSetNos = await nosOfSet(0)
+r.firstSetNosContinuous = r.firstSetNos.length === 20 && r.firstSetNos.every((n, i) => n === i + 1)
+r.yunnanNos = await nosOfSet(1)
+r.yunnanNosContinuous = r.yunnanNos.length === 20 && r.yunnanNos.every((n, i) => n === i + 1)
+await page.locator('.qb-set-main').first().click()
+await page.waitForTimeout(250)
+
+// 5.96 错题库与题库互相独立：编辑/保存错题不得改写题库记录（漏题与题号错乱的根因）
+r.bankBeforeMistake = await page.evaluate(() => {
+  const arr = JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]')
+  return { total: arr.length, ob56: arr.filter((q) => String(q.id) === 'ob-q-20261129-056').map((q) => ({ no: q.no, source: q.source })) }
+})
+await page.evaluate(async () => {
+  const db = await new Promise((res) => { const q = indexedDB.open('xingce-workbench'); q.onsuccess = () => res(q.result) })
+  const all = await new Promise((res) => { const q = db.transaction('bank', 'readonly').objectStore('bank').getAll(); q.onsuccess = () => res(q.result) })
+  const target = all.find((q) => q.id === 'ob-q-20261129-056')
+  const rec = {
+    id: 'e2e-mistake-independence', title: target.stem, type: target.module, options: target.options,
+    answer: target.answer, userAnswer: 'B', analysis: 'x', tags: [], images: [], createdAt: Date.now(),
+    updatedAt: Date.now(), reviewCount: 1, correctCount: 0, bankId: target.id,
+    source: '题库管理', reviewStatus: 'unmastered', category: target.category, module: target.module,
+    material: target.material,
+  }
+  await new Promise((res, rej) => { const tx = db.transaction('mistakes', 'readwrite'); tx.objectStore('mistakes').put(rec); tx.oncomplete = res; tx.onerror = rej })
+})
+await page.goto(BASE + '#/mistakes')
+await page.waitForSelector('.page-title')
+await page.waitForTimeout(400)
+await page.locator('.list-item .item-actions button[title="编辑"]').first().click()
+await page.waitForTimeout(300)
+await page.getByRole('button', { name: /保存修改|录入错题/ }).last().click()
+await page.waitForTimeout(700)
+r.bankAfterMistake = await page.evaluate(() => {
+  const arr = JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]')
+  return { total: arr.length, polluted: arr.filter((q) => q.source === '题库管理').length, ob56: arr.filter((q) => String(q.id) === 'ob-q-20261129-056').map((q) => ({ no: q.no, source: q.source })) }
+})
+r.mistakeIndependence = r.bankBeforeMistake.total === r.bankAfterMistake.total
+  && r.bankAfterMistake.polluted === 0
+  && JSON.stringify(r.bankBeforeMistake.ob56) === JSON.stringify(r.bankAfterMistake.ob56)
+await page.goto(BASE + '#/question-bank')
+await page.waitForSelector('.page-title')
+await page.waitForTimeout(500)
+
 // 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
 await page.waitForTimeout(800)
@@ -290,6 +341,9 @@ const ok = r.workbench === 1
   && r.editedInBank === 1
   && r.editedInPaper === 1
   && r.editedAfterReload === 1
+  && r.firstSetNosContinuous
+  && r.yunnanNosContinuous
+  && r.mistakeIndependence
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0
