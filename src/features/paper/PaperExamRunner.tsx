@@ -496,7 +496,7 @@ export default function PaperExamRunner({
       <div className={`pe-sheet${sheetOpen ? ' open' : ''}`}>
         <button className="pe-sheet-tab" onClick={() => setSheetOpen((value) => !value)} aria-expanded={sheetOpen}>
           <span className="pe-sheet-tab-label">答题卡</span><b>{activeIndex + 1}/{pool.length}</b>
-          <span className="pe-sheet-tab-handle"><Icon name="chevron" size={14} style={{ transform: sheetOpen ? 'rotate(180deg)' : 'rotate(0deg)' }} /></span>
+          <span className="pe-sheet-tab-handle"><Icon name="chevron" size={14} /></span>
         </button>
         {sheetOpen && (
           <div className="pe-sheet-body">

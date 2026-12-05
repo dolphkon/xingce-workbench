@@ -1452,3 +1452,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **③题干格式**：列表题干移除 `replace(/\n/g,' ')`，`.bank-item-stem` 加 `white-space: pre-wrap`，编辑页换行在列表原样保留。
 - **④材料显示**：纯文本材料去掉 `.slice(0,160)` 截断，`.bank-item-material` 加 `white-space: pre-wrap`，长材料完整显示。
 - **验证**：typecheck / test:refine（6+8+8+15+8+9）/ build / e2e-bank-sets 全绿；新增 9 个策略单测；E2E 断言校对按钮存在、「编辑题目」消失、pre-wrap 生效、确认弹窗与规则落盘；浏览器实测多行题干 5 行完整、长材料末尾不丢、弹窗正常、1440/390px 无溢出、0 报错；截图 `bank-refine-format.png`、`bank-refine-confirm.png`、`bank-refine-mobile.png`。
+
+**本轮（2026-12-05 14:4x · 答题卡入口按目标图精修）**：用户给出截图，要求答题卡入口位置/样式与图一致。
+- **位置**：收起态 `.practice-exam .pe-sheet` 由贴窗口左下角改为 `left: max(24px, calc((100vw - 1180px) / 2))`，与 `.pe-question` 左边缘精确对齐（E2E 1280px 下 left=50、cardLeftGap=0）；≤720px 改 `left:12px` 与移动端题卡对齐。展开态仍与题卡同宽居中贴底，四周 diff=0。
+- **样式**：移除三横线/矩形灰块手柄，改为「白色主体 + 右侧灰蓝弧形手柄 + 白色上三角」——`.pe-sheet-tab` 白色主体仅左上圆角；`.pe-sheet-tab-handle` 绝对定位右侧 62px，灰蓝 `#9aa9bb`、`border-radius: 0 20px 0 60px` 形成上宽下窄弧角；隐藏原 chevron SVG，用 `::after` 白色上三角；展开态手柄转透明圆角 + chevron 向下。`PaperExamRunner.tsx` 移除图标 inline transform，朝向交给 CSS。
+- **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam.mjs` 断言收起态与题卡左缘 diff=0、手柄 absolute、`borderBottomLeftRadius>=40`、SVG 隐藏，展开态对齐不变；1440/390 无横向溢出、0 JS 报错；截图 `output/answer-card-aligned.png`。改动已同步发布副本并构建，线上发布等待用户当轮确认。

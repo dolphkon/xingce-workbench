@@ -200,6 +200,25 @@ r.sheetClosedPos = await page.evaluate(() => {
   const question = document.querySelector('.pe-question')?.getBoundingClientRect()
   return sheet ? { left: Math.round(sheet.left), bottomGap: Math.round(window.innerHeight - sheet.bottom), cardLeftGap: Math.round(sheet.left - question.left) } : null
 })
+r.sheetClosedStyle = await page.evaluate(() => {
+  const sheet = document.querySelector('.pe-sheet')
+  const tab = document.querySelector('.pe-sheet-tab')
+  const handle = document.querySelector('.pe-sheet-tab-handle')
+  const svg = handle?.querySelector('svg')
+  if (!sheet || !tab || !handle) return null
+  const after = getComputedStyle(handle, '::after')
+  const hb = handle.getBoundingClientRect()
+  return {
+    sheetBg: getComputedStyle(sheet).backgroundColor,
+    handleRadius: getComputedStyle(handle).borderBottomLeftRadius,
+    handlePosition: getComputedStyle(handle).position,
+    handleRect: { x: Math.round(hb.x), y: Math.round(hb.y), w: Math.round(hb.width), h: Math.round(hb.height) },
+    afterDisplay: after.display,
+    afterBorder: after.borderBottomColor,
+    svgHidden: svg ? getComputedStyle(svg).display === 'none' : null,
+  }
+})
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/answer-card-aligned.png' })
 r.sheetTabLabel = (await page.locator('.pe-sheet-tab-label').textContent() || '').trim()
 r.sheetTabHandle = await page.locator('.pe-sheet-tab-handle').count()
 await page.locator('.pe-sheet-tab').click()
@@ -310,8 +329,11 @@ const ok =
   && r.guideQuestionAlign?.left === 0
   && r.guideQuestionAlign?.right === 0
   && r.sheetOpen === 1
-  && r.sheetClosedPos?.left === 0
+  && r.sheetClosedPos?.cardLeftGap === 0
   && r.sheetClosedPos?.bottomGap === 0
+  && r.sheetClosedStyle?.handlePosition === 'absolute'
+  && r.sheetClosedStyle?.svgHidden === true
+  && parseFloat(r.sheetClosedStyle?.handleRadius || '0') >= 40
   && r.sheetTabLabel === '答题卡'
   && r.sheetTabHandle === 1
   && r.sheetAlign?.left === 0
