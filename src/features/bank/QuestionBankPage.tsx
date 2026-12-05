@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { EmptyState, Icon, Modal } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
+import ImageLightbox from '../../components/ImageLightbox'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
@@ -53,6 +54,8 @@ export default function QuestionBankPage() {
   const [answerSetId, setAnswerSetId] = useState<string | null>(null)
   // 编辑题目弹窗：题库后台从只读改为可编辑
   const [editingQuestion, setEditingQuestion] = useState<BankQuestion | null>(null)
+  // 材料内嵌图片点击后查看原图（列表按容器宽度等比显示，不影响编辑弹层）
+  const [materialImageSrc, setMaterialImageSrc] = useState<string | null>(null)
   // 当前选中的套卷（按 source 聚合），默认取题数最多的一套
   const [activeSetId, setActiveSetId] = useState<string | null>(null)
   // 题目列表改为只读：校对/删除入口已移除，仅保留「查看 JSON」
@@ -583,7 +586,14 @@ export default function QuestionBankPage() {
                       <span className="spacer" />
                     </div>
                     {item.materialHtml ? (
-                      <div className="bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }} />
+                      <div
+                        className="bank-item-material-rich"
+                        dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }}
+                        onClick={(event) => {
+                          const target = event.target as HTMLElement
+                          if (target.tagName === 'IMG') setMaterialImageSrc((target as HTMLImageElement).src)
+                        }}
+                      />
                     ) : item.material ? (
                       <div className="bank-item-material">{formatQuestionText(item.material).replace(/\n/g, ' ').slice(0, 160)}</div>
                     ) : null}
@@ -799,6 +809,10 @@ export default function QuestionBankPage() {
           />
         )
       })()}
+
+      {materialImageSrc && (
+        <ImageLightbox src={materialImageSrc} alt="材料图片" onClose={() => setMaterialImageSrc(null)} />
+      )}
 
       {editingQuestion && (
         <Modal title={`编辑题目 · 第 ${editingQuestion.no ?? '—'} 题`} onClose={() => setEditingQuestion(null)} wide>

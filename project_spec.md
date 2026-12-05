@@ -1405,3 +1405,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **②三库独立**：错题库/母题库不写 bank；题库模块只显示实际拆题入库的数据，同一题在两侧互为独立。
 - **③题号顺序统一**：新增 `compareByQuestionNo()`（no 升序、无号排末、createdAt+id 兜底），`groupBankIntoSets` 与题库列表共用；修正 `bankQuestionToQuiz()`/`quizToBankQuestion()` 的 no 优先级为「题库为准」，避免旧 Paper 快照覆盖拆题题号。
 - **验证**：typecheck / test:refine（6+8+8+15+8）/ build / e2e-bank-sets 全绿；E2E 新增断言（四海/云南首 20 题题号 1..20 连续、错题保存前后 bank 总数与 ob-q-20261129-056 的 no/source 完全一致且无「题库管理」污染）；浏览器实测无溢出、0 报错；截图 `bank-no-order-fixed.png`。
+
+**本轮（2026-12-05 08:5x · 题内材料图片显示优化）**：用户反馈题内表格图片在卡片里被压缩、看不清（编辑弹层里正常）。
+- **根因**：题库卡片预览 `.bank-item-material-rich img` 设了 `max-height: 96px`，把内嵌表格图压成小缩略图；`richHtmlForPreview()` 已移除固定宽高，问题只在预览 CSS 上限。
+- **修复**：预览图片上限放宽到 `max-height: 520px`、仍 `max-width: 100%` 等比显示，加 `cursor: zoom-in`；题库页复用 `ImageLightbox`，点击材料内嵌图查看原图（支持缩放/下载/Esc 关闭），不改变编辑弹层行为。
+- **验证**：typecheck / test:refine / build / e2e-bank-sets 全绿；E2E 通过 db 接口注入 600×400 内嵌图（注意 `updatedAt` 要更新，否则 `listAll` 用缓存旧值覆盖新值），断言卡片渲染 600×400、点击弹出灯箱；浏览器实测 1440px 按原尺寸显示、390px 等比缩到 252×168 且无横向溢出、0 JS 报错；截图 `bank-image-enlarged.png`、`bank-image-enlarged-mobile.png`。

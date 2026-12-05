@@ -261,6 +261,34 @@ r.setCards = await page.locator('.op-set-card').count()
 // 刷题列表页不应出现任何管理工具
 // 只检查套卷列表内不出现管理工具；首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理
 r.managementButtonsOnList = await page.locator('.op-set-list').getByRole('button', { name: /智能组卷|答案管理|重命名|导出 JSON|删除试卷|添加题目/ }).count()
+// 6.10 材料内嵌图片：列表按原比例显示（不再压成 96px 缩略图），点击可查看原图
+await page.goto(BASE + '#/question-bank')
+await page.waitForSelector('.page-title')
+await page.waitForTimeout(500)
+r.materialImageInjected = await page.evaluate(async () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 600
+  canvas.height = 400
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#3c7dfc'
+  ctx.fillRect(0, 0, 600, 400)
+  const src = canvas.toDataURL('image/png')
+  const { getById, put } = await import('/src/lib/db.ts')
+  const target = await getById('bank', 'ob-q-20261129-001')
+  if (!target) return false
+  await put('bank', { ...target, materialHtml: `<p><img src="${src}" alt="测试表格图"></p>`, updatedAt: Date.now() })
+  return true
+})
+await page.reload()
+await page.waitForSelector('.bank-item-material-rich img', { timeout: 8000 })
+await page.waitForTimeout(300)
+const materialImg = page.locator('.bank-item-material-rich img').first()
+const materialBox = await materialImg.boundingBox()
+r.materialImageDisplay = { w: Math.round(materialBox?.width ?? 0), h: Math.round(materialBox?.height ?? 0) }
+await materialImg.click()
+await page.waitForTimeout(200)
+r.materialLightbox = await page.locator('.be-lightbox').count()
+await page.keyboard.press('Escape')
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
@@ -344,6 +372,9 @@ const ok = r.workbench === 1
   && r.firstSetNosContinuous
   && r.yunnanNosContinuous
   && r.mistakeIndependence
+  && r.materialImageInjected
+  && r.materialImageDisplay.h > 200
+  && r.materialLightbox === 1
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0
