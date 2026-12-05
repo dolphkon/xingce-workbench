@@ -51,6 +51,34 @@ const questionParts = (item: QuizQuestion) => {
 
 const materialKeyOf = (value: string) => formatQuestionText(value).replace(/\s+/g, '')
 
+/** 题干+选项文本：用于判断图片题是否仍属于当前材料组 */
+const questionEvidence = (item: QuizQuestion) => {
+  const { stem } = questionParts(item)
+  const options = (item.options ?? []).join(' ')
+  return `${stem || item.title || ''} ${options}`
+}
+
+/** 题目自带图（如图表选择题）的显式提示：这类图片不能当成共用材料开新组 */
+const QUESTION_OWN_IMAGE_RE = /以下(折线|柱状|条形|饼|统计)?图|如下图|下图|图中|该图|如图所示|图中所示|下图所示/
+/** 明确依赖上一则材料的题：即使带图，题干仍属于当前组，图片多半是下一组的材料 */
+const PREVIOUS_MATERIAL_RE = /上述资料|以上资料|该资料|上述材料|以上材料/
+
+const bigrams = (value: string) => {
+  const clean = value.replace(/[\s，。；：、（）()【】\[\]{}“”".,%％~～—\-0-9A-Za-z]+/g, '')
+  const tokens = new Set<string>()
+  for (let i = 0; i < clean.length - 1; i += 1) tokens.add(clean.slice(i, i + 2))
+  return tokens
+}
+
+const overlapRatio = (evidence: string, context: string) => {
+  const a = bigrams(evidence)
+  const b = bigrams(context)
+  if (!a.size || !b.size) return 0
+  let shared = 0
+  a.forEach((token) => { if (b.has(token)) shared += 1 })
+  return shared / a.size
+}
+
 /** 资料分析分栏宽度拖拽的默认与边界比例（左栏占整组宽度的百分比） */
 const DEFAULT_MATERIAL_WIDTH = 51.2
 const MIN_MATERIAL_WIDTH = 22
@@ -63,6 +91,8 @@ interface MaterialBlock {
   /** 组首题的图片材料（如图表）：在左侧材料卡展示，题干卡不再重复渲染 */
   images: string[]
   indexes: number[]
+  /** 题库把下一组材料图错挂到本组末题时，隐藏这些题卡图，改到下一组材料卡展示 */
+  hiddenImageIndexes: number[]
 }
 
 /**
@@ -119,36 +149,82 @@ export default function PaperExamRunner({
     return groups
   }, [pool])
   // 资料分析共用材料题组：相邻同组题合并为「左材料 + 右题干」；只分组，不改变题目顺序。
-  // 真实题库中材料只挂在组首题（含图表图片），后续题干的 material 为空但同属一组，
-  // 因此以「连续资料分析 + 显式 materialGroupId 或组首材料」判定，空材料题继承上一组的材料。
+  // 真实题库常见三种情况：材料只挂组首题；下一组材料图错挂到上一组末题；题目自带图/广告图。
+  // 因此不把「有图片」直接当作开新组，而是结合题干语义与当前组上下文判断图片归属。
   const materialBlocks = useMemo(() => {
     const byStart = new Map<number, MaterialBlock>()
     let current: MaterialBlock | null = null
+    let currentContext = ''
+    let pendingImages: string[] = []
+    const startGroup = (index: number, block: MaterialBlock, evidence: string) => {
+      current = block
+      currentContext = evidence
+      byStart.set(index, block)
+    }
     pool.forEach((item, index) => {
-      if (item.type !== '资料分析') { current = null; return }
+      if (item.type !== '资料分析') {
+        current = null
+        currentContext = ''
+        pendingImages = []
+        return
+      }
       const { material } = questionParts(item)
       const keyText = materialKeyOf(material)
       const images = item.images ?? []
-      const hasMaterial = Boolean(keyText || item.materialHtml || images.length)
+      const evidence = questionEvidence(item)
       if (item.materialGroupId) {
         // 显式分组 ID 优先：同 ID 归到同组，跨 ID 或首次出现则开新组
         if (current && current.key === item.materialGroupId) {
           current.indexes.push(index)
+          currentContext += ` ${evidence}`
           return
         }
-        current = { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images, indexes: [index] }
-        byStart.set(index, current)
+        startGroup(index, { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
+        pendingImages = []
         return
       }
-      if (hasMaterial) {
-        // 带材料（文字/富文本/图片）的题开新组，后续空材料题继承
-        const key = `material:${keyText || `images:${index}`}`
-        current = { key, material, materialHtml: item.materialHtml || '', images, indexes: [index] }
-        byStart.set(index, current)
+      if (keyText || item.materialHtml) {
+        // 明确的文字/富文本材料才开新组；上一题错挂的图片也归入这一组
+        startGroup(index, { key: `material:${keyText || `html:${index}`}`, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
+        pendingImages = []
         return
       }
-      // 无材料、无组 ID 的资料分析题：归入当前连续组（继承组首材料）；否则按普通题处理
-      if (current) current.indexes.push(index)
+      if (images.length > 0 && current) {
+        // 题目自带图（如「以下折线图反映了…」）仍属于当前组，且不把该图当共用材料
+        if (QUESTION_OWN_IMAGE_RE.test(evidence)) {
+          current.indexes.push(index)
+          currentContext += ` ${evidence}`
+          return
+        }
+        // 题干明确依赖上一则材料，或与当前组话题高度重合：本题仍属当前组，
+        // 其图片大概率是下一组材料的错挂图，移到下一组材料卡展示。
+        const belongsToCurrent = PREVIOUS_MATERIAL_RE.test(evidence) || overlapRatio(evidence, currentContext) >= 0.32
+        if (belongsToCurrent) {
+          current.indexes.push(index)
+          current.hiddenImageIndexes.push(index)
+          currentContext += ` ${evidence}`
+          pendingImages = images
+          return
+        }
+        // 走到这里说明图片就是本组共用材料，开新组
+        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
+        pendingImages = []
+        return
+      }
+      if (pendingImages.length > 0) {
+        // 上一组末题的错挂图片，在这里作为本组材料落地
+        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: pendingImages, indexes: [index], hiddenImageIndexes: [] }, evidence)
+        pendingImages = []
+        return
+      }
+      if (current) {
+        current.indexes.push(index)
+        currentContext += ` ${evidence}`
+        return
+      }
+      if (images.length > 0) {
+        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images, indexes: [index], hiddenImageIndexes: [] }, evidence)
+      }
     })
     return byStart
   }, [pool])
@@ -393,10 +469,13 @@ export default function PaperExamRunner({
             {block.indexes.map((index) => {
               const own = pool[index].images ?? []
               // 与组首材料图完全相同（或为空）视为共用材料，题干卡不重复渲染；
-              // 题目自带独立图片（如柱状图选项）仍照常显示。
+              // 题库把下一组材料错挂到本题时，图片改到下一组材料卡展示；
+              // 没有「下图/折线图」等提示的广告/二维码图也不在题干卡重复渲染。
               const sharedImages = own.length === 0
+                || block.hiddenImageIndexes.includes(index)
                 || (block.images.length > 0 && own.length === block.images.length
                   && own.every((src, i) => src === block.images[i]))
+                || (own.length > 0 && !QUESTION_OWN_IMAGE_RE.test(questionEvidence(pool[index])))
               return renderQuestionCard(pool[index], index, true, sharedImages)
             })}
           </div>

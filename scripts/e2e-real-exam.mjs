@@ -168,8 +168,8 @@ r.backToHome = page.url()
 await page.locator('.op-home-quick-real').click()
 await page.waitForSelector('.qb-list-page', { timeout: 8000 })
 
-// 6. 点击套卷列表进入刷题详情
-await page.locator('.qb-list-item').first().click()
+// 6. 点击 2022 云南卷进入刷题详情（覆盖资料分析错挂图片场景）
+await page.locator('.qb-list-item', { hasText: '2022' }).first().click()
 await page.waitForSelector('.pe-topbar', { timeout: 8000 })
 await page.waitForTimeout(500)
 // 粉笔风顶栏：卷名显示且与题卡同宽，左侧倒计时/右侧工具组与答题区齐平
@@ -211,6 +211,23 @@ r.guideQuestionAlign = await page.evaluate(() => {
   if (!banner || !question) return null
   return { left: Math.round(banner.left - question.left), right: Math.round(banner.right - question.right) }
 })
+
+// 6.2 真实云南卷资料分析：错挂图片不得改变题目归属，86-100 题应分为三组
+r.realMaterialGroups = await page.evaluate(() => Array.from(document.querySelectorAll('.pe-material-group')).map((group) => ({
+  tabs: Array.from(group.querySelectorAll('.pe-group-tab')).map((el) => Number.parseInt((el.textContent || '').replace(/[^\d]/g, ''), 10)),
+  materialImages: group.querySelectorAll('.pe-material-images img').length,
+  materialText: (group.querySelector('.pe-material-text')?.textContent || '').replace(/\s+/g, '').slice(0, 40),
+})))
+r.realMaterialGroupTabs = r.realMaterialGroups.map((group) => group.tabs)
+await page.locator('.pe-material-group').first().scrollIntoViewIfNeeded()
+await page.waitForTimeout(200)
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-real-data-fixed.png' })
+await page.locator('.pe-material-group').nth(2).scrollIntoViewIfNeeded()
+await page.waitForTimeout(200)
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-real-data-fixed-99-100.png' })
+await page.locator('.pe-material-group').nth(2).locator('.pe-group-tab', { hasText: '99题' }).click()
+await page.waitForTimeout(200)
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-q99-own-image.png' })
 
 // 7. 答题卡：收起时固定在左下角，展开后四周与题目卡片对齐
 r.sheetClosedPos = await page.evaluate(() => {
@@ -334,9 +351,9 @@ const ok =
   && r.yunnanOnly.length > 0
   && r.yunnanOnly.every((t) => /云南/.test(t))
   && /online-practice$/.test(r.backToHome)
-  && /云南/.test(r.paperTitleAttr)
+  && /2022年云南/.test(r.paperTitleAttr)
   && r.runnerTitleVisible === 1
-  && /云南/.test(r.runnerTitleText)
+  && /2022年云南/.test(r.runnerTitleText)
   && !/在线练习/.test(r.runnerTitleText)
   && r.runnerWorkbenchTopbar === 0
   && r.runnerTopbarAlign?.contentLeft === 0
@@ -353,6 +370,11 @@ const ok =
   && r.pauseOverlayAfter === 0
   && r.guideQuestionAlign?.left === 0
   && r.guideQuestionAlign?.right === 0
+  && JSON.stringify(r.realMaterialGroupTabs) === JSON.stringify([[86, 87, 88, 89, 90], [91, 92, 93, 94, 95], [96, 97, 98, 99, 100]])
+  && r.realMaterialGroups[0]?.materialImages === 0
+  && /良种繁育基地/.test(r.realMaterialGroups[0]?.materialText || '')
+  && r.realMaterialGroups[1]?.materialImages === 1
+  && r.realMaterialGroups[2]?.materialImages === 1
   && r.sheetOpen === 1
   && r.sheetClosedPos?.cardLeftGap === 0
   && r.sheetClosedPos?.bottomGap === 0
