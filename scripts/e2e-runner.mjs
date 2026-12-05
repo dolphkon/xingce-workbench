@@ -17,6 +17,7 @@ const SCRIPTS = [
   'e2e-bank-seed.mjs',
   'e2e-bank-images-order.mjs',
   'e2e-material-group.mjs',
+  'e2e-material-boundaries.mjs',
   'e2e-bank-edit-sync.mjs',
   'e2e-editor-placeholder.mjs',
   'e2e-selection-stability.mjs',

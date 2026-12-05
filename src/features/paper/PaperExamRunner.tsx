@@ -49,19 +49,26 @@ const questionParts = (item: QuizQuestion) => {
   return { material, stem }
 }
 
-const materialKeyOf = (value: string) => formatQuestionText(value).replace(/\s+/g, '')
-
-/** 题干+选项文本：用于判断图片题是否仍属于当前材料组 */
+/** 题干+选项文本：用于判断题目是否仍属于当前材料组 */
 const questionEvidence = (item: QuizQuestion) => {
   const { stem } = questionParts(item)
   const options = (item.options ?? []).join(' ')
   return `${stem || item.title || ''} ${options}`
 }
 
-/** 题目自带图（如图表选择题）的显式提示：这类图片不能当成共用材料开新组 */
-const QUESTION_OWN_IMAGE_RE = /以下(折线|柱状|条形|饼|统计)?图|如下图|下图|图中|该图|如图所示|图中所示|下图所示/
 /** 明确依赖上一则材料的题：即使带图，题干仍属于当前组，图片多半是下一组的材料 */
-const PREVIOUS_MATERIAL_RE = /上述资料|以上资料|该资料|上述材料|以上材料/
+const PREVIOUS_MATERIAL_RE = /上述资料|以上资料|该资料|上述材料|以上材料|根据材料|根据所给材料/
+/** 题干里「一、根据所给材料，回答111~115题」这类题号段提示：下一题开启新组 */
+const MATERIAL_GROUP_HINT_RE = /回答\s*(\d+)\s*[~～-]\s*(\d+)\s*题/
+/** 材料指纹：只取文字/富文本材料，图片数据过脏（二维码、选项图、错挂图表）不能当边界 */
+const materialSignatureOf = (item: QuizQuestion) => {
+  const { material } = questionParts(item)
+  const text = material.replace(/\s+/g, '')
+  const html = (item.materialHtml ?? '').replace(/\s+/g, '')
+  return text || html ? `${text}|${html}` : ''
+}
+/** 一组资料分析题的常规数量：无显式材料信号时按 5 题兜底切组 */
+const MATERIAL_GROUP_SIZE = 5
 
 /** 资料分析分栏宽度拖拽的默认与边界比例（左栏占整组宽度的百分比） */
 const DEFAULT_MATERIAL_WIDTH = 51.2
@@ -132,75 +139,61 @@ export default function PaperExamRunner({
     })
     return groups
   }, [pool])
-  // 资料分析分组规则（粉笔口径）：材料就是分组边界，两个材料之间的题干全部属于前一个材料；
-  // 出现下一则材料才开启下一组。只分组，不改变题目顺序。
-  // 真实题库里「下一组材料」常错挂到上一组末题（如 90 题挂垃圾表、95 题挂绿化图），
-  // 这些题的题干仍写着「不能从上述资料推出的是」，故按题干语义留在当前组，
-  // 其图片暂存为下一组材料；题目自带图（「以下折线图…」）不算材料边界。
+  // 资料分析分组规则（粉笔口径）：材料是分组边界，一则材料后紧跟的若干题干都属于它；
+  // 直到下一则材料出现才结束上一组、开启新组。只分组，不改变题目顺序。
+  // 真实题库里材料字段的形态很杂：同一组多题重复携带同一段材料、下一组材料图错挂到
+  // 上一组末题、题目自带选项图/二维码图。因此按以下优先级判定新组：
+  // ①题号段提示（「回答111~115题」）；②显式 materialGroupId 变化；③满 5 题兜底；
+  // ④上一组末题错挂的材料图落地；⑤文字/富文本材料指纹变化（相同材料重复出现不拆组）。
+  // 题干写「上述资料」的题始终留在当前组，其携带图片暂存为下一组材料。
   const materialBlocks = useMemo(() => {
     const byStart = new Map<number, MaterialBlock>()
     let current: MaterialBlock | null = null
+    let currentSignature = ''
     let pendingImages: string[] = []
-    const startGroup = (index: number, block: MaterialBlock) => {
-      current = block
-      byStart.set(index, block)
-    }
     pool.forEach((item, index) => {
       if (item.type !== '资料分析') {
         current = null
+        currentSignature = ''
         pendingImages = []
         return
       }
       const { material } = questionParts(item)
-      const keyText = materialKeyOf(material)
       const images = item.images ?? []
       const evidence = questionEvidence(item)
-      const ownImage = images.length > 0 && QUESTION_OWN_IMAGE_RE.test(evidence)
+      const signature = materialSignatureOf(item)
+      const dependsOnPrevious = PREVIOUS_MATERIAL_RE.test(evidence)
+      // 「回答111~115题」写在上一题题干里，表示本题开启新组
+      const hint = index > 0 ? MATERIAL_GROUP_HINT_RE.exec(questionEvidence(pool[index - 1])) : null
+      const hintStartsGroup = Boolean(hint && Number(hint[1]) === (item.no ?? index + 1))
 
-      // ①题干依赖上一则材料：严格留在当前组，不因 any 字段被拆走。
-      // 携带的图片是下一组材料的错挂，暂存给下一题落地（100 题修复点）。
-      if (current && PREVIOUS_MATERIAL_RE.test(evidence)) {
-        current.indexes.push(index)
-        if (images.length && !ownImage) {
-          current.hiddenImageIndexes.push(index)
+      let isNewGroup = current === null
+      if (!isNewGroup && hintStartsGroup) isNewGroup = true
+      if (!isNewGroup && item.materialGroupId && item.materialGroupId !== current!.key) isNewGroup = true
+      if (!isNewGroup && current!.indexes.length >= MATERIAL_GROUP_SIZE) isNewGroup = true
+      if (!isNewGroup && pendingImages.length > 0 && !dependsOnPrevious) isNewGroup = true
+      // 题干写「上述资料」的题即便被补了材料字段，也仍属于上一组，不被指纹变化拆走
+      if (!isNewGroup && signature && currentSignature && signature !== currentSignature && !dependsOnPrevious) isNewGroup = true
+
+      if (isNewGroup) {
+        const block: MaterialBlock = {
+          key: item.materialGroupId || (signature ? `material:${signature}` : `group:${index}`),
+          material, materialHtml: item.materialHtml || '',
+          images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [],
+        }
+        current = block
+        currentSignature = signature
+        byStart.set(index, block)
+        pendingImages = []
+      } else {
+        current!.indexes.push(index)
+        // 题干依赖上一则材料却携带 1~2 张图：下一组的材料图被错挂到本组末题，
+        // 隐藏本卡图片，等下一题作为新组材料落地。
+        if (dependsOnPrevious && images.length > 0 && images.length <= 2) {
+          current!.hiddenImageIndexes.push(index)
           pendingImages = images
         }
-        return
       }
-      // ②题目自带图：不算材料边界，仍归当前组
-      if (current && ownImage) {
-        current.indexes.push(index)
-        return
-      }
-      // ③显式分组 ID：同 ID 归组，跨 ID / 首次出现开新组
-      if (item.materialGroupId) {
-        if (current && current.key === item.materialGroupId) {
-          current.indexes.push(index)
-          return
-        }
-        startGroup(index, { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] })
-        pendingImages = []
-        return
-      }
-      // ④文字/富文本材料：出现即开新组（上一题错挂图片归入本组材料）
-      if (keyText || item.materialHtml) {
-        startGroup(index, { key: `material:${keyText || `html:${index}`}`, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] })
-        pendingImages = []
-        return
-      }
-      // ⑤上一组末题暂存的材料图在本题落地，开启新组
-      if (pendingImages.length > 0) {
-        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: pendingImages, indexes: [index], hiddenImageIndexes: [] })
-        pendingImages = []
-        return
-      }
-      // ⑥纯图片材料：出现即开新组
-      if (images.length > 0) {
-        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images, indexes: [index], hiddenImageIndexes: [] })
-        return
-      }
-      // ⑦无材料的题干：归入当前连续组，等下一则材料出现再分组
-      if (current) current.indexes.push(index)
     })
     return byStart
   }, [pool])
@@ -444,14 +437,14 @@ export default function PaperExamRunner({
           <div className="pe-group-questions">
             {block.indexes.map((index) => {
               const own = pool[index].images ?? []
-              // 与组首材料图完全相同（或为空）视为共用材料，题干卡不重复渲染；
-              // 题库把下一组材料错挂到本题时，图片改到下一组材料卡展示；
-              // 没有「下图/折线图」等提示的广告/二维码图也不在题干卡重复渲染。
+              // 组首题图片已在左侧材料卡展示；与材料图完全相同的图属于共用材料；
+              // 题库把下一组材料错挂到本题时（hiddenImageIndexes），图片改到下一组材料卡。
+              // 其余题自带图（如折线选项图）照常在题干卡显示。
               const sharedImages = own.length === 0
+                || block.indexes[0] === index
                 || block.hiddenImageIndexes.includes(index)
                 || (block.images.length > 0 && own.length === block.images.length
                   && own.every((src, i) => src === block.images[i]))
-                || (own.length > 0 && !QUESTION_OWN_IMAGE_RE.test(questionEvidence(pool[index])))
               return renderQuestionCard(pool[index], index, true, sharedImages)
             })}
           </div>
