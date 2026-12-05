@@ -183,6 +183,8 @@ export interface LlmProgress { done: number; total: number; fraction: number; me
 export interface LlmBankQuestion {
   category: '单选题' | '多选题'
   module: string
+  /** 原文题号，防漏题锚点 */
+  no?: number
   material: string
   stem: string
   options: string[]
@@ -194,22 +196,23 @@ const BANK_SYSTEM_PROMPT = `你是公务员考试题库录入助手。用户会�
 要求：
 1. 只输出 JSON，不要输出任何解释文字或 Markdown 代码块标记。
 2. JSON 顶层结构为 {"questions":[{...}]}。
-3. 每道题**必须**用这些字段名（切勿用别名）：category、module、material、stem、options、answer、analysis。
+3. 每道题**必须**用这些字段名（切勿用别名）：category、module、no、material、stem、options、answer、analysis。
    - category：只能是"单选题"或"多选题"（答案含两个及以上字母即为多选题）。
    - module：只能是这六个之一——"政治理论""常识""言语理解""数量关系""判断推理""资料分析"，不确定填"常识"。
+   - no：该题在原文中的题号数字（如"42."填 42，"第 56 题"填 56）。**必须逐题如实填写，这是防止漏题的关键**；题号按部分重置时照原文填写即可。
    - material：设问句之前的背景材料原文。言语理解「片段阅读」题中，"对上述文段主旨概括准确的是："之前的整段文段必须放 material；资料分析的数据段落、判断推理的题干背景同理。没有材料才填空字符串。
-     **共用材料必须逐题重复**：资料分析一组 5 题共用同一份数据段落、片段阅读共用同一段文段时，这 5 道题的 material 都要各自完整写一遍，绝不能只在组内第一题写、后面几题留空——留空会导致后面几题脱离材料无法作答。原文里只印一次的材料，就是每道题 material 的内容。
+     **共用材料必须逐题重复**：资料分析一组 5 题共用同一份数据段落、片段阅读共用同一段文段时，这 5 道题的 material 都要各自完整写一遍，且字句完全一致（便于前端识别为共用材料并合并显示），绝不能只在组内第一题写、后面几题留空或改写——留空会导致后面几题脱离材料无法作答。原文里只印一次的材料，就是每道题 material 的内容。
    - stem：**只填设问句本身**（例如"对上述文段主旨概括准确的是："），绝不能把 material 的内容重复写进 stem。
    - options：长度恰好为4的字符串数组，依次对应 A/B/C/D，只填选项正文不带"A."前缀。OCR 常把四个选项挤在同一行（如"A.xx B.xx C.xx D.xx"），必须拆成4条，不能合并成一条。
    - answer：只根据原文标注（如"答案：B"或末尾答案表）回填，不要凭选项内容自行推断；找不到就填空字符串。
    - analysis：解析文本，没有则空字符串。
 4. 完整保留原文，不要臆造、不要概括或缩写；无法确定的字段留空字符串。
-5. **一题一拆**：题号可能挤在句中、从任意序号开始（如 42.）、或按部分重置（42 → 2 → 3）；每遇到一个题号必须新起一道题，绝不能把 13、14、15 等多道题粘进同一题的 material/stem。末尾答案表请回填到对应题目。
+5. **一题一拆，绝不漏题**：题号可能挤在句中、从任意序号开始（如 42.）、或按部分重置（42 → 2 → 3）；每遇到一个题号必须新起一道题，逐题输出、题号连续，绝不能把 13、14、15 等多道题粘进同一题，也不能跳过任何一个题号（如 55 之后必须紧跟 56，不能跳到 59）。末尾答案表请回填到对应题目。
 6. 图片 OCR 文字常混入试卷版式噪音：水印/乱码串（如「sT8AoIGNGkAO 复制必究」「一手最全…说题 | 岗信 biguo368」）、「XX版权所有」、密封线/装订线、条形码粘贴说明、考生须知/重要提示/注意事项条目、行内页码（「第X页 共Y页」）、分册标题（「第三部分 言语理解与表达」）、题量参考时间（「（共30题，参考时间：28分钟）」）。这些一律忽略，绝不能写进 material 或 stem；若与题目挤在同一行，只剥离噪音、保留题目正文。同一行被 OCR 重复识别两遍的内容只保留一次。
 7. 若文字不是试题，questions 返回空数组。
 8. 以下是已人工校正的标准示例，务必严格照此结构输出（注意 material/stem 的边界和4个独立选项）：
 输入：免密支付本质是技术进步对消费体验的重塑，但其健康发展必须建立在尊重消费者权利的基础之上。从多次跳转到“一键取消”，从信息隐蔽到公开透明，这不仅关乎每一位消费者的切身利益，更关系到市场健康与消费信心的可持续。只有构建起“事前告知—事中控制—事后补救”的全链条保障机制，才能使免密支付真正成为便利生活的工具，而非侵害权益的陷阱。对上述文段主旨概括准确的是：A.免密技术的主要风险是消费者信息不透明 B.免密技术健康发展需要兼顾技术进步与用户权益 C.一键取消功能是保障免密支付安全的核心 D.健全的全链条保障机制决定了免密支付的成败 答案：B
-输出：{"questions":[{"category":"单选题","module":"言语理解","material":"免密支付本质是技术进步对消费体验的重塑，但其健康发展必须建立在尊重消费者权利的基础之上。从多次跳转到“一键取消”，从信息隐蔽到公开透明，这不仅关乎每一位消费者的切身利益，更关系到市场健康与消费信心的可持续。只有构建起“事前告知—事中控制—事后补救”的全链条保障机制，才能使免密支付真正成为便利生活的工具，而非侵害权益的陷阱。","stem":"对上述文段主旨概括准确的是：","options":["免密技术的主要风险是消费者信息不透明","免密技术健康发展需要兼顾技术进步与用户权益","一键取消功能是保障免密支付安全的核心","健全的全链条保障机制决定了免密支付的成败"],"answer":"B","analysis":""}]}`
+输出：{"questions":[{"category":"单选题","module":"言语理解","no":42,"material":"免密支付本质是技术进步对消费体验的重塑，但其健康发展必须建立在尊重消费者权利的基础之上。从多次跳转到“一键取消”，从信息隐蔽到公开透明，这不仅关乎每一位消费者的切身利益，更关系到市场健康与消费信心的可持续。只有构建起“事前告知—事中控制—事后补救”的全链条保障机制，才能使免密支付真正成为便利生活的工具，而非侵害权益的陷阱。","stem":"对上述文段主旨概括准确的是：","options":["免密技术的主要风险是消费者信息不透明","免密技术健康发展需要兼顾技术进步与用户权益","一键取消功能是保障免密支付安全的核心","健全的全链条保障机制决定了免密支付的成败"],"answer":"B","analysis":""}]}`
 
 function normalizeBankQuestion(item: unknown): LlmBankQuestion {
   const obj = (item ?? {}) as Record<string, unknown>
@@ -233,10 +236,15 @@ function normalizeBankQuestion(item: unknown): LlmBankQuestion {
   const category: '单选题' | '多选题' = rawCategory.includes('多') || answer.length > 1 ? '多选题' : '单选题'
   const rawModule = String(obj.module ?? obj.type ?? '').trim()
   const MODULES = ['政治理论', '常识', '言语理解', '数量关系', '判断推理', '资料分析']
+  // 题号：模型可能返回数字或字符串，取其中合法正整数
+  const rawNo = obj.no ?? obj.number ?? obj.questionNo
+  const noMatch = String(rawNo ?? '').match(/\d{1,3}/)
+  const no = noMatch ? Number(noMatch[0]) : undefined
   // 模型输出统一经过确定性后处理：拆分文段/设问、切分单行选项、回填答案
   return refineBankQuestion({
     category,
     module: MODULES.includes(rawModule) ? rawModule : '常识',
+    no,
     material: String(obj.material ?? '').trim(),
     stem: String(obj.stem ?? obj.question ?? obj.title ?? '').trim(),
     options: ['A', 'B', 'C', 'D'].map((L) => byLetter[L] ?? ''),
@@ -326,9 +334,13 @@ export async function structureQuestionsForBank(
 ): Promise<LlmBankQuestion[]> {
   return runStructure<LlmBankQuestion>(
     text, BANK_SYSTEM_PROMPT, normalizeBankQuestion,
-    // 矫正后 stem 只剩设问句（如「下列说法正确的是：」），不能单独作为去重键，
-    // 否则多道同设问题会被误删；用材料 + 选项一起构成指纹。
-    (item) => `${item.material.slice(0, 80)}|${item.stem}|${item.options.join('|').slice(0, 100)}`,
+    // 去重键只用于剔除「完全相同的重复题」，绝不能误删共用材料的不同题。
+    // 旧键用 material 前 80 字，资料分析多题共用材料 + 设问雷同 + OCR 空选项时会被判重复而漏题
+    // （如 55 直接跳到 59）。新策略：有题号时按题号去重（原文题号唯一）；无题号时用
+    // 题干 + 完整选项 + 答案的指纹，且材料不参与——共用材料不该导致两道不同的题被合并。
+    (item) => item.no
+      ? `no:${item.no}`
+      : `q:${item.stem}|${item.options.join('|')}|${item.answer}`,
     signal, onProgress,
   )
 }

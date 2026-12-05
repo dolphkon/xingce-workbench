@@ -65,6 +65,8 @@ export default function QuestionBankPage() {
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
   const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
+  // 导出 PDF：把套卷题目渲染到独立打印区，调用浏览器打印（另存为 PDF）
+  const [printSet, setPrintSet] = useState<BankSet | null>(null)
   const [page, setPage] = useState(1)
   const pageSize = 20
 
@@ -142,6 +144,79 @@ export default function QuestionBankPage() {
   const paged = useMemo(
     () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
     [filtered, currentPage, pageSize],
+  )
+  // 资料分析等共用材料题：把列表中连续的同组题聚合为「材料区 + 多题干区」卡片，
+  // 材料只显示一次；数据仍逐题保留各自 material，其它页面零改动。
+  type BankRow = { kind: 'single'; item: BankQuestion } | { kind: 'group'; groupId: string; material: string; materialHtml?: string; items: BankQuestion[] }
+  const rows = useMemo<BankRow[]>(() => {
+    const out: BankRow[] = []
+    for (const item of paged) {
+      const gid = item.materialGroupId
+      if (gid) {
+        const last = out[out.length - 1]
+        if (last && last.kind === 'group' && last.groupId === gid) {
+          last.items.push(item)
+          continue
+        }
+        out.push({ kind: 'group', groupId: gid, material: item.material, materialHtml: item.materialHtml, items: [item] })
+      } else {
+        out.push({ kind: 'single', item })
+      }
+    }
+    return out
+  }, [paged])
+
+  // 材料区渲染（富文本内嵌图可点开灯箱）；共用材料组只在组头部渲染一次
+  const renderMaterial = (item: BankQuestion) => {
+    if (item.materialHtml) {
+      return (
+        <div
+          className="bank-item-material-rich"
+          dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }}
+          onClick={(event) => {
+            const target = event.target as HTMLElement
+            if (target.tagName === 'IMG') setMaterialImageSrc((target as HTMLImageElement).src)
+          }}
+        />
+      )
+    }
+    return item.material ? <div className="bank-item-material">{formatQuestionText(item.material)}</div> : null
+  }
+
+  // 单题主体：题头 +（材料）+ 原图 + 题干 + 选项 + 解析 + 操作。hideMaterial 用于共用材料组的题干子卡。
+  const renderQuestionBody = (item: BankQuestion, hideMaterial = false) => (
+    <>
+      <div className="bank-item-head">
+        {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
+        <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
+        {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
+        {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
+        <span className="spacer" />
+      </div>
+      {!hideMaterial && renderMaterial(item)}
+      {item.images.length > 0 && (
+        <QuestionImages images={item.images} altPrefix={`第 ${item.no ?? ''} 题`} variant="thumb" className="bank-item-images" />
+      )}
+      <div className="bank-item-stem">{formatQuestionText(item.stem)}</div>
+      <div className="bank-item-options">
+        {item.options.map((opt, i) => {
+          if (!opt) return null
+          const letter = String.fromCharCode(65 + i)
+          const correct = item.answer.toUpperCase().includes(letter)
+          return (
+            <div key={i} className="bank-option-row">
+              <span className={`bank-option-key${correct ? ' correct' : ''}`}>{letter}</span>
+              <span className="bank-option-text">{opt}</span>
+            </div>
+          )
+        })}
+      </div>
+      {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
+      <div className="bank-item-actions">
+        <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
+        <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
+      </div>
+    </>
   )
 
   // 模块分布统计（基于当前套卷，不受筛选影响）
@@ -259,6 +334,17 @@ export default function QuestionBankPage() {
     const existing = papers.find((p) => p.title === set.name) as Paper | undefined
     await put('papers', bankSetToPaper(set, existing))
     refreshPapers()
+  }
+
+  /** 导出套卷为 PDF：借浏览器打印对话框「另存为 PDF」，无新增依赖、中文与图片保真 */
+  const exportSetPdf = (set: BankSet) => {
+    setPrintSet(set)
+    // 等打印区渲染进 DOM 后再唤起打印，打印结束清理状态
+    window.setTimeout(() => {
+      window.print()
+      // 打印对话框关闭后再清理；留足时间避免对话框尚未渲染完打印区就消失
+      window.setTimeout(() => setPrintSet(null), 1000)
+    }, 120)
   }
 
   /** 从当前题库重建所有已发布套卷：校对/补题/种子合并后，保证刷题顺序与题库管理一致 */
@@ -542,6 +628,9 @@ export default function QuestionBankPage() {
                     <button className="qb-answer-btn" onClick={() => { setAnswerSetId(set.id); setAnswerManagerOpen(true) }} title="批量导入/导出该套卷答案">
                       <Icon name="check" size={12} /> 答案管理
                     </button>
+                    <button className="qb-pdf-btn" onClick={() => exportSetPdf(set)} title="导出该套卷为 PDF 文件">
+                      <Icon name="download" size={12} /> 导出PDF
+                    </button>
                     <button className="qb-delete-btn" onClick={() => void deleteSet(set)} title="删除该套卷及其下所有题目（不可恢复）">
                       <Icon name="trash" size={12} /> 删除套卷
                     </button>
@@ -579,55 +668,18 @@ export default function QuestionBankPage() {
                 ) : (
                   <>
                     <div className="bank-list">
-                {paged.map((item) => (
-                  <div className="bank-item" key={item.id}>
-                    <div className="bank-item-head">
-                      {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
-                      <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
-                      {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
-                      {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
-                      <span className="spacer" />
+                {rows.map((row) => row.kind === 'single' ? (
+                  <div className="bank-item" key={row.item.id}>{renderQuestionBody(row.item)}</div>
+                ) : (
+                  <div className="bank-shared-group" key={row.groupId}>
+                    <div className="bank-shared-material">
+                      <div className="bank-shared-material-label"><Icon name="layers" size={13} /> 共同材料（{row.items.length} 道题干共用）</div>
+                      {renderMaterial(row.items[0])}
                     </div>
-                    {item.materialHtml ? (
-                      <div
-                        className="bank-item-material-rich"
-                        dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }}
-                        onClick={(event) => {
-                          const target = event.target as HTMLElement
-                          if (target.tagName === 'IMG') setMaterialImageSrc((target as HTMLImageElement).src)
-                        }}
-                      />
-                    ) : item.material ? (
-                      <div className="bank-item-material">{formatQuestionText(item.material)}</div>
-                    ) : null}
-                    {/* Obsidian 同步过来的题目原图：此前只显示数量 chip，这里把缩略图真正渲染出来（点击可看大图） */}
-                    {item.images.length > 0 && (
-                      <QuestionImages
-                        images={item.images}
-                        altPrefix={`第 ${item.no ?? ''} 题`}
-                        variant="thumb"
-                        className="bank-item-images"
-                      />
-                    )}
-                    <div className="bank-item-stem">{formatQuestionText(item.stem)}</div>
-                    <div className="bank-item-options">
-                      {item.options.map((opt, i) => {
-                        if (!opt) return null
-                        const letter = String.fromCharCode(65 + i)
-                        // 正确项仅高亮字母圆圈（图4样式），行背景与其他区域一致
-                        const correct = item.answer.toUpperCase().includes(letter)
-                        return (
-                          <div key={i} className="bank-option-row">
-                            <span className={`bank-option-key${correct ? ' correct' : ''}`}>{letter}</span>
-                            <span className="bank-option-text">{opt}</span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                    {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
-                    <div className="bank-item-actions">
-                      <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
-                      <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
+                    <div className="bank-shared-stems">
+                      {row.items.map((q) => (
+                        <div className="bank-shared-stem" key={q.id}>{renderQuestionBody(q, true)}</div>
+                      ))}
                     </div>
                   </div>
                 ))}
@@ -815,6 +867,44 @@ export default function QuestionBankPage() {
 
       {materialImageSrc && (
         <ImageLightbox src={materialImageSrc} alt="材料图片" onClose={() => setMaterialImageSrc(null)} />
+      )}
+
+      {/* 导出 PDF：独立打印区，@media print 时只显示这里 */}
+      {printSet && (
+        <div className="qb-print-sheet">
+          <h1 className="qb-print-title">{printSet.name}</h1>
+          <div className="qb-print-meta">共 {printSet.count} 题 · 导出时间 {new Date().toLocaleString('zh-CN')}</div>
+          {(() => {
+            // 打印同样按共用材料分组：一段材料只印一次，下面列各题干
+            const sorted = [...printSet.questions].sort(compareByQuestionNo)
+            const blocks: { groupId?: string; material: string; items: BankQuestion[] }[] = []
+            for (const q of sorted) {
+              const last = blocks[blocks.length - 1]
+              if (q.materialGroupId && last && last.groupId === q.materialGroupId) { last.items.push(q); continue }
+              blocks.push({ groupId: q.materialGroupId, material: q.material, items: [q] })
+            }
+            return blocks.map((block) => (
+              <div className="qb-print-q" key={block.groupId ?? block.items[0].id}>
+                {block.groupId && <div className="qb-print-material-head">共同材料（{block.items.length} 题共用）</div>}
+                {block.material && <div className="qb-print-material">{formatQuestionText(block.material)}</div>}
+                {block.items.map((q) => (
+                  <div className="qb-print-stem-block" key={q.id}>
+                    <div className="qb-print-q-head">第 {q.no ?? '—'} 题（{q.category}）</div>
+                    {q.images.length > 0 && (
+                      <div className="qb-print-images">
+                        {q.images.map((src, idx) => <img key={idx} src={src} alt={`第 ${q.no ?? ''} 题图 ${idx + 1}`} />)}
+                      </div>
+                    )}
+                    <div className="qb-print-stem">{formatQuestionText(q.stem)}</div>
+                    <div className="qb-print-options">
+                      {q.options.map((opt, oi) => opt ? <div key={oi}>{String.fromCharCode(65 + oi)}. {formatQuestionText(opt)}</div> : null)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))
+          })()}
+        </div>
       )}
 
       {editingQuestion && (

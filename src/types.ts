@@ -447,6 +447,8 @@ export interface BankQuestion {
   source?: string
   /** 原文题号，供按题号批量导入答案与原题核对 */
   no?: number
+  /** 共用材料组 ID：资料分析等题型多道题干共用一段材料时，同组题打相同标记，列表合并显示为「材料区 + 多题干区」 */
+  materialGroupId?: string
   /** 二级题型（图形推理/定义判断/类比推理/逻辑判断等） */
   subModule?: string
   /** 来源 PDF 页码 */

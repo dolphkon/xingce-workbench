@@ -2908,3 +2908,48 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 @media (max-width: 860px) {
   .qb-set-item { margin-bottom: 0; }
 }
+
+/* ===== 套卷操作按钮 2×2 网格：推送/下架 · 答案管理 · 导出PDF · 删除套卷 ===== */
+.qb-set-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px; padding: 6px 10px 10px;
+}
+.qb-set-actions > button { flex: none; min-width: 0; justify-content: center; }
+.qb-pdf-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale)); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.qb-pdf-btn:hover { border-color: #3c7dfc; color: #3c7dfc; }
+
+/* 打印专用样式：导出 PDF 时隐藏应用界面，只显示套卷打印区 */
+.qb-print-sheet { display: none; }
+@media print {
+  body * { visibility: hidden !important; }
+  .qb-print-sheet, .qb-print-sheet * { visibility: visible !important; }
+  .qb-print-sheet { display: block !important; position: absolute; left: 0; top: 0; width: 100%; color: #000; font-size: 12px; line-height: 1.7; }
+  .qb-print-title { font-size: 20px; margin: 0 0 6px; }
+  .qb-print-meta { color: #555; font-size: 11px; margin-bottom: 18px; }
+  .qb-print-q { margin-bottom: 20px; break-inside: avoid; page-break-inside: avoid; }
+  .qb-print-q-head { font-weight: 700; margin-bottom: 6px; }
+  .qb-print-material { background: #f5f5f5; padding: 8px 10px; margin-bottom: 8px; white-space: pre-wrap; }
+  .qb-print-images img { max-width: 100%; max-height: 320px; object-fit: contain; margin: 4px 8px 4px 0; }
+  .qb-print-stem { margin-bottom: 8px; white-space: pre-wrap; }
+  .qb-print-options > div { margin: 2px 0; white-space: pre-wrap; }
+  @page { margin: 16mm; }
+}
+
+/* ===== 资料分析共用材料：共同材料区 + 多题干区 ===== */
+.bank-shared-group { border: 1px solid #dbe6ff; border-radius: 10px; background: #fff; margin-bottom: 14px; overflow: hidden; }
+.bank-shared-material { padding: 12px 16px; background: #f4f8ff; border-bottom: 1px solid #dbe6ff; }
+.bank-shared-material-label { display: inline-flex; align-items: center; gap: 5px; color: #3c7dfc; font-weight: 700; font-size: calc(12px * var(--font-scale)); margin-bottom: 6px; }
+.bank-shared-material .bank-item-material-rich,
+.bank-shared-material .bank-item-material { margin: 0; padding: 0; background: transparent; border: 0; }
+.bank-shared-stems { display: flex; flex-direction: column; }
+.bank-shared-stem { padding: 12px 16px; border-bottom: 1px dashed #e6ecf7; }
+.bank-shared-stem:last-child { border-bottom: 0; }
+.bank-shared-stem .bank-item-head { margin-bottom: 6px; }
+.qb-print-material-head { font-weight: 700; color: #333; margin-bottom: 4px; }
+.qb-print-stem-block { margin-top: 12px; break-inside: avoid; page-break-inside: avoid; }

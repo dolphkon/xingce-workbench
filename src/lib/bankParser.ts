@@ -61,7 +61,9 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
   for (const block of blocks) {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
     if (!lines.length) continue
-    // 去掉行首题号
+    // 提取行首题号后去掉，保留到 no 字段（防漏题锚点）
+    const noMatch = lines[0].match(/^(?:第\s*)?(\d{1,3})\s*[.．、]/)
+    const no = noMatch ? Number(noMatch[1]) : undefined
     lines[0] = lines[0].replace(/^(?:第\s*)?\d{1,3}\s*[.．、]\s*/, '')
     const stemLines: string[] = []
     const options = ['', '', '', '']
@@ -84,6 +86,7 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
       id: uid(),
       category,
       module: guessModule(stem),
+      no,
       material: '',
       stem,
       options,
@@ -97,15 +100,36 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
   return out
 }
 
+/**
+ * 把共用材料的多道题干标记为同一组：材料文本（去空白后）完全相同且非空、模块为资料分析时，
+ * 归到同一个 materialGroupId。列表据此把「共同材料区 + 不同题干区」合并展示，
+ * 数据仍逐题保留各自的 material，刷题页/套卷/错题库零改动。
+ */
+export function tagSharedMaterialGroups(questions: BankQuestion[]): BankQuestion[] {
+  const groupByMaterial = new Map<string, string>()
+  return questions.map((q) => {
+    const key = formatQuestionText(q.material).replace(/\s+/g, '')
+    if (!key || q.module !== '资料分析') return q
+    let groupId = groupByMaterial.get(key)
+    if (!groupId) {
+      groupId = `mat-${key.slice(0, 24)}-${key.length}`
+      groupByMaterial.set(key, groupId)
+    }
+    return { ...q, materialGroupId: groupId }
+  })
+}
+
 /** 把大模型结构化结果转为题库题目（每题唯一 ID） */
 function toBankQuestions(items: LlmBankQuestion[], images: string[]): BankQuestion[] {
   const now = Date.now()
-  return refineBankQuestions(items, loadStrategies())
-    .filter((q) => q.stem || q.options.some(Boolean))
+  const questions = refineBankQuestions(items, loadStrategies())
+    // 防漏题：题干被模型误并进材料时 stem 会空，但材料/选项仍有内容，不能因此丢弃整题
+    .filter((q) => q.stem || q.options.some(Boolean) || formatQuestionText(q.material))
     .map((q) => ({
       id: uid(),
       category: q.category,
       module: BANK_MODULES.includes(q.module as (typeof BANK_MODULES)[number]) ? q.module : '常识',
+      no: q.no,
       material: formatQuestionText(q.material),
       stem: formatQuestionText(q.stem),
       options: q.options.map((o) => formatQuestionText(o)),
@@ -115,6 +139,7 @@ function toBankQuestions(items: LlmBankQuestion[], images: string[]): BankQuesti
       createdAt: now,
       updatedAt: now,
     }))
+  return tagSharedMaterialGroups(questions)
 }
 
 /**

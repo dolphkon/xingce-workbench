@@ -6,7 +6,12 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const browser = await chromium.launch({ executablePath: CHROME, headless: true })
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const errors = []
-page.on('pageerror', (e) => errors.push(String(e)))
+// tesseract.js 的 OCR worker 从 CDN 懒加载，离线/受限网络下会报网络错误，与功能无关，过滤掉
+page.on('pageerror', (e) => {
+  const msg = String(e)
+  if (/tesseract|worker\.min\.js|importScripts/i.test(msg)) return
+  errors.push(msg)
+})
 
 await page.goto(BASE)
 // 清空题库与套卷缓存，从零开始
@@ -74,6 +79,10 @@ r.detailStartBtn = await page.getByRole('button', { name: /开始刷题/ }).coun
 r.answerModeBtn = await page.locator('.qb-answer-mode').count()
 r.setJsonBtn = (await page.locator('button').allTextContents()).filter((s) => /套卷\s*JSON/.test(s)).length
 r.deleteSetBtns = await page.locator('.qb-delete-btn').count()
+// 本轮：套卷操作区新增「导出PDF」，四个按钮 2×2 网格
+r.pdfBtnCount = await page.locator('.qb-pdf-btn').count()
+r.setActionsGrid = await page.locator('.qb-set-actions').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+r.setActionsBtnCount = await page.locator('.qb-set-actions').first().locator('button').count()
 r.commonCountText = await page.evaluate(() => /共\s*\d+\s*题/.test(document.querySelector('.filter-bar')?.textContent || ''))
 r.setIndexCount = await page.locator('.qb-set-index').count()
 r.setStatusCount = await page.locator('.qb-set-status').count()
@@ -366,6 +375,40 @@ await page.waitForSelector('.bank-item', { timeout: 8000 })
 await page.waitForTimeout(500)
 r.mergedCardImages = await page.locator('.bank-item').first().locator('.bank-item-images img').count()
 r.mergedCardMaterialImgs = await page.locator('.bank-item').first().locator('.bank-item-material-rich img').count()
+
+// 6.12 资料分析共用材料：同套卷两道同材料题合并为「共同材料区 + 多题干区」
+r.sharedGroupSetup = await page.evaluate(async () => {
+  const { listAll, put } = await import('/src/lib/db.ts')
+  const all = await listAll('bank')
+  // 明确取首套卷（四海公考2026下半年一期行测套题1）的前两题
+  const group = all.filter((q) => /四海公考2026下半年一期行测套题1/.test(q.source || '')).slice(0, 2)
+  if (group.length < 2) return false
+  const shared = 'E2E共用材料段落：某省2025年粮食产量同比增长百分之五，其中小麦产量三千万吨。'
+  const now = Date.now()
+  for (let i = 0; i < group.length; i++) {
+    await put('bank', {
+      ...group[i], module: '资料分析', material: shared, materialHtml: '',
+      materialGroupId: 'mat-e2e-shared-group', no: 60 + i,
+      stem: `E2E共用材料设问${i + 1}？`, options: ['甲', '乙', '丙', '丁'], answer: 'A', updatedAt: now,
+    })
+  }
+  return true
+})
+await page.reload()
+await page.waitForSelector('.bank-item', { timeout: 8000 })
+await page.waitForTimeout(500)
+// 用搜索词定位这两题，避免分页影响
+await page.locator('.qb-inline-search input').fill('E2E共用材料设问')
+await page.waitForTimeout(400)
+r.sharedGroupCount = await page.locator('.bank-shared-group').count()
+r.sharedMaterialLabel = await page.locator('.bank-shared-material-label').first().textContent().catch(() => '')
+r.sharedStemCount = await page.locator('.bank-shared-group .bank-shared-stem').count()
+// 材料只显示一次（分组材料区 1 处，题干子卡不再各自重复材料）
+r.sharedMaterialRenderCount = await page.evaluate(() => {
+  const all = Array.from(document.querySelectorAll('.bank-shared-material, .bank-shared-stem'))
+  return all.filter((el) => (el.textContent || '').includes('E2E共用材料段落')).length
+})
+await page.locator('.qb-inline-search input').fill('')
 r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
@@ -418,6 +461,9 @@ const ok = r.workbench === 1
   && r.answerModeBtn === 0
   && r.setJsonBtn === 0
   && r.deleteSetBtns >= 1
+  && r.pdfBtnCount >= 1
+  && r.setActionsGrid === 2
+  && r.setActionsBtnCount === 4
   && !r.commonCountText
   && r.setIndexCount >= 1
   && r.setStatusCount >= 1
@@ -469,6 +515,11 @@ const ok = r.workbench === 1
   && r.mergedSavedSplit.materialText === true
   && r.mergedCardImages === 1
   && r.mergedCardMaterialImgs === 0
+  && r.sharedGroupSetup
+  && r.sharedGroupCount === 1
+  && /共同材料/.test(r.sharedMaterialLabel)
+  && r.sharedStemCount === 2
+  && r.sharedMaterialRenderCount === 1
   && r.firstRunnerNo === '1.'
   && r.firstRunnerText === r.firstBankStem
   && r.errors.length === 0
