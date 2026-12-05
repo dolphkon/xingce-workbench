@@ -1394,3 +1394,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **②种子合并覆盖本地编辑**：`autoSyncOfficialBank()` 在题库为空时提前返回却未记录 `BANK_SEED_VERSION_KEY`，用户手动导入官方题库后刷新，种子合并把编辑过的题按原始种子内容写回（表现为「刷新后修改丢失」）。新增 `markSeedVersion()`，所有提前返回路径都记录签名；缓存为空时先回读 IndexedDB 再判断，避免误标。
 - **③已推送套卷内容不同步**：`rebuildPublishedPapers()` 仅按 id/title/图片数量判断变化，只改答案或解析时 Paper 不更新。新增 `quizContentKey()` 指纹覆盖题干/选项/答案/解析/模块/题号/图片，`bankSetToPaper()` 传入原试卷题作 base 保留收藏/页码等上下文。
 - **验证**：typecheck / test:refine（15+8+15）/ build / e2e-bank-sets 全绿；E2E 新增断言（种子版本已记录、保存后题号仍为「第 1 题」、解析编辑同时写入 bank 与 papers、刷新后仍在）；实测答案/解析只改也能同步到已推送套卷，1440/390px 无溢出、0 报错；截图 `bank-edit-saved-desktop.png`、`bank-edit-saved-mobile.png`。
+
+**再再再再再再再再再再再再再再再本轮（2026-12-05 08:xx · 恢复「全部」tab + 模块 tab 随套卷动态显示）**：用户要求「政治理论前面加『全部』按钮查看整套卷子；卷子不含政治理论时该 tab 不显示」。
+- **①恢复「全部」tab**：搜索框右侧、政治理论左侧新增 `.qb-module-tab`「全部」，角标为当前套卷总题数（如 130），默认选中；点击任一模块后点「全部」可回到整套卷视图。移除原「点击已选中 tab 切回全部」的隐式切换。
+- **②动态模块 tab**：`visibleModules = BANK_MODULES.filter(m => moduleStats 含 m)`，只渲染当前套卷真实包含的模块，顺序固定不随题数跳动；切换套卷时若当前 `moduleFilter` 在新套卷不存在则自动回「全部」。实测四海卷 7 个 tab（全部 130 + 六模块），云南卷 6 个 tab（全部 100 + 五模块，无政治理论）。
+- **验证**：typecheck / test:refine（15+8+15）/ build / e2e-bank-sets 全绿；E2E 新增断言（tab=7、「全部」首位且 aria-selected=true、云南卷无政治理论 tab、切回原卷恢复）；浏览器实测配色/选中态正常、1440/390px 无横向溢出、0 JS 报错；截图 `bank-tabs-all-desktop.png`、`bank-tabs-yunnan.png`、`bank-tabs-mobile.png`。

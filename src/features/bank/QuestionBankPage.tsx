@@ -24,8 +24,8 @@ const BANK_REGIONS = [
 ]
 // 年份按新→旧排列，覆盖 2027–2017
 const BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
-// 工具栏模块 tab：六大模块（「全部」入口已移除，点击已选中 tab 可切回全部）
-const MODULE_TABS = BANK_MODULES as readonly string[]
+// 模块 tab：「全部」+ 当前套卷实际包含的模块（见下方 visibleModules）
+const ALL_MODULE_TAB = '全部'
 
 interface FilterMeta { category: string; region: string; year: string }
 
@@ -144,6 +144,15 @@ export default function QuestionBankPage() {
     scopedItems.forEach((q) => map.set(q.module, (map.get(q.module) ?? 0) + 1))
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
   }, [scopedItems])
+  // tab 只展示当前套卷里真实存在的模块（顺序沿用六大模块，不随题数变化跳动）
+  const visibleModules = useMemo(
+    () => BANK_MODULES.filter((m) => moduleStats.some(([name]) => name === m)),
+    [moduleStats],
+  )
+  // 切换套卷后若原筛选模块在新套卷中不存在，自动回到「全部」，避免空列表
+  useEffect(() => {
+    if (moduleFilter !== ALL_MODULE_TAB && !visibleModules.some((m) => m === moduleFilter)) setModuleFilter(ALL_MODULE_TAB)
+  }, [moduleFilter, visibleModules])
 
   /** 统一更新待识别图片：同时同步 state 与 ref */
   const applyDraft = (next: DraftImage[]) => {
@@ -439,13 +448,23 @@ export default function QuestionBankPage() {
         </div>
       </div>
 
-      {/* 模块 tab：搜索框占据原「全部」位置，右侧为六大模块；再次点击已选中 tab 可切回全部 */}
+      {/* 模块 tab：搜索框 → 「全部」→ 当前套卷实际包含的模块 */}
       <div className="qb-module-tabs" role="tablist" aria-label="按模块筛选">
         <div className="search-box qb-inline-search">
           <Icon name="search" size={15} />
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索题干、材料、答案…" />
         </div>
-        {MODULE_TABS.map((m) => {
+        <button
+          type="button"
+          role="tab"
+          aria-selected={moduleFilter === ALL_MODULE_TAB}
+          className={`qb-module-tab${moduleFilter === ALL_MODULE_TAB ? ' active' : ''}`}
+          onClick={() => setModuleFilter(ALL_MODULE_TAB)}
+          title="查看当前套卷全部题目"
+        >
+          {ALL_MODULE_TAB} <span className="qb-module-tab-count">{scopedItems.length}</span>
+        </button>
+        {visibleModules.map((m) => {
           const count = moduleStats.find(([name]) => name === m)?.[1] ?? 0
           return (
             <button
@@ -454,8 +473,8 @@ export default function QuestionBankPage() {
               role="tab"
               aria-selected={moduleFilter === m}
               className={`qb-module-tab${moduleFilter === m ? ' active' : ''}`}
-              onClick={() => setModuleFilter((cur) => (cur === m ? '全部' : m))}
-              title="点击筛选该模块，再次点击显示全部"
+              onClick={() => setModuleFilter(m)}
+              title={`筛选${m}模块`}
             >
               {m} <span className="qb-module-tab-count">{count}</span>
             </button>

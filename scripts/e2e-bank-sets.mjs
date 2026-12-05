@@ -46,6 +46,8 @@ r.bankHeaderButtons = (await page.locator('.header-actions .btn').allTextContent
 // 模块筛选已由下拉改为 tab，工具栏不再有 select
 r.bankToolbarSelects = await page.locator('.filter-bar .select').count()
 r.moduleTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
+r.allTabText = (await page.locator('.qb-module-tab').first().textContent() || '').trim()
+r.allTabSelected = await page.locator('.qb-module-tab').first().getAttribute('aria-selected')
 // 本轮：搜索框内联到 tab 行的「全部」位置；移除「点击查看详情」与题卡来源文字
 r.inlineSearchInTabs = await page.locator('.qb-module-tabs .qb-inline-search input').count()
 r.sidebarHint = await page.locator('.qb-sidebar-hint').count()
@@ -91,6 +93,21 @@ r.emptySets = await page.locator('.qb-set-item').count()
 await page.locator('.qb-detail').getByRole('button', { name: /清空筛选/ }).click()
 await page.waitForTimeout(300)
 r.restoredSets = await page.locator('.qb-set-item').count()
+
+// 5.9 「全部」tab 可回到整套卷；云南卷没有政治理论 => 该 tab 隐藏，切回原卷恢复
+await page.locator('.qb-module-tab').nth(1).click()
+await page.waitForTimeout(200)
+r.moduleFilteredCount = await page.locator('.bank-item .chip-sub, .bank-item .chip-primary').count()
+await page.locator('.qb-module-tab').first().click()
+await page.waitForTimeout(200)
+r.allTabReselected = await page.locator('.qb-module-tab').first().getAttribute('aria-selected')
+await page.locator('.qb-set-main').nth(1).click()
+await page.waitForTimeout(300)
+r.yunnanTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
+r.yunnanHasPolitics = r.yunnanTabs.some((s) => /^政治理论/.test(s))
+await page.locator('.qb-set-main').first().click()
+await page.waitForTimeout(300)
+r.restoredTabs = (await page.locator('.qb-module-tab').allTextContents()).map((s) => s.trim())
 
 // 6. 点击推送到前台 → 出现「已前台」标记 + papers 缓存写入
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
@@ -222,10 +239,15 @@ const ok = r.workbench === 1
   && r.managementButtonsOnList === 0
   && r.bankHeaderButtons.length === 0
   && r.bankToolbarSelects === 0
-  && r.moduleTabs.length === 6
-  && !r.moduleTabs.some((s) => /^全部/.test(s))
+  && r.moduleTabs.length === 7
+  && /^全部/.test(r.moduleTabs[0])
+  && r.allTabSelected === 'true'
+  && r.allTabReselected === 'true'
   && r.moduleTabs.some((s) => /^政治理论/.test(s))
   && r.moduleTabs.some((s) => /^资料分析/.test(s))
+  && r.yunnanTabs.length === 6
+  && r.yunnanHasPolitics === false
+  && r.restoredTabs.some((s) => /^政治理论/.test(s))
   && r.inlineSearchInTabs === 1
   && r.sidebarHint === 0
   && r.sourceTexts === 0
