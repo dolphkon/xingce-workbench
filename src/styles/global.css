@@ -3178,13 +3178,40 @@ html[data-theme='dark'] .qb-list-status.todo { background: rgba(240, 140, 24, .1
 .qb-list-page .qb-list-topbar { top: 64px; }
 .qb-list-page .qb-filter-card { margin-bottom: 0; padding: 10px 16px 4px; border-radius: 12px; }
 .qb-list-page .qb-filter-row { border-bottom: 0; }
-.qb-list-page .qb-chip.qb-year-chip { min-width: 0; padding: 2px 10px; border-radius: 999px; font-size: calc(12.5px * var(--font-scale)); text-align: center; }
-.qb-list-page .qb-chip.qb-year-chip.active { padding: 2px 10px; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(60, 125, 252, .2); }
-.qb-list-page .qb-chip.qb-year-chip.unavailable { opacity: 1; color: #b7bec9; cursor: not-allowed; }
+/* 地区/年份 chip 对齐粉笔截图：未选中中性灰字、hover 仅变蓝字、选中蓝底白字（8px 圆角矩形） */
+.qb-list-page .qb-chip.qb-year-chip,
+.qb-list-page .qb-chip.qb-region-chip {
+  min-width: 0; padding: 4px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: #8a9095;
+  font-size: calc(12px * var(--font-scale)); font-weight: 400; text-align: center;
+}
+.qb-list-page .qb-chip.qb-year-chip:not(.active):not(.unavailable):hover,
+.qb-list-page .qb-chip.qb-region-chip:not(.active):hover {
+  background: transparent; color: #3c7dfc;
+}
+.qb-list-page .qb-chip.qb-year-chip.active,
+.qb-list-page .qb-chip.qb-year-chip.selected,
+.qb-list-page .qb-chip.qb-region-chip.active,
+.qb-list-page .qb-chip.qb-region-chip.selected {
+  padding: 4px 12px; border-radius: 8px;
+  background: #3c7dfc; color: #fff; font-weight: 700;
+  box-shadow: 0 2px 6px rgba(60, 125, 252, .22);
+}
+.qb-list-page .qb-chip.qb-year-chip.unavailable { opacity: 1; color: #c2c7cd; cursor: not-allowed; }
+.qb-list-page .qb-chip.qb-year-chip.unavailable:hover { background: transparent; color: #c2c7cd; }
 /* 考区行与年份行格式完全一致：标签 + 圆角 chip，默认推荐高亮 */
 .qb-list-page .qb-region-card { display: block; padding: 10px 16px 4px; border-radius: 12px; }
-.qb-list-page .qb-chip.qb-region-chip { min-width: 0; padding: 2px 10px; border-radius: 999px; font-size: calc(12.5px * var(--font-scale)); text-align: center; }
-.qb-list-page .qb-chip.qb-region-chip.active { padding: 2px 10px; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(60, 125, 252, .2); }
+/* 暗色主题保持粉笔蓝底白字，未选中项用中性灰 */
+html[data-theme='dark'] .qb-list-page .qb-chip.qb-year-chip,
+html[data-theme='dark'] .qb-list-page .qb-chip.qb-region-chip { color: #9aa3ae; }
+@media (max-width: 720px) {
+  .qb-list-page .qb-chip.qb-year-chip,
+  .qb-list-page .qb-chip.qb-region-chip { padding: 3px 8px; font-size: calc(12px * var(--font-scale)); }
+  .qb-list-page .qb-chip.qb-year-chip.active,
+  .qb-list-page .qb-chip.qb-year-chip.selected,
+  .qb-list-page .qb-chip.qb-region-chip.active,
+  .qb-list-page .qb-chip.qb-region-chip.selected { padding: 3px 10px; }
+}
 /* 返回箭头回到内容区内，与下方卡片左边缘对齐 */
 .qb-list-topbar-inner { gap: 6px; }
 .qb-list-back { position: static; transform: none; margin-left: 0; flex: none; }

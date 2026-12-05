@@ -1463,3 +1463,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **②资料分析分栏**：`PaperExamRunner.tsx` 对相邻同材料（`materialGroupId` 或材料文本归一值相同）的资料分析题分组，渲染为「左侧共同材料（sticky，支持富文本/内嵌图）+ 右侧题号 tab + 多题干卡片」；题号 tab 显示原文题号（如 2题/3题/4题），点击切换并滚动到对应题，仍可正常选项作答、标记、草稿；下拉按钮可展开题号列表。普通题与非共用材料题维持原竖向卡片。题面展示题号统一改为原文 `no`（缺失才用序号），答题卡与报告同步。
 - **E2E**：新增 `scripts/e2e-material-group.mjs` 并接入统一入口——断言旧快照按题库 no 重建为 1..8、材料字段保留、刷题题号顺序一致、两组资料分析分栏、题干不重复材料、tab 切换后作答、下拉展开、移动端无溢出；新增 `scripts/test-bank-order.mjs` 单测覆盖 no/order/时间戳优先级。同步修复三条历史 E2E 与当前数据/UI 的偏差：官方题库现为 430 题、题库列表计数改 `.qb-tab-count`/`.qb-module-tab`、题库图片顺序用例只预置四海 130 题避免 localStorage 配额、校对入口改为应存在。
 - **验证**：typecheck / test:refine（6+8+8+15+8+4+9+8）/ build / 全量 30 条 E2E 全绿；0 横向溢出、0 JS 报错；截图 `output/material-group-initial.png`、`output/material-group.png`、`output/material-group-mobile.png`。改动已同步发布副本并构建，线上发布等待用户当轮确认。
+
+**本轮（2026-12-05 15:2x · 地区/年份 chip 颜色对齐粉笔）**：用户反馈套卷列表的地区/年份颜色太浅，要求按粉笔截图优化——未选中灰字、hover 蓝字、选中蓝底白字，字号和颜色保持与粉笔一致。
+- **取色**：目标截图为 2x 图，主色为未选中 `#8a9095`（中性灰）、粉笔蓝 `#3c7dfc`、白字；选中蓝底约 8px 圆角矩形、逻辑字号约 14px。
+- **实现**：只在 `.qb-list-page` 作用域覆盖 `.qb-chip.qb-region-chip/.qb-year-chip`，不动题库管理页的 `.qb-chip`。未选中 `color:#8a9095`、透明底、`font-size: calc(12px * var(--font-scale))`（默认 scale=1.2 即 14.4px，与粉笔一致）；hover（`:not(.active):not(.unavailable)`）仅 `color:#3c7dfc`、背景保持透明；选中（`.active/.selected`）`background:#3c7dfc; color:#fff`、8px 圆角、`padding:4px 12px`；不可用年份 `#c2c7cd`；暗色主题未选中 `#9aa3ae`；≤720px 降为 12px 基准防溢出。
+- **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam.mjs` 新增三态断言（未选中 `rgb(138,144,149)`、hover `rgb(60,125,252)` 且背景透明、选中白字蓝底圆角 8px、字号>=13）；hover 断言等待 250ms 跨过 0.13s transition；全量 30/30 E2E 通过、0 报错；截图 `output/region-year-chips.png`。改动待同步发布副本与提交。

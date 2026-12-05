@@ -114,6 +114,24 @@ r.difficultyTexts = (await page.locator('.qb-list-main small').allTextContents()
 r.statusTexts = (await page.locator('.qb-list-status').allTextContents()).map((s) => s.trim())
 r.realExamHasYunnan = r.realExamTitles.some((t) => /云南/.test(t))
 
+// 地区/年份 chip 三态对齐粉笔：未选中中性灰字、hover 蓝字、选中蓝底白字（8px 圆角）
+r.chipIdleStyle = await page.locator('.qb-region-chip:not(.active)').first().evaluate((el) => {
+  const s = getComputedStyle(el)
+  return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, fontSize: parseFloat(s.fontSize) }
+})
+r.chipActiveStyle = await page.locator('.qb-region-chip.active').first().evaluate((el) => {
+  const s = getComputedStyle(el)
+  return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, fontSize: parseFloat(s.fontSize) }
+})
+const idleChip = page.locator('.qb-region-chip:not(.active)').first()
+await idleChip.hover()
+await page.waitForTimeout(250)
+r.chipHoverStyle = await idleChip.evaluate((el) => {
+  const s = getComputedStyle(el)
+  return { color: s.color, bg: s.backgroundColor }
+})
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/region-year-chips.png', clip: { x: 0, y: 90, width: 1280, height: 200 } })
+
 // 4. 年份筛选：顺序与后台一致；考区+年份联动，切考区后不可用年份回退推荐
 r.years = (await page.locator('.qb-year-chip').allTextContents()).map((s) => s.trim())
 r.activeYear = (await page.locator('.qb-year-chip.active').textContent() || '').trim()
@@ -289,6 +307,13 @@ const ok =
   && JSON.stringify(r.regions) === JSON.stringify(EXPECTED_REGIONS)
   && /qb-chip/.test(r.regionChipClass ?? '')
   && r.regionLabel === '地区'
+  && r.chipIdleStyle?.color === 'rgb(138, 144, 149)'
+  && r.chipHoverStyle?.color === 'rgb(60, 125, 252)'
+  && /rgba\(0, 0, 0, 0\)|transparent/.test(r.chipHoverStyle?.bg ?? '')
+  && r.chipActiveStyle?.color === 'rgb(255, 255, 255)'
+  && r.chipActiveStyle?.bg === 'rgb(60, 125, 252)'
+  && parseFloat(r.chipActiveStyle?.radius ?? '0') === 8
+  && r.chipIdleStyle?.fontSize >= 13
   && JSON.stringify(r.years) === JSON.stringify(EXPECTED_YEARS)
   && r.yearLabel === '年份'
   && r.activeYear === '推荐'
