@@ -1522,6 +1522,10 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-material-rich { font-size: calc(15px * var(--font-scale)); line-height: 2; color: var(--text); }
 .pe-material-rich p { margin: 0 0 10px; text-indent: 2em; }
 .pe-material-rich img { max-width: 100%; height: auto; border-radius: 6px; }
+/* 材料图表：组首题的图片在左侧材料卡展示，保持原比例完整可见 */
+.pe-material-images { margin-top: 12px; }
+.pe-material-images .question-image-item { margin-bottom: 10px; }
+.pe-material-images img { max-width: 100%; height: auto; border-radius: 6px; }
 /* 中间竖向折叠手柄：浅灰分隔条 + 白色圆角胶囊按钮（双竖线 chevron），随材料卡在首屏可见 */
 .pe-material-splitter {
   position: sticky; top: 12px; align-self: start;

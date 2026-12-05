@@ -54,12 +54,13 @@ export function bankQuestionToQuiz(b: BankQuestion, base?: QuizQuestion): QuizQu
     point: base?.point,
     hasImage: b.hasImage ?? b.images.length > 0,
     imageNote: b.imageNote ?? base?.imageNote,
-    // 题号与拆题顺序以题库为准，旧 Paper 快照不能覆盖拆题入库时的顺序与材料分组
-    no: b.no ?? base?.no,
-    order: b.order ?? base?.order,
-    material: b.material || (splitQuizTitle(base?.title ?? '').material) || undefined,
-    materialHtml: b.materialHtml || base?.materialHtml,
-    materialGroupId: b.materialGroupId || base?.materialGroupId,
+    // 题库是唯一真源：题号/顺序/材料字段一律以题库为准，旧 Paper 快照不得回退覆盖。
+    // 校对清空某字段时必须能真正清除，否则前台仍显示旧内容（编辑不生效）。
+    no: b.no,
+    order: b.order,
+    material: b.material || undefined,
+    materialHtml: b.materialHtml || undefined,
+    materialGroupId: b.materialGroupId || undefined,
     images: b.images,
     section: base?.section,
     page: base?.page,

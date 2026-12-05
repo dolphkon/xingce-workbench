@@ -8,6 +8,8 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const SET_NAME = 'E2E资料分析题组卷'
 const SHARED = 'E2E共同材料：2026年某省规模以上工业增加值同比增长百分之六，其中装备制造业增长百分之九，高技术制造业增长百分之十二。1—11月，全省固定资产投资同比增长百分之三点五，民间投资增长百分之四点一。'
 const OTHER = 'E2E另一段材料：某省2026年粮食总产量为三千万吨，同比增长百分之二。'
+// 1×1 红色 PNG，作为组首题的图表材料验证左侧材料卡渲染
+const CHART_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
 
 const now = Date.now()
 function q(no, module, material, stem, materialGroupId, answer = 'A') {
@@ -30,14 +32,16 @@ function q(no, module, material, stem, materialGroupId, answer = 'A') {
   }
 }
 
+// 模拟真实题库：材料只挂在组首题（含图片），后续题 material 为空、无 groupId，
+// 但连续资料分析仍应归为同一组（这是上一个需求"未生效"的根因场景）。
 const bank = [
   q(1, '常识', '', '第一题：下列哪项属于宪法规定的公民基本权利？'),
-  q(2, '资料分析', SHARED, '第二题：装备制造业增加值增速比规模以上工业高几个百分点？', 'e2e-mat-group-a', 'B'),
-  q(3, '资料分析', SHARED, '第三题：高技术制造业增加值增速约为多少？', 'e2e-mat-group-a', 'C'),
-  q(4, '资料分析', SHARED, '第四题：民间投资增速比固定资产投资高几个百分点？', 'e2e-mat-group-a', 'D'),
+  { ...q(2, '资料分析', SHARED, '第二题：装备制造业增加值增速比规模以上工业高几个百分点？', undefined, 'B'), images: [CHART_IMG] },
+  q(3, '资料分析', '', '第三题：高技术制造业增加值增速约为多少？', undefined, 'C'),
+  q(4, '资料分析', '', '第四题：民间投资增速比固定资产投资高几个百分点？', undefined, 'D'),
   q(5, '判断推理', '', '第五题：所有A都是B，以下哪项可以推出？'),
-  q(6, '资料分析', OTHER, '第六题：该省粮食总产量约为多少万吨？', 'e2e-mat-group-b'),
-  q(7, '资料分析', OTHER, '第七题：该省粮食产量同比增长多少？', 'e2e-mat-group-b', 'B'),
+  { ...q(6, '资料分析', OTHER, '第六题：该省粮食总产量约为多少万吨？', undefined), images: [] },
+  q(7, '资料分析', '', '第七题：该省粮食产量同比增长多少？', undefined, 'B'),
   q(8, '常识', '', '第八题：下列说法正确的是？'),
 ]
 
@@ -90,7 +94,7 @@ result.rebuiltOrder = await page.evaluate(() => {
   const p = papers.find((item) => item.title === 'E2E资料分析题组卷')
   return {
     nos: (p?.questions ?? []).map((item) => item.no),
-    materialFields: (p?.questions ?? []).filter((item) => Boolean(item.materialGroupId)).length,
+    materialFields: (p?.questions ?? []).filter((item) => Boolean(item.material)).length,
   }
 })
 
@@ -117,6 +121,8 @@ result.firstGroup = await page.evaluate(() => {
     collapseBtn: group?.querySelectorAll('.pe-material-collapse-btn').length ?? 0,
     materialIndent: textEl ? getComputedStyle(textEl).textIndent : '',
     materialShadow: card ? getComputedStyle(card).boxShadow : '',
+    materialImageCount: group?.querySelectorAll('.pe-material-images img').length ?? 0,
+    stemImageCount: group?.querySelectorAll('.pe-group-question .stem-images img').length ?? 0,
     rightStemHasMaterial: Array.from(group?.querySelectorAll('.pe-group-question .pe-q-text') ?? [])
       .some((el) => (el.textContent || '').includes('E2E共同材料')),
   }
@@ -174,11 +180,13 @@ await browser.close()
 
 const checks = [
   ['paper按题库题号重建', JSON.stringify(result.rebuiltOrder.nos) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8])],
-  ['材料字段随推送保留', result.rebuiltOrder.materialFields === 5],
+  ['材料字段随推送保留', result.rebuiltOrder.materialFields === 2],
   ['刷题题号顺序一致', JSON.stringify(result.runnerOrder) === JSON.stringify(['1.', '2.', '3.', '4.', '5.', '6.', '7.', '8.'])],
   ['资料分析题组分栏', result.groupCount === 2],
   ['首组材料只显示一份', result.firstGroup.questions === 3 && result.firstGroup.materialText.includes('E2E共同材料')],
   ['题干不再重复材料', result.firstGroup.rightStemHasMaterial === false],
+  ['图表材料移到左侧材料卡', result.firstGroup.materialImageCount === 1],
+  ['题干卡不重复材料图', result.firstGroup.stemImageCount === 0],
   ['左侧材料在右题干之前', result.firstGroup.leftRight >= 0 && result.firstGroup.leftRight < 24],
   ['粉笔竖向折叠手柄存在且可见', result.firstGroup.collapseBtn === 1 && result.firstGroup.splitterWidth === 14 && result.splitterVisible === true],
   ['材料正文首行缩进2字符', result.firstGroup.materialIndent !== 'normal' && parseFloat(result.firstGroup.materialIndent) > 0],

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
+import QuestionImages from '../../components/QuestionImages'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { getModuleGuide } from '../../lib/moduleGuide'
 import QuestionSketch from '../mistakes/QuestionSketch'
@@ -54,6 +55,8 @@ interface MaterialBlock {
   key: string
   material: string
   materialHtml: string
+  /** 组首题的图片材料（如图表）：在左侧材料卡展示，题干卡不再重复渲染 */
+  images: string[]
   indexes: number[]
 }
 
@@ -110,21 +113,37 @@ export default function PaperExamRunner({
     })
     return groups
   }, [pool])
-  // 资料分析共用材料题组：相邻同组题合并为「左材料 + 右题干」；只分组，不改变题目顺序
+  // 资料分析共用材料题组：相邻同组题合并为「左材料 + 右题干」；只分组，不改变题目顺序。
+  // 真实题库中材料只挂在组首题（含图表图片），后续题干的 material 为空但同属一组，
+  // 因此以「连续资料分析 + 显式 materialGroupId 或组首材料」判定，空材料题继承上一组的材料。
   const materialBlocks = useMemo(() => {
     const byStart = new Map<number, MaterialBlock>()
     let current: MaterialBlock | null = null
     pool.forEach((item, index) => {
+      if (item.type !== '资料分析') { current = null; return }
       const { material } = questionParts(item)
       const keyText = materialKeyOf(material)
-      if (item.type !== '资料分析' || !keyText) { current = null; return }
-      const key = item.materialGroupId || `material:${keyText}`
-      if (current && current.key === key) {
-        current.indexes.push(index)
+      const images = item.images ?? []
+      const hasMaterial = Boolean(keyText || item.materialHtml || images.length)
+      if (item.materialGroupId) {
+        // 显式分组 ID 优先：同 ID 归到同组，跨 ID 或首次出现则开新组
+        if (current && current.key === item.materialGroupId) {
+          current.indexes.push(index)
+          return
+        }
+        current = { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images, indexes: [index] }
+        byStart.set(index, current)
         return
       }
-      current = { key, material, materialHtml: item.materialHtml || '', indexes: [index] }
-      byStart.set(index, current)
+      if (hasMaterial) {
+        // 带材料（文字/富文本/图片）的题开新组，后续空材料题继承
+        const key = `material:${keyText || `images:${index}`}`
+        current = { key, material, materialHtml: item.materialHtml || '', images, indexes: [index] }
+        byStart.set(index, current)
+        return
+      }
+      // 无材料、无组 ID 的资料分析题：归入当前连续组（继承组首材料）；否则按普通题处理
+      if (current) current.indexes.push(index)
     })
     return byStart
   }, [pool])
@@ -220,7 +239,7 @@ export default function PaperExamRunner({
   }
 
   /** 单题卡片：普通题和资料分析题组共用，保证作答/标记/草稿行为一致 */
-  const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false) => {
+  const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false, hideImages = false) => {
     const options = visibleOptions(item)
     const chosen = answerFor(item)
     const { stem } = questionParts(item)
@@ -235,7 +254,7 @@ export default function PaperExamRunner({
             <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
           </span>
         </div>
-        <QuestionStem text={stem} answer={item.answer} images={item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
+        <QuestionStem text={stem} answer={item.answer} images={hideImages ? [] : item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
         {options.length > 0 ? (
           <div className="pe-options">
             {options.map((option) => (
@@ -275,6 +294,9 @@ export default function PaperExamRunner({
             <div className="pe-material-rich bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(block.materialHtml) }} />
           ) : (
             <div className="pe-material-text">{formatQuestionText(block.material)}</div>
+          )}
+          {block.images.length > 0 && (
+            <QuestionImages images={block.images} altPrefix="材料图片" className="pe-material-images" />
           )}
         </aside>
         <div className="pe-material-splitter">
@@ -318,7 +340,15 @@ export default function PaperExamRunner({
             )}
           </div>
           <div className="pe-group-questions">
-            {block.indexes.map((index) => renderQuestionCard(pool[index], index, true))}
+            {block.indexes.map((index) => {
+              const own = pool[index].images ?? []
+              // 与组首材料图完全相同（或为空）视为共用材料，题干卡不重复渲染；
+              // 题目自带独立图片（如柱状图选项）仍照常显示。
+              const sharedImages = own.length === 0
+                || (block.images.length > 0 && own.length === block.images.length
+                  && own.every((src, i) => src === block.images[i]))
+              return renderQuestionCard(pool[index], index, true, sharedImages)
+            })}
           </div>
         </div>
       </section>

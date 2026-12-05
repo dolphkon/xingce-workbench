@@ -1473,3 +1473,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **布局**：`PaperExamRunner` 的 `.pe-material-group` 改三列 grid `材料 | 竖向手柄 | 题干`（`1.05fr : 14px : 1fr`），新增 `collapsedMaterials` 按材料组 key 独立记忆折叠态；中间新增 `.pe-material-splitter`（sticky 视口高度、`#eef1f6` 竖条 + 白色圆角胶囊按钮内的双竖线 `.pe-collapse-grip`），点击折叠材料列（grid 收为 `0 14px 1fr`），再点恢复；材料卡 `min-height: min(560px, 100vh-88px)` 占满视口、正文 `text-indent: 2em`、去橙色 box-shadow。
 - **右侧 tab**：`.pe-group-tabs` 去灰底白卡外框改纯文字横排 + 底部分隔线；选中态粉笔蓝 `#3c7dfc` 加粗 + `::after` 短粗下划线（3px、蓝底），未选中 `#94a3b8`；题卡去橙色边框与选项外框，题号/单选题 chip/工具图标沿用；题干列表连续排列、题号 tab 点击滚动定位仍可作答。
 - **验证**：typecheck / test:refine / build / 全量 30/30 E2E 全绿；`e2e-material-group.mjs` 新增 6 条断言（手柄存在且滚动后可见、材料首行缩进、题卡无橙边、选中 tab 粉笔蓝+3px 下划线、材料折叠与恢复、左右列关系），18/18 通过；0 横向溢出、0 JS 报错；截图 `output/material-group-initial.png`、`material-group.png`、`material-group-mobile.png`；全量首次有 1 条编辑器用例抖动，单独复跑及全量复跑均通过。
+
+**本轮（2026-12-05 20:2x · 资料分析分栏修复 + 校对编辑自动同步）**：用户反馈上一轮资料分析排版在真实套卷（2024 云南卷）未生效，且题库管理校对编辑过的题需自动同步到前台题库模块。
+- **问题1 根因**：`PaperExamRunner` 的 `materialBlocks` 分组要求每道题 `material` 非空才成组，但真实题库中资料分析材料只挂组首题（含图表 `images`）、后续题 `material` 全为空，导致分组被打断、全部走普通卡片。另材料卡未渲染图片，图表留在题干卡重复显示。
+- **问题1 修复**：分组改为「连续资料分析 + 显式 `materialGroupId` 优先；无 ID 时以带材料（文字/富文本/图片）的组首题开新组，后续空材料题继承」；`MaterialBlock` 加 `images` 字段，左侧材料卡用 `QuestionImages` 展示图表（`.pe-material-images`）；题干卡新增 `hideImages`，对与组材料图完全相同（或空）的题隐藏图片、自带独立图（如柱状图选项）仍保留。
+- **问题2 根因**：`bankQuestionToQuiz` 用 `b.no ?? base.no` / `b.material || 旧 title 材料` 等回退逻辑，旧 Paper 快照会覆盖题库已清空/已改的字段，导致校对编辑（尤其清空材料/改题号）不生效。
+- **问题2 修复**：题号/顺序/材料字段一律以题库为准（`no/order` 直接取 b、`material/materialHtml/materialGroupId` 不再回退 base），保障 `rebuildPublishedPapers` 内容指纹比对能感知编辑并写回前台。
+- **验证**：typecheck / test:refine / build / 全量 31/31 E2E 全绿；`e2e-material-group.mjs` 测试数据改贴近真实（材料只挂组首题 + 图表图片），20/20 断言通过；新增 `e2e-bank-edit-sync.mjs`（双上下文模拟校对前后，8+ 断言覆盖清空材料/改题号/改题干/改答案同步）全绿；真实云南卷数据目视验收 `output/material-group-real-data.png`（左材料文字+2图表、中手柄、右 86-91 题 tab 与连续题干、0 报错）；0 横向溢出。改动待同步发布副本与提交。
