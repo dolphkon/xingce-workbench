@@ -154,10 +154,23 @@ await page.waitForSelector('.qb-list-page', { timeout: 8000 })
 await page.locator('.qb-list-item').first().click()
 await page.waitForSelector('.pe-topbar', { timeout: 8000 })
 await page.waitForTimeout(500)
-// 刷题页不再显示试卷标题与工作台导航条，试卷名仅保留在 data 属性用于导出/记录
+// 粉笔风顶栏：卷名显示且与题卡同宽，左侧倒计时/右侧工具组与答题区齐平
 r.runnerTitleVisible = await page.locator('.pe-title').count()
+r.runnerTitleText = (await page.locator('.pe-title').textContent() || '').trim()
 r.paperTitleAttr = (await page.locator('.pe-topbar').getAttribute('data-paper-title') || '').trim()
 r.runnerWorkbenchTopbar = await page.locator('.pe-workbench-topbar').count()
+r.runnerTopbarAlign = await page.evaluate(() => {
+  const inner = document.querySelector('.pe-topbar-inner')
+  const innerBox = inner?.getBoundingClientRect()
+  const question = document.querySelector('.pe-question')?.getBoundingClientRect()
+  const back = document.querySelector('.pe-topbar-inner .pe-icon')?.getBoundingClientRect()
+  const actions = document.querySelector('.pe-actions')?.getBoundingClientRect()
+  if (!inner || !innerBox || !question || !back || !actions) return null
+  const padLeft = parseFloat(getComputedStyle(inner).paddingLeft)
+  const padRight = parseFloat(getComputedStyle(inner).paddingRight)
+  return { contentLeft: Math.round(innerBox.left + padLeft - question.left), contentRight: Math.round(innerBox.right - padRight - question.right), backLeft: Math.round(back.left - question.left), actionsRight: Math.round(actions.right - question.right) }
+})
+r.actionLabels = (await page.locator('.pe-actions .pe-icon-label span').allTextContents()).map((s) => s.trim())
 // 内容区宽度放宽：题目卡片左右间隙明显小于旧 900px 口径
 r.questionWidth = await page.locator('.pe-question').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
 r.viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
@@ -184,8 +197,11 @@ r.guideQuestionAlign = await page.evaluate(() => {
 // 7. 答题卡：收起时固定在左下角，展开后四周与题目卡片对齐
 r.sheetClosedPos = await page.evaluate(() => {
   const sheet = document.querySelector('.pe-sheet')?.getBoundingClientRect()
-  return sheet ? { left: Math.round(sheet.left), bottomGap: Math.round(window.innerHeight - sheet.bottom) } : null
+  const question = document.querySelector('.pe-question')?.getBoundingClientRect()
+  return sheet ? { left: Math.round(sheet.left), bottomGap: Math.round(window.innerHeight - sheet.bottom), cardLeftGap: Math.round(sheet.left - question.left) } : null
 })
+r.sheetTabLabel = (await page.locator('.pe-sheet-tab-label').textContent() || '').trim()
+r.sheetTabHandle = await page.locator('.pe-sheet-tab-handle').count()
 await page.locator('.pe-sheet-tab').click()
 await page.waitForTimeout(300)
 r.sheetOpen = await page.locator('.pe-sheet.open').count()
@@ -275,8 +291,15 @@ const ok =
   && r.yunnanOnly.every((t) => /云南/.test(t))
   && /online-practice$/.test(r.backToHome)
   && /云南/.test(r.paperTitleAttr)
-  && r.runnerTitleVisible === 0
+  && r.runnerTitleVisible === 1
+  && /云南/.test(r.runnerTitleText)
+  && !/在线练习/.test(r.runnerTitleText)
   && r.runnerWorkbenchTopbar === 0
+  && r.runnerTopbarAlign?.contentLeft === 0
+  && r.runnerTopbarAlign?.contentRight === 0
+  && r.runnerTopbarAlign?.backLeft === 0
+  && r.runnerTopbarAlign?.actionsRight === 0
+  && JSON.stringify(r.actionLabels) === JSON.stringify(['设置', '下载'])
   && r.questionWidth >= Math.min(1180, r.viewportWidth - 48) - 2
   && r.runnerGuideCount >= 5
   && /题/.test(r.runnerGuideFirst)
@@ -289,6 +312,8 @@ const ok =
   && r.sheetOpen === 1
   && r.sheetClosedPos?.left === 0
   && r.sheetClosedPos?.bottomGap === 0
+  && r.sheetTabLabel === '答题卡'
+  && r.sheetTabHandle === 1
   && r.sheetAlign?.left === 0
   && r.sheetAlign?.right === 0
   && r.sheetAlign?.bottomGap === 0

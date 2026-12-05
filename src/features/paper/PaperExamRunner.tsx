@@ -222,28 +222,35 @@ export default function PaperExamRunner({
 
   const examClass = `practice-exam${dark ? ' practice-dark' : ''}`
 
-  // 导航条已移至套卷列表页，刷题页只保留练习工具栏；标题仅用于导出与记录
+  // 顶栏显示纯卷名（粉笔风），导出/记录仍用完整 title（含「在线练习（…）」外壳）
+  const displayTitle = title.startsWith('在线练习（') && title.endsWith('）')
+    ? title.slice('在线练习（'.length, -1)
+    : title
+
+  // 粉笔风顶栏：内容与题卡同宽（1180px 居中），左侧倒计时、中间卷名、右侧工具组
   const topbar = (
     <header className="pe-topbar" data-paper-title={title}>
-      <button className="pe-icon" onClick={() => setConfirmExit(true)} title="退出练习" aria-label="退出练习"><Icon name="back" size={18} /></button>
-      <div className="pe-timer">
-        <Icon name="clock" size={14} />
-        <span>{formatClock(elapsed)}</span>
-        {!reportOpen && (
-          <button onClick={() => setPaused((value) => !value)} title={paused ? '继续计时' : '暂停计时'} aria-label={paused ? '继续计时' : '暂停计时'}>
-            <Icon name={paused ? 'play' : 'pause'} size={14} />
-          </button>
-        )}
-      </div>
-      <div className="pe-title-spacer" />
-      <div className="pe-actions">
-        <button className="pe-icon" onClick={() => setSettingsOpen((value) => !value)} title="设置" aria-label="设置"><Icon name="settings" size={17} /></button>
-        <button className="pe-icon" onClick={download} title="下载练习题" aria-label="下载练习题"><Icon name="download" size={17} /></button>
-        {!reportOpen && (
-          <button className="pe-submit" onClick={() => setConfirmSubmit(true)} disabled={saving}>
-            <Icon name="check" size={14} /> {saving ? '交卷中…' : '交卷'}
-          </button>
-        )}
+      <div className="pe-topbar-inner">
+        <button className="pe-icon" onClick={() => setConfirmExit(true)} title="退出练习" aria-label="退出练习"><Icon name="back" size={18} /></button>
+        <div className="pe-timer">
+          <Icon name="clock" size={14} />
+          <span>{formatClock(elapsed)}</span>
+          {!reportOpen && (
+            <button onClick={() => setPaused((value) => !value)} title={paused ? '继续计时' : '暂停计时'} aria-label={paused ? '继续计时' : '暂停计时'}>
+              <Icon name={paused ? 'play' : 'pause'} size={14} />
+            </button>
+          )}
+        </div>
+        <div className="pe-title" title={displayTitle}>{displayTitle}</div>
+        <div className="pe-actions">
+          <button className="pe-icon pe-icon-label" onClick={() => setSettingsOpen((value) => !value)} title="设置" aria-label="设置"><Icon name="settings" size={17} /><span>设置</span></button>
+          <button className="pe-icon pe-icon-label" onClick={download} title="下载练习题" aria-label="下载练习题"><Icon name="download" size={17} /><span>下载</span></button>
+          {!reportOpen && (
+            <button className="pe-submit" onClick={() => setConfirmSubmit(true)} disabled={saving}>
+              <Icon name="check" size={14} /> {saving ? '交卷中…' : '交卷'}
+            </button>
+          )}
+        </div>
       </div>
       {settingsOpen && (
         <div className="pe-settings">
@@ -488,8 +495,8 @@ export default function PaperExamRunner({
       </div>
       <div className={`pe-sheet${sheetOpen ? ' open' : ''}`}>
         <button className="pe-sheet-tab" onClick={() => setSheetOpen((value) => !value)} aria-expanded={sheetOpen}>
-          <Icon name="list" size={15} /><span>答题卡</span><b>{activeIndex + 1}/{pool.length}</b>
-          <Icon name="chevron" size={14} style={{ transform: sheetOpen ? 'rotate(-90deg)' : 'rotate(90deg)' }} />
+          <span className="pe-sheet-tab-label">答题卡</span><b>{activeIndex + 1}/{pool.length}</b>
+          <span className="pe-sheet-tab-handle"><Icon name="chevron" size={14} style={{ transform: sheetOpen ? 'rotate(180deg)' : 'rotate(0deg)' }} /></span>
         </button>
         {sheetOpen && (
           <div className="pe-sheet-body">

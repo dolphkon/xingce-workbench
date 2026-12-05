@@ -730,6 +730,11 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
     - **答题卡定位**：`.practice-exam .pe-sheet` 收起时贴页面左下角（left/bottom 均 0，仅右上圆角），展开时宽度改为 `min(1180px, 100%-48px)` 与题目卡片完全同宽居中并贴底，四周（左右/底）与内容区对齐（E2E diff 全为 0）；按模块分组与状态图例不变。
     - **返回键对齐**：`.qb-list-back` 由 absolute 外挂（-34px）改为内容区内 flex 首项，与下方考区卡片左边缘精确对齐（1440/390 实测 diff=0）；标题紧随其后。
     - **考区行同年份格式**：`BankSetListPage` 考区行改为 `.qb-filter-card` + `.qb-filter-row` + `.qb-filter-label`（新增 `location` 位置图标 +「地区」）+ `qb-chip` 圆角 chip，与年份行显示格式完全一致，默认「推荐」高亮；E2E 新增地区标签、chip class、返回键对齐与答题卡四周对齐断言，全绿；截图 `output/fix3-*.png`。
+  - **刷题页 1:1 复刻粉笔（2026-12-05 14:0x，按 5 张截图）**：
+    - **顶栏**：`.pe-topbar-inner` 用 `max-width:1228px + padding 0 24px` 与题卡（1180px）左右边缘精确对齐；返回键在最左、倒计时紧随、纯卷名居中（`displayTitle` 剥离「在线练习（…）」外壳，导出/记录仍用完整 title）、右侧「设置/下载/交卷」带文字且与题卡右缘齐平（粉笔风 `pe-icon-label` 图标+文字同行，窄屏隐藏文字）。
+    - **答题卡**：入口改粉笔风「粗体答题卡 + 灰色 1/100 + 灰色圆角三角手柄」，收起贴左下角、展开面板高度由 62vh 收窄到 42vh（与题卡同宽居中贴底）；E2E 新增 `.pe-sheet-tab-label`/`.pe-sheet-tab-handle` 断言。
+    - **题卡文字**：`.pe-q-text.stem-with-category` 改 block 并隐藏题干前类别标签，题型标签只在题号行出现一次，题干顶格与题号对齐（实测 diff=0），与粉笔一致。
+    - **E2E**：`e2e-real-exam.mjs` 新增顶栏内容/返回键/工具组与题卡对齐（全 0）、纯卷名、设置下载文字标签、答题卡入口断言，全绿；typecheck/build/test:refine 通过，1440/390 无溢出 0 报错；截图 `output/fenbi-final-desktop.png`、`fenbi-sheet-open.png`、`fenbi-runner-mobile.png`。
 - **题型题量口径**：专项卡片显示本地题库真实题量（无题时显示 0）；近5年题型目录为内置展示口径（言语 6 / 判断 5 / 数量 8 / 资料 7 类），筛选仅对目录题量做确定性折算，不代表本地题库题量。
 - **E2E 调整**：`e2e-bank-sets.mjs` 的「刷题列表无管理工具」断言从整页收敛到 `.op-set-list` 内——首页顶部的「智能组卷」入口是设计稿占位（点击提示开发中），不属于套卷管理工具；原有「推送→进入答题→退出回列表」链路保持全绿。
 
