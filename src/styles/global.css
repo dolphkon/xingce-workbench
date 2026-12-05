@@ -1494,17 +1494,18 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-q-foot span { display: inline-flex; align-items: center; gap: 4px; }
 .pe-foot-mark { color: var(--accent); }
 
-/* ===== 资料分析一材料多题：1:1 复刻粉笔「左材料 | 竖向折叠手柄 | 右题干 tab」布局 ===== */
+/* ===== 资料分析一材料多题：1:1 复刻粉笔「左材料 | 可拖拽竖向手柄 | 右题干 tab」布局 ===== */
+/* 整组固定高度，左右两栏底部齐平；宽度由 --pe-material-width 控制，右栏占剩余宽度 */
 .pe-material-group {
   max-width: 1180px; margin: 0 auto 16px;
-  display: grid; grid-template-columns: minmax(0, 1.05fr) 14px minmax(0, 1fr);
+  height: min(560px, calc(100vh - 88px));
+  display: grid; grid-template-columns: var(--pe-material-width, 51.2%) 14px minmax(0, 1fr);
   gap: 0; align-items: stretch;
 }
-/* 左侧材料卡：白底细框、浅蓝「材料」标签、正文首行缩进，无橙色装饰 */
+/* 左侧材料卡：高度固定，材料超长时自身滚动，不随右侧题目拉长 */
 .pe-material-pane {
-  position: sticky; top: 12px; min-width: 0; align-self: start;
-  min-height: min(560px, calc(100vh - 88px));
-  max-height: calc(100vh - 88px); overflow-y: auto;
+  min-width: 0; height: 100%; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
   padding: 14px 18px 18px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
@@ -1526,10 +1527,9 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-material-images { margin-top: 12px; }
 .pe-material-images .question-image-item { margin-bottom: 10px; }
 .pe-material-images img { max-width: 100%; height: auto; border-radius: 6px; }
-/* 中间竖向折叠手柄：浅灰分隔条 + 白色圆角胶囊按钮（双竖线 chevron），随材料卡在首屏可见 */
+/* 中间竖向手柄：浅灰分隔条贯穿全高，白色胶囊按钮可拖动调宽、点击折叠 */
 .pe-material-splitter {
-  position: sticky; top: 12px; align-self: start;
-  height: min(560px, calc(100vh - 88px));
+  height: 100%; align-self: stretch;
   display: flex; align-items: center; justify-content: center;
   background: linear-gradient(to right, transparent 0 38%, #eef1f6 38% 62%, transparent 62%);
 }
@@ -1539,23 +1539,29 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   display: grid; place-items: center;
   border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface); color: var(--text-light);
-  cursor: pointer; box-shadow: 0 1px 4px rgba(15, 23, 42, .08);
+  cursor: col-resize; touch-action: none; user-select: none;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .08);
 }
 .pe-material-collapse-btn:hover { color: var(--primary); border-color: var(--primary); }
+.pe-material-collapse-btn:active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(60, 125, 252, .16); }
 /* 粉笔双竖线手柄图标 */
 .pe-collapse-grip { display: block; width: 8px; height: 12px; border-left: 2px solid #b8c0cc; border-right: 2px solid #b8c0cc; }
 .pe-material-collapse-btn:hover .pe-collapse-grip { border-color: var(--primary); }
 /* 折叠态：材料列收窄到 0、手柄保留在左侧 */
 .pe-material-group.material-collapsed { grid-template-columns: 0 14px minmax(0, 1fr); }
 .pe-material-group.material-collapsed .pe-material-pane { padding: 0; border-width: 0; overflow: hidden; opacity: 0; pointer-events: none; }
-/* 右侧题干区 */
-.pe-questions-pane { min-width: 0; }
+/* 右侧题干区：与左栏等高，题号 tab 固定在卡内顶部，题目在卡内独立滚动 */
+.pe-questions-pane {
+  min-width: 0; height: 100%; min-height: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+}
 .pe-group-tabs {
-  position: sticky; top: 12px; z-index: 4;
+  position: relative; z-index: 4; flex: 0 0 auto;
   display: flex; align-items: center; gap: 8px;
-  padding: 0 2px 8px; margin-bottom: 4px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  padding: 12px 16px 8px; margin: 0;
+  background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .pe-group-tab-list {
   display: flex; align-items: center; gap: 4px;
@@ -1594,9 +1600,17 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   color: var(--text); font-size: calc(12px * var(--font-scale)); cursor: pointer;
 }
 .pe-group-tab-dropdown button:hover { background: var(--primary-light); color: var(--primary); }
-.pe-group-questions { display: flex; flex-direction: column; gap: 0; }
+.pe-group-questions {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 0;
+  padding: 0 16px 8px;
+}
+.pe-material-pane::-webkit-scrollbar,
+.pe-group-questions::-webkit-scrollbar { width: 6px; }
+.pe-material-pane::-webkit-scrollbar-thumb,
+.pe-group-questions::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; }
 .pe-group-questions .pe-question {
-  max-width: none; margin: 0; padding: 16px 2px 18px; scroll-margin-top: 62px;
+  max-width: none; margin: 0; padding: 16px 2px 18px; scroll-margin-top: 8px;
   border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
   box-shadow: none; background: transparent;
 }
@@ -1604,12 +1618,13 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-group-question .pe-q-text { font-size: calc(15px * var(--font-scale)); line-height: 1.8; }
 .pe-group-question .pe-options { margin-top: 10px; padding: 0; border: 0; }
 @media (max-width: 900px) {
-  .pe-material-group { grid-template-columns: minmax(0, 1fr); }
+  .pe-material-group { height: auto; grid-template-columns: minmax(0, 1fr); }
   .pe-material-group.material-collapsed { grid-template-columns: minmax(0, 1fr); }
-  .pe-material-pane { position: static; max-height: none; }
+  .pe-material-pane, .pe-questions-pane { height: auto; max-height: none; overflow: visible; }
   .pe-material-group.material-collapsed .pe-material-pane { display: none; }
-  .pe-material-splitter { height: 14px; }
-  .pe-group-tabs { top: 0; }
+  .pe-material-splitter { height: 14px; align-self: stretch; }
+  .pe-group-tabs { padding: 12px; }
+  .pe-group-questions { overflow: visible; padding: 0 12px 8px; }
   .pe-group-tab-dropdown { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 .pe-bottom-space { height: 250px; }

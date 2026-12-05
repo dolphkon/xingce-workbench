@@ -6,7 +6,9 @@ import { chromium } from 'playwright-core'
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SET_NAME = 'E2E资料分析题组卷'
-const SHARED = 'E2E共同材料：2026年某省规模以上工业增加值同比增长百分之六，其中装备制造业增长百分之九，高技术制造业增长百分之十二。1—11月，全省固定资产投资同比增长百分之三点五，民间投资增长百分之四点一。'
+const LONG_MATERIAL_TAIL = '（材料续）分行业看，装备制造业增加值增长百分之九点二，高技术制造业增长百分之十二点四，消费品制造业增长百分之四点八；分所有制看，国有控股企业增长百分之五点一，股份制企业增长百分之六点八，外商及港澳台商投资企业增长百分之三点二。'.repeat(4)
+const SHARED = 'E2E共同材料：2026年某省规模以上工业增加值同比增长百分之六，其中装备制造业增长百分之九，高技术制造业增长百分之十二。1—11月，全省固定资产投资同比增长百分之三点五，民间投资增长百分之四点一。' + LONG_MATERIAL_TAIL
+const LONG_STEM_SUFFIX = '（请结合上图逐年核对后再作答。）'.repeat(5)
 const OTHER = 'E2E另一段材料：某省2026年粮食总产量为三千万吨，同比增长百分之二。'
 // 1×1 红色 PNG，作为组首题的图表材料验证左侧材料卡渲染
 const CHART_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
@@ -36,9 +38,9 @@ function q(no, module, material, stem, materialGroupId, answer = 'A') {
 // 但连续资料分析仍应归为同一组（这是上一个需求"未生效"的根因场景）。
 const bank = [
   q(1, '常识', '', '第一题：下列哪项属于宪法规定的公民基本权利？'),
-  { ...q(2, '资料分析', SHARED, '第二题：装备制造业增加值增速比规模以上工业高几个百分点？', undefined, 'B'), images: [CHART_IMG] },
-  q(3, '资料分析', '', '第三题：高技术制造业增加值增速约为多少？', undefined, 'C'),
-  q(4, '资料分析', '', '第四题：民间投资增速比固定资产投资高几个百分点？', undefined, 'D'),
+  { ...q(2, '资料分析', SHARED, '第二题：装备制造业增加值增速比规模以上工业高几个百分点？' + LONG_STEM_SUFFIX, undefined, 'B'), images: [CHART_IMG] },
+  q(3, '资料分析', '', '第三题：高技术制造业增加值增速约为多少？' + LONG_STEM_SUFFIX, undefined, 'C'),
+  q(4, '资料分析', '', '第四题：民间投资增速比固定资产投资高几个百分点？' + LONG_STEM_SUFFIX, undefined, 'D'),
   q(5, '判断推理', '', '第五题：所有A都是B，以下哪项可以推出？'),
   { ...q(6, '资料分析', OTHER, '第六题：该省粮食总产量约为多少万吨？', undefined), images: [] },
   q(7, '资料分析', '', '第七题：该省粮食产量同比增长多少？', undefined, 'B'),
@@ -128,7 +130,25 @@ result.firstGroup = await page.evaluate(() => {
   }
 })
 
-// 滚动到资料分析组，模拟用户实际查看时的视图（手柄 sticky 在视口中部可见）
+// 左右两栏等高、底部齐平；左栏材料与右栏题目各自独立滚动
+result.layout = await page.locator('.pe-material-group').first().evaluate((el) => {
+  const left = el.querySelector('.pe-material-pane')
+  const right = el.querySelector('.pe-questions-pane')
+  const questions = el.querySelector('.pe-group-questions')
+  const lr = left.getBoundingClientRect()
+  const rr = right.getBoundingClientRect()
+  return {
+    topDiff: Math.round(Math.abs(lr.top - rr.top)),
+    bottomDiff: Math.round(Math.abs(lr.bottom - rr.bottom)),
+    heightDiff: Math.round(Math.abs(lr.height - rr.height)),
+    leftOverflowY: getComputedStyle(left).overflowY,
+    rightOverflowY: getComputedStyle(questions).overflowY,
+    leftScrollable: left.scrollHeight > left.clientHeight + 2,
+    rightScrollable: questions.scrollHeight > questions.clientHeight + 2,
+  }
+})
+
+// 滚动到资料分析组，模拟用户实际查看时的视图（手柄在视口中部可见）
 await page.locator('.pe-material-group').first().scrollIntoViewIfNeeded()
 await page.waitForTimeout(200)
 result.splitterVisible = await page.locator('.pe-material-group').first().locator('.pe-material-collapse-btn').evaluate((el) => {
@@ -153,6 +173,23 @@ result.thirdTabAnswered = await page.locator('.pe-material-group').first().locat
 await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
 result.dropdownCount = await page.locator('.pe-material-group').first().locator('.pe-group-tab-dropdown button').count()
 await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
+
+// 中间手柄拖拽：向右拖动后左栏变宽、右栏等比变窄，且不会被误判为折叠点击
+const readGroupWidths = () => page.locator('.pe-material-group').first().evaluate((el) => ({
+  left: Math.round(el.querySelector('.pe-material-pane').getBoundingClientRect().width),
+  right: Math.round(el.querySelector('.pe-questions-pane').getBoundingClientRect().width),
+  collapsed: el.classList.contains('material-collapsed'),
+}))
+result.widthBeforeDrag = await readGroupWidths()
+const dragButton = page.locator('.pe-material-group').first().locator('.pe-material-collapse-btn')
+const dragBox = await dragButton.boundingBox()
+await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2)
+await page.mouse.down()
+await page.mouse.move(dragBox.x + dragBox.width / 2 + 90, dragBox.y + dragBox.height / 2, { steps: 6 })
+await page.mouse.up()
+await page.waitForTimeout(150)
+result.widthAfterDrag = await readGroupWidths()
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-resized.png' })
 
 // 材料折叠手柄：点击后材料列收窄、题目列变宽，再次点击恢复
 result.beforeCollapseWidth = await page.locator('.pe-material-group').first().locator('.pe-material-pane').evaluate((el) => Math.round(el.getBoundingClientRect().width))
@@ -189,6 +226,10 @@ const checks = [
   ['题干卡不重复材料图', result.firstGroup.stemImageCount === 0],
   ['左侧材料在右题干之前', result.firstGroup.leftRight >= 0 && result.firstGroup.leftRight < 24],
   ['粉笔竖向折叠手柄存在且可见', result.firstGroup.collapseBtn === 1 && result.firstGroup.splitterWidth === 14 && result.splitterVisible === true],
+  ['左右两栏等高且底部齐平', result.layout.topDiff <= 1 && result.layout.bottomDiff <= 1 && result.layout.heightDiff <= 1],
+  ['左栏固定高度并独立滚动', result.layout.leftOverflowY === 'auto' && result.layout.leftScrollable === true],
+  ['右栏题目独立滚动', result.layout.rightOverflowY === 'auto' && result.layout.rightScrollable === true],
+  ['手柄拖拽等比调节左右宽度', result.widthAfterDrag.left - result.widthBeforeDrag.left > 60 && result.widthBeforeDrag.right - result.widthAfterDrag.right > 50 && Math.abs((result.widthAfterDrag.left + result.widthAfterDrag.right) - (result.widthBeforeDrag.left + result.widthBeforeDrag.right)) <= 3 && result.widthAfterDrag.collapsed === false],
   ['材料正文首行缩进2字符', result.firstGroup.materialIndent !== 'normal' && parseFloat(result.firstGroup.materialIndent) > 0],
   ['题卡无橙色描边', result.firstGroup.materialShadow === 'none' || !/255, 139, 92/.test(result.firstGroup.materialShadow)],
   ['选中tab粉笔蓝+短下划线', result.activeTabStyle?.color === 'rgb(60, 125, 252)' && parseFloat(result.activeTabStyle?.underline ?? '0') >= 2],

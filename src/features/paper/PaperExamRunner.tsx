@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
 import QuestionImages from '../../components/QuestionImages'
@@ -50,6 +50,11 @@ const questionParts = (item: QuizQuestion) => {
 }
 
 const materialKeyOf = (value: string) => formatQuestionText(value).replace(/\s+/g, '')
+
+/** 资料分析分栏宽度拖拽的默认与边界比例（左栏占整组宽度的百分比） */
+const DEFAULT_MATERIAL_WIDTH = 51.2
+const MIN_MATERIAL_WIDTH = 22
+const MAX_MATERIAL_WIDTH = 78
 
 interface MaterialBlock {
   key: string
@@ -158,6 +163,9 @@ export default function PaperExamRunner({
   const [groupMenu, setGroupMenu] = useState<string | null>(null)
   /** 资料分析材料面板折叠状态：按材料组 key 独立记忆 */
   const [collapsedMaterials, setCollapsedMaterials] = useState<Set<string>>(() => new Set())
+  /** 资料分析左右分栏宽度：按材料组 key 独立记忆，值为左栏百分比 */
+  const [materialWidths, setMaterialWidths] = useState<Record<string, number>>({})
+  const resizeRef = useRef<{ key: string; startX: number; moved: boolean } | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmSubmit, setConfirmSubmit] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
@@ -229,6 +237,45 @@ export default function PaperExamRunner({
   const toggleMark = (item: QuizQuestion) => setMarks((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
   const toggleBookmark = (item: QuizQuestion) => setBookmarks((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
 
+  /** 资料分析分栏拖拽：手柄水平移动时左右两栏按剩余宽度联动缩放 */
+  const beginMaterialResize = (event: ReactPointerEvent<HTMLButtonElement>, key: string) => {
+    if (collapsedMaterials.has(key)) return
+    resizeRef.current = { key, startX: event.clientX, moved: false }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const moveMaterialResize = (event: ReactPointerEvent<HTMLButtonElement>, key: string) => {
+    const drag = resizeRef.current
+    if (!drag || drag.key !== key) return
+    if (Math.abs(event.clientX - drag.startX) > 3) drag.moved = true
+    if (!drag.moved) return
+    const group = event.currentTarget.closest('.pe-material-group') as HTMLElement | null
+    if (!group) return
+    const rect = group.getBoundingClientRect()
+    if (!rect.width) return
+    const percent = ((event.clientX - rect.left) / rect.width) * 100
+    setMaterialWidths((prev) => ({
+      ...prev,
+      [key]: Math.min(MAX_MATERIAL_WIDTH, Math.max(MIN_MATERIAL_WIDTH, percent)),
+    }))
+  }
+  const endMaterialResize = (event: ReactPointerEvent<HTMLButtonElement>, key: string) => {
+    const drag = resizeRef.current
+    if (!drag || drag.key !== key) return
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    // 保留 moved 标记至 click，避免拖拽结束时误触发折叠
+  }
+  const cancelMaterialResize = () => { resizeRef.current = null }
+  const handleMaterialCollapseClick = (key: string) => {
+    if (resizeRef.current?.moved) { resizeRef.current = null; return }
+    resizeRef.current = null
+    setCollapsedMaterials((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   const jumpTo = (index: number) => {
     setActiveIndex(index)
     setSheetOpen(false)
@@ -277,17 +324,16 @@ export default function PaperExamRunner({
     )
   }
 
-  /** 资料分析题组：左侧固定材料（可折叠），中间竖向折叠手柄，右侧题号 tab + 同材料多道题 */
+  /** 资料分析题组：左材料 | 可拖拽竖向手柄 | 右题号 tab + 多题干；两栏等高，各自内部滚动 */
   const renderMaterialGroup = (block: MaterialBlock) => {
     const collapsed = collapsedMaterials.has(block.key)
-    const toggleCollapse = () => setCollapsedMaterials((prev) => {
-      const next = new Set(prev)
-      if (next.has(block.key)) next.delete(block.key)
-      else next.add(block.key)
-      return next
-    })
+    const width = materialWidths[block.key] ?? DEFAULT_MATERIAL_WIDTH
     return (
-      <section className={`pe-material-group${collapsed ? ' material-collapsed' : ''}`} data-material-group={block.key}>
+      <section
+        className={`pe-material-group${collapsed ? ' material-collapsed' : ''}`}
+        data-material-group={block.key}
+        style={{ '--pe-material-width': `${width}%` } as CSSProperties}
+      >
         <aside className="pe-material-pane">
           <span className="pe-material-label">材料</span>
           {block.materialHtml ? (
@@ -302,9 +348,13 @@ export default function PaperExamRunner({
         <div className="pe-material-splitter">
           <button
             className="pe-material-collapse-btn"
-            onClick={toggleCollapse}
-            aria-label={collapsed ? '展开材料' : '收起材料'}
-            title={collapsed ? '展开材料' : '收起材料'}
+            onPointerDown={(event) => beginMaterialResize(event, block.key)}
+            onPointerMove={(event) => moveMaterialResize(event, block.key)}
+            onPointerUp={(event) => endMaterialResize(event, block.key)}
+            onPointerCancel={cancelMaterialResize}
+            onClick={() => handleMaterialCollapseClick(block.key)}
+            aria-label={collapsed ? '展开材料' : '拖动调节宽度，点击收起材料'}
+            title={collapsed ? '展开材料' : '拖动调节宽度，点击收起材料'}
           >
             <span className="pe-collapse-grip" aria-hidden="true" />
           </button>
