@@ -2,10 +2,13 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
+import { getModuleGuide } from '../../lib/moduleGuide'
 import QuestionSketch from '../mistakes/QuestionSketch'
 import { FONT_SIZES, readFontIndex, setFontIndex } from '../../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../lib/theme'
-import { formatClock, formatQuestionText } from '../../lib/utils'
+import { computePaperReportStats, composePaperReview } from '../../lib/paperReportStats'
+import { useCollection } from '../../lib/hooks'
+import { formatClock, formatQuestionText, questionCategory } from '../../lib/utils'
 import type { QuizQuestion } from '../../types'
 
 interface ExamResult {
@@ -75,6 +78,17 @@ export default function PaperExamRunner({
     pool.forEach((q) => { if (q.type) map.set(q.type, (map.get(q.type) ?? 0) + 1) })
     return map
   }, [pool])
+  // 答题卡按模块分段：连续同模块的题号归到一组，保持页面出现顺序
+  const sheetGroups = useMemo(() => {
+    const groups: Array<{ module: string; indexes: number[] }> = []
+    pool.forEach((item, index) => {
+      const module = item.type || '综合'
+      const last = groups[groups.length - 1]
+      if (last && last.module === module) last.indexes.push(index)
+      else groups.push({ module, indexes: [index] })
+    })
+    return groups
+  }, [pool])
   const [answers, setAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.answers : {})
   const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.textAnswers : {})
   const [marks, setMarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.marks : {})
@@ -94,6 +108,8 @@ export default function PaperExamRunner({
   const [fontIndex, setFontIndexState] = useState(readFontIndex)
   const [dark, setDark] = useState(() => readTheme() === 'dark')
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 同套卷的历史刷题记录，用于交卷详情的得分对比统计
+  const { items: allRecords } = useCollection('practiceRecords')
 
   useEffect(() => {
     if (reportOpen || paused) return
@@ -280,57 +296,74 @@ export default function PaperExamRunner({
       const indexes = pool.map((item, index) => (item.type || '综合') === name ? index : -1).filter((index) => index >= 0)
       const correct = indexes.filter((index) => results[index]?.correct).length
       const wrong = indexes.filter((index) => results[index]?.chosen && !results[index]?.correct).length
-      return { name, total: indexes.length, correct, wrong, skipped: indexes.length - correct - wrong }
+      // 模块用时按答题数分摊总用时（逐题用时不单独记录）
+      const seconds = results.length ? Math.round(elapsed * indexes.length / results.length) : 0
+      return { name, total: indexes.length, correct, wrong, skipped: indexes.length - correct - wrong, seconds }
+    })
+    // 得分统计：过滤同套卷历史（本次已由 onFinish 写入，按 finishedAt 排除最新一条避免重复计入）
+    const history = allRecords
+      .filter((record) => (sessionKey ? record.paperId === sessionKey : record.paperTitle === title))
+      .sort((a, b) => b.finishedAt - a.finishedAt)
+      .slice(1)
+    const reportStats = computePaperReportStats(history, correctCount, results.length, accuracy)
+    const reviewText = composePaperReview({
+      accuracy, elapsed, total: results.length,
+      modules: moduleStats.map((module) => ({ name: module.name, total: module.total, correct: module.correct })),
     })
     return (
       <div className={examClass}>
         {topbar}
         <div className="pe-scroll pe-report-scroll">
           <div className="pe-report">
-            <section className="pr-section pr-score-section">
-              <div className="pr-section-head"><h2><span className="pr-section-icon">▦</span>得分数据</h2></div>
-              <div className="pr-score-grid">
-                <div className="pr-score-cell">
-                  <div className="pr-score-value blue">{correctCount}<span>/{results.length}</span></div>
-                  <div className="pr-score-label">答对题目数</div>
+            <div className="pr-top-cards">
+              <section className="pr-section pr-score-section pr-top-card">
+                <div className="pr-section-head">
+                  <h2><span className="pr-section-icon">▦</span>得分数据</h2>
+                  <span className="pr-difficulty">难度 {reportStats.difficulty.toFixed(1)}</span>
                 </div>
-                <div className="pr-score-cell">
-                  <div
-                    className="pr-accuracy-ring"
-                    style={{ background: `conic-gradient(var(--primary) ${accuracy}%, var(--border) ${accuracy}% 100%)` }}
-                  >
-                    <b>{accuracy}%</b>
+                <div className="pr-score-main">
+                  <div className="pr-score-cell">
+                    <div className="pr-score-value blue">{reportStats.myScore}<span>/100</span></div>
+                    <div className="pr-score-label">我的得分</div>
                   </div>
-                  <div className="pr-score-label">正确率</div>
+                  <div className="pr-score-cell">
+                    <div className="pr-score-value">{formatClock(elapsed)}</div>
+                    <div className="pr-score-label">总用时</div>
+                  </div>
                 </div>
-                <div className="pr-score-cell">
-                  <div className="pr-score-value">{formatClock(elapsed)}</div>
-                  <div className="pr-score-label">总用时</div>
+                <div className="pr-score-sub">
+                  <div className="pr-score-mini"><b>{reportStats.highScore}</b><span>最高分</span></div>
+                  <div className="pr-score-mini"><b>{reportStats.averageScore}</b><span>平均分</span></div>
+                  <div className="pr-score-mini"><b>{reportStats.beatPercent}%</b><span>已击败考生</span></div>
                 </div>
-              </div>
-            </section>
+              </section>
+              <section className="pr-section pr-review-section pr-top-card">
+                <div className="pr-section-head"><h2><span className="pr-section-icon">▤</span>卷面点评</h2></div>
+                <p className="pr-review-text">{reviewText}</p>
+              </section>
+            </div>
             <section className="pr-section">
               <div className="pr-section-head"><h2><span className="pr-section-icon">▤</span>考试情况</h2></div>
               <div className="pr-module-row">
                 <span className="pr-module-icon pr-module-main">卷</span>
-                <b className="pr-module-name">在线试卷</b>
+                <b className="pr-module-name">行测</b>
                 <div className="pr-module-stats">
                   <span>共计 <b>{results.length}</b>题</span>
                   <span>答对 <b className="blue">{correctCount}</b>题</span>
                   <span>答错 <b className="red">{wrongCount}</b>题</span>
                   <span>未答 <b>{skippedCount}</b>题</span>
-                  <span>正确率 <b className="blue">{accuracy}%</b></span>
+                  <span>用时 <b>{formatClock(elapsed)}</b></span>
                 </div>
               </div>
               {moduleStats.map((module) => (
                 <div className="pr-module-row" key={module.name}>
                   <span className="pr-module-icon pr-module-sub">✓</span>
-                  <b className="pr-module-name">{module.name}</b>
+                  <b className="pr-module-name">{getModuleGuide(module.name)?.label ?? module.name}</b>
                   <div className="pr-module-stats">
-                    <span>共 <b>{module.total}</b>题</span>
-                    <span>答对 <b className="blue">{module.correct}</b></span>
-                    <span>答错 <b className="red">{module.wrong}</b></span>
+                    <span>总题数 <b>{module.total}</b>题</span>
+                    <span>答对 <b className="blue">{module.correct}</b>道</span>
                     <span>正确率 <b>{module.total ? Math.round((module.correct / module.total) * 100) : 0}%</b></span>
+                    <span>用时 <b>{formatClock(module.seconds)}</b></span>
                   </div>
                 </div>
               ))}
@@ -341,15 +374,18 @@ export default function PaperExamRunner({
                 const options = (item?.options ?? []).map((text, i) => ({ text, letter: String.fromCharCode(65 + i) })).filter((o) => o.text.trim())
                 const answer = (result.answer || '').toUpperCase()
                 const chosen = result.chosen.toUpperCase()
+                const showGuide = index === 0 || (item?.type || '') !== (pool[index - 1]?.type || '')
                 return (
-                  <article id={`paper-pr-q-${index}`} key={result.id} className={`pr-question ${result.correct ? 'ok' : 'bad'}`}>
+                  <Fragment key={result.id}>
+                  {showGuide && <ModuleGuideBanner module={item?.type || ''} count={moduleCountMap.get(item?.type || '') ?? 0} />}
+                  <article id={`paper-pr-q-${index}`} className={`pr-question ${result.correct ? 'ok' : 'bad'}`}>
                     <div className="pr-q-head">
                       <span className="pr-q-index">{index + 1}.</span>
-                      <span className="pr-q-type">{item?.type || '单选题'}</span>
+                      <span className="pr-q-type">{questionCategory(result.answer)}</span>
                       <span className="pe-q-tools">
-                        <button className={bookmarks[result.id] ? 'on' : ''} onClick={() => item && toggleBookmark(item)} title="收藏本题"><Icon name="bookmark" size={16} /></button>
-                        <button className={sketchId === result.id ? 'on' : ''} onClick={() => { setSketchId(result.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
                         <button className={marks[result.id] ? 'on' : ''} onClick={() => item && toggleMark(item)} title="标记本题"><Icon name="flag" size={16} /></button>
+                        <button className={sketchId === result.id ? 'on' : ''} onClick={() => { setSketchId(result.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
+                        <button className={bookmarks[result.id] ? 'on' : ''} onClick={() => item && toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
                       </span>
                     </div>
                     <QuestionStem text={result.title} answer={result.answer} images={item?.images ?? []} altPrefix="题目图片" className="pr-q-text" />
@@ -375,6 +411,7 @@ export default function PaperExamRunner({
                       <QuestionSketch questionId={result.id} active={sketchEditing} onExit={() => setSketchEditing(false)} cardPrefix="paper-pr-q-" />
                     )}
                   </article>
+                  </Fragment>
                 )
               })}
             </div>
@@ -404,11 +441,11 @@ export default function PaperExamRunner({
             <article id={`paper-practice-q-${index}`} className={`pe-question${activeIndex === index ? ' active' : ''}`}>
               <div className="pe-q-head">
                 <span className="pe-q-no">{index + 1}.</span>
-                <span className="chip chip-primary">{item.type || '单选题'}</span>
+                <span className="chip chip-primary">{questionCategory(item.answer)}</span>
                 <span className="pe-q-tools">
-                  <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="bookmark" size={16} /></button>
-                  <button className={sketchId === item.id ? 'on' : ''} onClick={() => { setSketchId(item.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
                   <button className={marks[item.id] ? 'on' : ''} onClick={() => toggleMark(item)} title="标记本题"><Icon name="flag" size={16} /></button>
+                  <button className={sketchId === item.id ? 'on' : ''} onClick={() => { setSketchId(item.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
+                  <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
                 </span>
               </div>
               <QuestionStem text={item.title} answer={item.answer} images={item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
@@ -443,11 +480,22 @@ export default function PaperExamRunner({
         </button>
         {sheetOpen && (
           <div className="pe-sheet-body">
-            <div className="pe-sheet-grid">
-              {pool.map((item, index) => (
-                <button key={item.id} className={`pe-sheet-num${index === activeIndex ? ' current' : ''}${answerFor(item) ? ' answered' : ''}${marks[item.id] ? ' marked' : ''}`} onClick={() => jumpTo(index)}>{index + 1}</button>
-              ))}
-            </div>
+            {sheetGroups.map((group) => (
+              <div className="pe-sheet-group" key={`${group.module}-${group.indexes[0]}`}>
+                <div className="pe-sheet-group-title">
+                  {getModuleGuide(group.module)?.label ?? group.module}
+                  <span>{group.indexes.length} 题</span>
+                </div>
+                <div className="pe-sheet-grid">
+                  {group.indexes.map((index) => {
+                    const item = pool[index]
+                    return (
+                      <button key={item.id} className={`pe-sheet-num${index === activeIndex ? ' current' : ''}${answerFor(item) ? ' answered' : ''}${marks[item.id] ? ' marked' : ''}`} onClick={() => jumpTo(index)} title={`第 ${index + 1} 题`}>{index + 1}</button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
             <div className="pe-sheet-legend">
               <span><i className="legend-answered" /> 已作答 {answeredCount}</span>
               <span><i className="legend-empty" /> 未作答 {pool.length - answeredCount}</span>

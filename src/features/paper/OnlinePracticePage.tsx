@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
-import { rebuildPublishedPapers } from '../../lib/bankSets'
+import { bankSetToPaper, groupBankIntoSets, rebuildPublishedPapers } from '../../lib/bankSets'
 import { put, readCachedAll } from '../../lib/db'
 import { dateKey, formatClock, uid } from '../../lib/utils'
-import type { Mistake, Paper, PracticeRecord } from '../../types'
+import type { BankQuestion, Mistake, Paper, PracticeRecord } from '../../types'
 import PaperExamRunner, { type ExamResult } from './PaperExamRunner'
 
 type TypeTab = 'yy' | 'pd' | 'sl' | 'zl'
@@ -114,6 +114,7 @@ export default function OnlinePracticePage() {
   const [openMenu, setOpenMenu] = useState<FilterKind | null>(null)
   const [showAllTypes, setShowAllTypes] = useState(false)
   const [showAllRecords, setShowAllRecords] = useState(false)
+  const [showRealExams, setShowRealExams] = useState(false)
   const [toast, setToast] = useState('')
 
   const toastTimer = useRef<number | null>(null)
@@ -135,6 +136,7 @@ export default function OnlinePracticePage() {
       setOpenMenu(null)
       setShowAllTypes(false)
       setShowAllRecords(false)
+      setShowRealExams(false)
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -187,6 +189,26 @@ export default function OnlinePracticePage() {
     })
     return counts
   }, [bank])
+
+  // 历年真题：从题库按 source 聚合真题套卷（年份 + 公务员考试/真题特征），按年份新→旧排列
+  const realExamSets = useMemo(() => {
+    const sets = groupBankIntoSets(bank as BankQuestion[])
+    return sets
+      .filter((set) => /公务员录用考试|真题|历年|回忆版/.test(set.name))
+      .sort((a, b) => {
+        const ya = Number((a.name.match(/20\d{2}/) ?? [])[0] ?? 0)
+        const yb = Number((b.name.match(/20\d{2}/) ?? [])[0] ?? 0)
+        return yb - ya || a.name.localeCompare(b.name, 'zh')
+      })
+  }, [bank])
+
+  /** 从历年真题套卷构造临时 Paper 直接进入刷题（不写库，退出即返回首页） */
+  const startRealExam = (setId: string) => {
+    const set = realExamSets.find((item) => item.id === setId)
+    if (!set) return
+    setShowRealExams(false)
+    setActivePaper(bankSetToPaper(set))
+  }
   const streak = useMemo(() => {
     let days = 0
     const activeDays = new Set(sortedRecords.map((record) => dateKey(new Date(record.finishedAt))))
@@ -377,8 +399,16 @@ export default function OnlinePracticePage() {
 
   return (
     <div className="page online-practice-page op-home">
-      {/* ① 顶部快捷入口：功能开发中，仅作占位提示 */}
+      {/* ① 顶部快捷入口：历年真题可直接进入刷题，其余为开发中占位 */}
       <section className="op-home-quick" aria-label="快捷入口">
+        <button type="button" className="op-home-quick-card op-home-quick-real" onClick={() => setShowRealExams(true)}>
+          <span className="op-home-quick-icon op-home-qi-blue"><Icon name="filetext" size={26} /></span>
+          <span className="op-home-quick-text">
+            <h3>历年真题</h3>
+            <p>历年公务员考试真题</p>
+          </span>
+          <Icon name="chevron" size={16} className="op-home-quick-arrow" />
+        </button>
         {TOP_ACTIONS.map((action) => (
           <button type="button" className="op-home-quick-card" key={action.label} onClick={() => showToast('开发中')}>
             <span className={`op-home-quick-icon op-home-qi-${action.tone}`}><Icon name={action.icon} size={26} /></span>
@@ -619,6 +649,28 @@ export default function OnlinePracticePage() {
                       </span>
                     ))}
                   </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRealExams && (
+        <div className="op-home-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowRealExams(false) }}>
+          <div className="op-home-modal" role="dialog" aria-label="历年真题">
+            <div className="op-home-modal-head"><h2>历年真题</h2><button type="button" className="icon-btn" onClick={() => setShowRealExams(false)} aria-label="关闭"><Icon name="x" size={17} /></button></div>
+            <div className="op-home-modal-body">
+              {realExamSets.length === 0 ? (
+                <p className="muted">题库暂无历年真题，请先在题库管理载入官方题库。</p>
+              ) : realExamSets.map((set) => (
+                <div className="op-real-exam-item" key={set.id}>
+                  <span className="op-real-exam-icon"><Icon name="filetext" size={20} /></span>
+                  <span className="op-real-exam-main">
+                    <b>{set.name}</b>
+                    <small>共 {set.count} 题 · {set.answeredCount} 题含答案</small>
+                  </span>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => startRealExam(set.id)}>开始刷题</button>
                 </div>
               ))}
             </div>
