@@ -11,6 +11,7 @@ import { formatQuestionText } from '../../lib/utils'
 import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { normalizeBankImport } from '../../lib/bankImport'
 import { bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
+import { buildStrategyFromEdit, saveStrategy } from '../../lib/refineStrategy'
 import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
 import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
@@ -56,6 +57,8 @@ export default function QuestionBankPage() {
   const [editingQuestion, setEditingQuestion] = useState<BankQuestion | null>(null)
   // 材料内嵌图片点击后查看原图（列表按容器宽度等比显示，不影响编辑弹层）
   const [materialImageSrc, setMaterialImageSrc] = useState<string | null>(null)
+  // 校对保存的拆题策略确认弹窗打开时，屏蔽编辑弹层的 Esc/遮罩关闭
+  const [confirmOpen, setConfirmOpen] = useState(false)
   // 当前选中的套卷（按 source 聚合），默认取题数最多的一套
   const [activeSetId, setActiveSetId] = useState<string | null>(null)
   // 题目列表改为只读：校对/删除入口已移除，仅保留「查看 JSON」
@@ -595,7 +598,7 @@ export default function QuestionBankPage() {
                         }}
                       />
                     ) : item.material ? (
-                      <div className="bank-item-material">{formatQuestionText(item.material).replace(/\n/g, ' ').slice(0, 160)}</div>
+                      <div className="bank-item-material">{formatQuestionText(item.material)}</div>
                     ) : null}
                     {/* Obsidian 同步过来的题目原图：此前只显示数量 chip，这里把缩略图真正渲染出来（点击可看大图） */}
                     {item.images.length > 0 && (
@@ -606,7 +609,7 @@ export default function QuestionBankPage() {
                         className="bank-item-images"
                       />
                     )}
-                    <div className="bank-item-stem">{formatQuestionText(item.stem).replace(/\n/g, ' ')}</div>
+                    <div className="bank-item-stem">{formatQuestionText(item.stem)}</div>
                     <div className="bank-item-options">
                       {item.options.map((opt, i) => {
                         if (!opt) return null
@@ -624,7 +627,7 @@ export default function QuestionBankPage() {
                     {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
                     <div className="bank-item-actions">
                       <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
-                      <button className="btn btn-sm btn-edit-question" title="编辑该题的题干、选项、答案与解析" onClick={() => setEditingQuestion(item)}><Icon name="edit" size={14} /> 编辑题目</button>
+                      <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
                     </div>
                   </div>
                 ))}
@@ -815,14 +818,24 @@ export default function QuestionBankPage() {
       )}
 
       {editingQuestion && (
-        <Modal title={`编辑题目 · 第 ${editingQuestion.no ?? '—'} 题`} onClose={() => setEditingQuestion(null)} wide>
+        <Modal
+          title={`校对题目 · 第 ${editingQuestion.no ?? '—'} 题`}
+          onClose={() => { if (!confirmOpen) setEditingQuestion(null) }}
+          wide
+        >
           <BankForm
             initial={editingQuestion}
-            onCancel={() => setEditingQuestion(null)}
-            onSaved={async (q) => {
+            onCancel={() => { setConfirmOpen(false); setEditingQuestion(null) }}
+            onConfirmOpenChange={setConfirmOpen}
+            onSaved={async (q, addToStrategy) => {
+              if (addToStrategy) {
+                const strategy = buildStrategyFromEdit(editingQuestion, q)
+                if (strategy) saveStrategy(strategy)
+              }
               await put('bank', q)
               await syncPublishedPapers()
               refresh()
+              setConfirmOpen(false)
               setEditingQuestion(null)
             }}
           />

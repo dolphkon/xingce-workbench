@@ -190,12 +190,23 @@ r.afterUnpublish = {
 await page.getByRole('button', { name: /推送到前台/ }).first().click()
 await page.waitForTimeout(600)
 
-// 6.7 题库列表首题 = 原题库第 1 题；只读化后只保留「查看 JSON」，校对/删除入口必须消失
+// 6.7 题库列表首题 = 原题库第 1 题；右下角保留「查看 JSON」+「校对」，删除入口消失
 r.firstBankNo = (await page.locator('.bank-item .chip-no').first().textContent() || '').trim()
 r.firstBankStem = (await page.locator('.bank-item-stem').first().textContent() || '').replace(/\s+/g, '').slice(0, 30)
 r.proofreadBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '校对' }).count()
+r.editLabelBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '编辑题目' }).count()
 r.deleteBtn = await page.locator('.bank-item-actions').first().locator('.icon-btn.danger').count()
 r.viewJsonBtn = await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).count()
+r.stemPreservesWrap = await page.locator('.bank-item-stem').first().evaluate((el) => getComputedStyle(el).whiteSpace === 'pre-wrap')
+r.materialNotClipped = await page.evaluate(() => {
+  const el = document.createElement('div')
+  el.className = 'bank-item-material'
+  el.textContent = '材料'
+  document.body.appendChild(el)
+  const ok = getComputedStyle(el).whiteSpace === 'pre-wrap'
+  el.remove()
+  return ok
+})
 // 6.8 查看 JSON 弹窗可打开
 await page.locator('.bank-item-actions').first().getByRole('button', { name: '查看 JSON' }).click()
 await page.waitForTimeout(300)
@@ -225,7 +236,17 @@ await page.locator('.btn-edit-question').first().click()
 await page.waitForSelector('.bank-form-stem')
 await page.locator('.form-field').last().locator('textarea').fill(editMarker)
 await page.getByRole('button', { name: /保存修改/ }).click()
+await page.waitForTimeout(300)
+// 保存修改 → 询问是否添加到拆题策略优化流程；选「保存并添加」验证规则落盘
+r.strategyDialog = await page.getByText('是否添加到拆题策略优化流程', { exact: true }).count()
+await page.getByRole('button', { name: /保存并添加/ }).click()
 await page.waitForTimeout(1200)
+r.strategySaved = await page.evaluate(() => {
+  try {
+    const list = JSON.parse(localStorage.getItem('xingce-refine-strategies-v1') || '[]')
+    return Array.isArray(list) && list.length > 0
+  } catch { return false }
+})
 r.editedNoChip = (await page.locator('.bank-item .chip-no').first().textContent() || '').trim()
 r.editedUiHit = await page.locator('.bank-item-analysis', { hasText: editMarker }).count()
 r.editedInBank = await idbHit('bank')
@@ -357,7 +378,12 @@ const ok = r.workbench === 1
   && r.emptySets === 0
   && r.restoredSets >= 1
   && /第 1 题/.test(r.firstBankNo)
-  && r.proofreadBtn === 0
+  && r.proofreadBtn === 1
+  && r.editLabelBtn === 0
+  && r.stemPreservesWrap
+  && r.materialNotClipped
+  && r.strategyDialog === 1
+  && r.strategySaved
   && r.deleteBtn === 0
   && r.viewJsonBtn === 1
   && r.jsonModal === 1

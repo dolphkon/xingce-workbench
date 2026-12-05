@@ -10,6 +10,7 @@ import { recognizeImage } from './ocr'
 import { formatQuestionText, uid } from './utils'
 import { probeLlm, structureQuestionsForBank, type LlmBankQuestion, type LlmProgress } from './llm'
 import { refineBankQuestion, refineBankQuestions } from './questionRefine'
+import { loadStrategies } from './refineStrategy'
 
 export interface BankParseProgress {
   percent: number
@@ -91,7 +92,7 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
       images,
       createdAt: now,
       updatedAt: now,
-    }))
+    }, loadStrategies()))
   }
   return out
 }
@@ -99,7 +100,7 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
 /** 把大模型结构化结果转为题库题目（每题唯一 ID） */
 function toBankQuestions(items: LlmBankQuestion[], images: string[]): BankQuestion[] {
   const now = Date.now()
-  return refineBankQuestions(items)
+  return refineBankQuestions(items, loadStrategies())
     .filter((q) => q.stem || q.options.some(Boolean))
     .map((q) => ({
       id: uid(),

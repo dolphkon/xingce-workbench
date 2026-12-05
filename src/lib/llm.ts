@@ -10,6 +10,7 @@
 import type { PublicLLMModel } from '@tencent-ai/workbuddy-cloud-sdk'
 import { getCloudForLlm } from './cloud'
 import { refineBankQuestion } from './questionRefine'
+import { loadStrategies } from './refineStrategy'
 
 /** 探测失败的可归类原因，用于给用户精确指引 */
 export type LlmBlockReason =
@@ -241,7 +242,7 @@ function normalizeBankQuestion(item: unknown): LlmBankQuestion {
     options: ['A', 'B', 'C', 'D'].map((L) => byLetter[L] ?? ''),
     answer,
     analysis: String(obj.analysis ?? obj.explanation ?? '').trim(),
-  })
+  }, loadStrategies())
 }
 
 /** 通用拆题流程：探测→分批并行→去重。normalize 与 systemPrompt 由具体场景提供。 */

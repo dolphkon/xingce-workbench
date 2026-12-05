@@ -1410,3 +1410,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **根因**：题库卡片预览 `.bank-item-material-rich img` 设了 `max-height: 96px`，把内嵌表格图压成小缩略图；`richHtmlForPreview()` 已移除固定宽高，问题只在预览 CSS 上限。
 - **修复**：预览图片上限放宽到 `max-height: 520px`、仍 `max-width: 100%` 等比显示，加 `cursor: zoom-in`；题库页复用 `ImageLightbox`，点击材料内嵌图查看原图（支持缩放/下载/Esc 关闭），不改变编辑弹层行为。
 - **验证**：typecheck / test:refine / build / e2e-bank-sets 全绿；E2E 通过 db 接口注入 600×400 内嵌图（注意 `updatedAt` 要更新，否则 `listAll` 用缓存旧值覆盖新值），断言卡片渲染 600×400、点击弹出灯箱；浏览器实测 1440px 按原尺寸显示、390px 等比缩到 252×168 且无横向溢出、0 JS 报错；截图 `bank-image-enlarged.png`、`bank-image-enlarged-mobile.png`。
+
+**本轮（2026-12-05 09:1x · 拆题策略自优化 + 列表展示修正）**：用户四项需求。
+- **①拆题策略自优化**：新增 `src/lib/refineStrategy.ts`，把人工校对沉淀为规则——`extractReplacement()` 计算文本字段最小替换片段（题干/材料/解析/选项，含单字符如 ⑥→④），`buildStrategyFromEdit()` 从编辑前后生成规则，答案/模块/类别改动记为「同题覆盖」（题号+来源指纹匹配才生效，避免误伤）；`refineBankQuestion(question, strategies)` 内置修复后再应用用户规则，`bankParser` 与 `llm` 拆题入口均注入 `loadStrategies()`。BankForm 保存修改后弹出「是否添加到拆题策略优化流程」确认框（仅保存 / 保存并添加），父级 `confirmOpen` 屏蔽编辑弹层 Esc 误关。规则存 localStorage `xingce-refine-strategies-v1`，最多 100 条。
+- **②按钮**：题卡右下角「编辑题目」改名「校对」，与「查看 JSON」同排；编辑弹层标题同步为「校对题目」。
+- **③题干格式**：列表题干移除 `replace(/\n/g,' ')`，`.bank-item-stem` 加 `white-space: pre-wrap`，编辑页换行在列表原样保留。
+- **④材料显示**：纯文本材料去掉 `.slice(0,160)` 截断，`.bank-item-material` 加 `white-space: pre-wrap`，长材料完整显示。
+- **验证**：typecheck / test:refine（6+8+8+15+8+9）/ build / e2e-bank-sets 全绿；新增 9 个策略单测；E2E 断言校对按钮存在、「编辑题目」消失、pre-wrap 生效、确认弹窗与规则落盘；浏览器实测多行题干 5 行完整、长材料末尾不丢、弹窗正常、1440/390px 无溢出、0 报错；截图 `bank-refine-format.png`、`bank-refine-confirm.png`、`bank-refine-mobile.png`。

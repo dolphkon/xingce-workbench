@@ -13,6 +13,7 @@
  * 纯函数、无副作用，便于单元测试与模型输出后统一调用。
  */
 import { BANK_MODULES } from '../types'
+import { applyStrategies, type RefineStrategy } from './refineStrategy'
 
 export interface RefinableBankQuestion {
   category: '单选题' | '多选题'
@@ -124,7 +125,7 @@ function normalizeAnswer(raw: string, options: string[]): string {
  * 对单道题执行后处理修复。
  * 不修改入参，返回修复后的新对象。
  */
-export function refineBankQuestion<T extends RefinableBankQuestion>(input: T): T {
+export function refineBankQuestion<T extends RefinableBankQuestion>(input: T, strategies: RefineStrategy[] = []): T {
   let stem = String(input.stem ?? '').trim()
   let material = String(input.material ?? '').trim()
   let analysis = String(input.analysis ?? '').trim()
@@ -188,7 +189,8 @@ export function refineBankQuestion<T extends RefinableBankQuestion>(input: T): T
     ? (guessedModule || '常识')
     : input.module
 
-  return {
+  // ⑥ 用户确认过的人工校对规则：内置修复之后再应用，用户修正优先级最高
+  return applyStrategies({
     ...input,
     category,
     module,
@@ -197,10 +199,10 @@ export function refineBankQuestion<T extends RefinableBankQuestion>(input: T): T
     options,
     answer,
     analysis,
-  }
+  }, strategies)
 }
 
 /** 批量后处理 */
-export function refineBankQuestions<T extends RefinableBankQuestion>(items: T[]): T[] {
-  return items.map(refineBankQuestion)
+export function refineBankQuestions<T extends RefinableBankQuestion>(items: T[], strategies: RefineStrategy[] = []): T[] {
+  return items.map((item) => refineBankQuestion(item, strategies))
 }
