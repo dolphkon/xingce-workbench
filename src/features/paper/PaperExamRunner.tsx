@@ -63,22 +63,6 @@ const QUESTION_OWN_IMAGE_RE = /以下(折线|柱状|条形|饼|统计)?图|如�
 /** 明确依赖上一则材料的题：即使带图，题干仍属于当前组，图片多半是下一组的材料 */
 const PREVIOUS_MATERIAL_RE = /上述资料|以上资料|该资料|上述材料|以上材料/
 
-const bigrams = (value: string) => {
-  const clean = value.replace(/[\s，。；：、（）()【】\[\]{}“”".,%％~～—\-0-9A-Za-z]+/g, '')
-  const tokens = new Set<string>()
-  for (let i = 0; i < clean.length - 1; i += 1) tokens.add(clean.slice(i, i + 2))
-  return tokens
-}
-
-const overlapRatio = (evidence: string, context: string) => {
-  const a = bigrams(evidence)
-  const b = bigrams(context)
-  if (!a.size || !b.size) return 0
-  let shared = 0
-  a.forEach((token) => { if (b.has(token)) shared += 1 })
-  return shared / a.size
-}
-
 /** 资料分析分栏宽度拖拽的默认与边界比例（左栏占整组宽度的百分比） */
 const DEFAULT_MATERIAL_WIDTH = 51.2
 const MIN_MATERIAL_WIDTH = 22
@@ -148,23 +132,22 @@ export default function PaperExamRunner({
     })
     return groups
   }, [pool])
-  // 资料分析共用材料题组：相邻同组题合并为「左材料 + 右题干」；只分组，不改变题目顺序。
-  // 真实题库常见三种情况：材料只挂组首题；下一组材料图错挂到上一组末题；题目自带图/广告图。
-  // 因此不把「有图片」直接当作开新组，而是结合题干语义与当前组上下文判断图片归属。
+  // 资料分析分组规则（粉笔口径）：材料就是分组边界，两个材料之间的题干全部属于前一个材料；
+  // 出现下一则材料才开启下一组。只分组，不改变题目顺序。
+  // 真实题库里「下一组材料」常错挂到上一组末题（如 90 题挂垃圾表、95 题挂绿化图），
+  // 这些题的题干仍写着「不能从上述资料推出的是」，故按题干语义留在当前组，
+  // 其图片暂存为下一组材料；题目自带图（「以下折线图…」）不算材料边界。
   const materialBlocks = useMemo(() => {
     const byStart = new Map<number, MaterialBlock>()
     let current: MaterialBlock | null = null
-    let currentContext = ''
     let pendingImages: string[] = []
-    const startGroup = (index: number, block: MaterialBlock, evidence: string) => {
+    const startGroup = (index: number, block: MaterialBlock) => {
       current = block
-      currentContext = evidence
       byStart.set(index, block)
     }
     pool.forEach((item, index) => {
       if (item.type !== '资料分析') {
         current = null
-        currentContext = ''
         pendingImages = []
         return
       }
@@ -172,59 +155,52 @@ export default function PaperExamRunner({
       const keyText = materialKeyOf(material)
       const images = item.images ?? []
       const evidence = questionEvidence(item)
+      const ownImage = images.length > 0 && QUESTION_OWN_IMAGE_RE.test(evidence)
+
+      // ①题干依赖上一则材料：严格留在当前组，不因 any 字段被拆走。
+      // 携带的图片是下一组材料的错挂，暂存给下一题落地（100 题修复点）。
+      if (current && PREVIOUS_MATERIAL_RE.test(evidence)) {
+        current.indexes.push(index)
+        if (images.length && !ownImage) {
+          current.hiddenImageIndexes.push(index)
+          pendingImages = images
+        }
+        return
+      }
+      // ②题目自带图：不算材料边界，仍归当前组
+      if (current && ownImage) {
+        current.indexes.push(index)
+        return
+      }
+      // ③显式分组 ID：同 ID 归组，跨 ID / 首次出现开新组
       if (item.materialGroupId) {
-        // 显式分组 ID 优先：同 ID 归到同组，跨 ID 或首次出现则开新组
         if (current && current.key === item.materialGroupId) {
           current.indexes.push(index)
-          currentContext += ` ${evidence}`
           return
         }
-        startGroup(index, { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
+        startGroup(index, { key: item.materialGroupId, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] })
         pendingImages = []
         return
       }
+      // ④文字/富文本材料：出现即开新组（上一题错挂图片归入本组材料）
       if (keyText || item.materialHtml) {
-        // 明确的文字/富文本材料才开新组；上一题错挂的图片也归入这一组
-        startGroup(index, { key: `material:${keyText || `html:${index}`}`, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
+        startGroup(index, { key: `material:${keyText || `html:${index}`}`, material, materialHtml: item.materialHtml || '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] })
         pendingImages = []
         return
       }
-      if (images.length > 0 && current) {
-        // 题目自带图（如「以下折线图反映了…」）仍属于当前组，且不把该图当共用材料
-        if (QUESTION_OWN_IMAGE_RE.test(evidence)) {
-          current.indexes.push(index)
-          currentContext += ` ${evidence}`
-          return
-        }
-        // 题干明确依赖上一则材料，或与当前组话题高度重合：本题仍属当前组，
-        // 其图片大概率是下一组材料的错挂图，移到下一组材料卡展示。
-        const belongsToCurrent = PREVIOUS_MATERIAL_RE.test(evidence) || overlapRatio(evidence, currentContext) >= 0.32
-        if (belongsToCurrent) {
-          current.indexes.push(index)
-          current.hiddenImageIndexes.push(index)
-          currentContext += ` ${evidence}`
-          pendingImages = images
-          return
-        }
-        // 走到这里说明图片就是本组共用材料，开新组
-        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [] }, evidence)
-        pendingImages = []
-        return
-      }
+      // ⑤上一组末题暂存的材料图在本题落地，开启新组
       if (pendingImages.length > 0) {
-        // 上一组末题的错挂图片，在这里作为本组材料落地
-        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: pendingImages, indexes: [index], hiddenImageIndexes: [] }, evidence)
+        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images: pendingImages, indexes: [index], hiddenImageIndexes: [] })
         pendingImages = []
         return
       }
-      if (current) {
-        current.indexes.push(index)
-        currentContext += ` ${evidence}`
+      // ⑥纯图片材料：出现即开新组
+      if (images.length > 0) {
+        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images, indexes: [index], hiddenImageIndexes: [] })
         return
       }
-      if (images.length > 0) {
-        startGroup(index, { key: `images:${index}`, material: '', materialHtml: '', images, indexes: [index], hiddenImageIndexes: [] }, evidence)
-      }
+      // ⑦无材料的题干：归入当前连续组，等下一则材料出现再分组
+      if (current) current.indexes.push(index)
     })
     return byStart
   }, [pool])
@@ -776,7 +752,8 @@ export default function PaperExamRunner({
                 />,
               )
             }
-            if (block && block.indexes.length > 1) {
+            if (block) {
+              // 单题材料组同样走分栏渲染，避免被校对拆散的末题退化成脱离材料的普通卡片
               nodes.push(<Fragment key={`material-${block.key}-${index}`}>{renderMaterialGroup(block)}</Fragment>)
               index = block.indexes[block.indexes.length - 1] + 1
               continue

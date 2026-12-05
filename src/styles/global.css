@@ -1505,7 +1505,8 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 /* 左侧材料卡：高度固定，材料超长时自身滚动，不随右侧题目拉长 */
 .pe-material-pane {
   min-width: 0; height: 100%; min-height: 0;
-  overflow-y: auto; overscroll-behavior: contain;
+  /* auto 让材料滚到底后把滚动交还给整页，contain 会把滚动吞在卡片内 */
+  overflow-y: auto; overscroll-behavior: auto;
   padding: 14px 18px 18px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
@@ -1601,7 +1602,8 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 }
 .pe-group-tab-dropdown button:hover { background: var(--primary-light); color: var(--primary); }
 .pe-group-questions {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  /* 右栏滚到底/到顶时继续滚动整页（.pe-scroll），不把滚动锁死在题干卡内 */
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: auto;
   display: flex; flex-direction: column; gap: 0;
   padding: 0 16px 8px;
 }

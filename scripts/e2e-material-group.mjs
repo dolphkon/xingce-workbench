@@ -44,11 +44,14 @@ const bank = [
   q(5, '判断推理', '', '第五题：所有A都是B，以下哪项可以推出？'),
   { ...q(6, '资料分析', OTHER, '第六题：该省粮食总产量约为多少万吨？', undefined), images: [] },
   q(7, '资料分析', '', '第七题：该省粮食产量同比增长多少？', undefined, 'B'),
-  q(8, '常识', '', '第八题：下列说法正确的是？'),
+  // 模拟末题被校对补了 material + 图片，但题干仍写「上述资料」：必须留在上一组，
+  // 否则会拆成只有 1 题的组并退化成脱离材料的普通卡片（真实 100 题 bug）。
+  { ...q(8, '资料分析', 'E2E被校对补上的材料文字', '第八题：不能从上述资料推出的是？', undefined, 'A'), images: [CHART_IMG] },
+  q(9, '常识', '', '第九题：下列说法正确的是？'),
 ]
 
 // 旧快照：数组顺序错乱、无材料字段，验证前台自动按题库重建
-const staleOrder = [5, 2, 0, 6, 3, 7, 4, 1]
+const staleOrder = [5, 2, 0, 6, 3, 7, 4, 1, 8]
 const staleQuestions = staleOrder.map((index) => {
   const item = bank[index]
   return {
@@ -203,6 +206,36 @@ result.restoredCollapse = await page.locator('.pe-material-group').first().evalu
 
 await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group.png', fullPage: true })
 
+// 末题被校对补 material 后仍须属于上一组（材料边界规则），不能单独退化成普通卡片
+result.secondGroup = await page.evaluate(() => {
+  const group = document.querySelectorAll('.pe-material-group')[1]
+  return {
+    tabs: Array.from(group?.querySelectorAll('.pe-group-tab') ?? []).map((el) => el.textContent?.trim() ?? ''),
+    cards: group?.querySelectorAll('.pe-group-question').length ?? 0,
+    standaloneNinth: Boolean(Array.from(document.querySelectorAll('.pe-scroll > .pe-question'))
+      .find((el) => (el.textContent || '').includes('第八题'))),
+  }
+})
+
+// 右栏题干滚到底后继续滚轮，滚动应交给整页 .pe-scroll（overscroll-behavior: auto）
+await page.locator('.pe-material-group').first().scrollIntoViewIfNeeded()
+await page.waitForTimeout(150)
+result.scrollChain = await page.evaluate(async () => {
+  const group = document.querySelector('.pe-material-group')
+  const right = group.querySelector('.pe-group-questions')
+  const page = document.querySelector('.pe-scroll')
+  right.scrollTop = right.scrollHeight
+  const before = page.scrollTop
+  const rect = right.getBoundingClientRect()
+  const x = rect.left + rect.width / 2
+  const y = rect.top + rect.height / 2
+  return { before, x, y, overscroll: getComputedStyle(right).overscrollBehavior }
+})
+await page.mouse.move(result.scrollChain.x, result.scrollChain.y)
+await page.mouse.wheel(0, 600)
+await page.waitForTimeout(300)
+result.scrollChain.after = await page.locator('.pe-scroll').evaluate((el) => el.scrollTop)
+
 // 移动端：左右分栏降级为上下堆叠，无横向溢出
 await page.setViewportSize({ width: 390, height: 844 })
 await page.waitForTimeout(250)
@@ -216,9 +249,9 @@ await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/out
 await browser.close()
 
 const checks = [
-  ['paper按题库题号重建', JSON.stringify(result.rebuiltOrder.nos) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8])],
-  ['材料字段随推送保留', result.rebuiltOrder.materialFields === 2],
-  ['刷题题号顺序一致', JSON.stringify(result.runnerOrder) === JSON.stringify(['1.', '2.', '3.', '4.', '5.', '6.', '7.', '8.'])],
+  ['paper按题库题号重建', JSON.stringify(result.rebuiltOrder.nos) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9])],
+  ['材料字段随推送保留', result.rebuiltOrder.materialFields === 3],
+  ['刷题题号顺序一致', JSON.stringify(result.runnerOrder) === JSON.stringify(['1.', '2.', '3.', '4.', '5.', '6.', '7.', '8.', '9.'])],
   ['资料分析题组分栏', result.groupCount === 2],
   ['首组材料只显示一份', result.firstGroup.questions === 3 && result.firstGroup.materialText.includes('E2E共同材料')],
   ['题干不再重复材料', result.firstGroup.rightStemHasMaterial === false],
@@ -238,6 +271,8 @@ const checks = [
   ['题号tab可切换', result.activeTab === '4题' && result.activeCardId === 'paper-practice-q-3'],
   ['切换后仍可作答', result.thirdTabAnswered === true],
   ['下拉题号可用', result.dropdownCount === 3],
+  ['校对补材料的末题仍归上一组', JSON.stringify(result.secondGroup.tabs) === JSON.stringify(['6题', '7题', '8题']) && result.secondGroup.cards === 3 && result.secondGroup.standaloneNinth === false],
+  ['右栏触底后滚动交给整页', result.scrollChain.overscroll === 'auto' && result.scrollChain.after > result.scrollChain.before],
   ['移动端无横向溢出', result.mobile.overflow <= 0 && result.mobile.groups === 2],
   ['无页面异常', result.errors.length === 0],
 ]
