@@ -94,12 +94,16 @@ export interface BankSet {
 }
 
 /**
- * 题号升序比较器：无题号的题排最后，再用创建时间与 ID 兜底保证稳定。
+ * 题号升序比较器：无题号的题排最后，随后严格用拆题顺序 order，
+ * 最后才用创建时间与 ID 兜底，保证题库列表 / 套卷 / 刷题三端一致。
  * 题库管理列表、套卷分组、推送到前台三处必须共用同一规则，
  * 否则「拆题时的题号顺序」在页面与刷题端会对不上。
  */
 export function compareByQuestionNo(a: BankQuestion, b: BankQuestion): number {
-  return (a.no ?? Infinity) - (b.no ?? Infinity) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+  const noDiff = (a.no ?? Infinity) - (b.no ?? Infinity)
+    || (a.order ?? Infinity) - (b.order ?? Infinity)
+    || a.createdAt - b.createdAt
+  return noDiff || a.id.localeCompare(b.id)
 }
 
 /** 按套卷名聚合题库；按题号排序，套卷按题数降序 */
@@ -149,8 +153,8 @@ function quizContentKey(q: QuizQuestion | undefined): string {
     .map((src) => `${src.length}:${src.slice(0, 40)}:${src.slice(-40)}`)
     .join('|')
   return JSON.stringify([
-    q.id, q.title, q.options, q.answer, q.analysis, q.type, q.subModule, q.no,
-    q.section, q.page, images,
+    q.id, q.title, q.options, q.answer, q.analysis, q.type, q.subModule, q.no, q.order,
+    q.material, q.materialHtml, q.materialGroupId, q.section, q.page, images,
   ])
 }
 

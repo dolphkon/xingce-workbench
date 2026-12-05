@@ -16,6 +16,7 @@ const SCRIPTS = [
   'e2e-real-exam.mjs',
   'e2e-bank-seed.mjs',
   'e2e-bank-images-order.mjs',
+  'e2e-material-group.mjs',
   'e2e-editor-placeholder.mjs',
   'e2e-selection-stability.mjs',
   'e2e-cross-block-selection.mjs',

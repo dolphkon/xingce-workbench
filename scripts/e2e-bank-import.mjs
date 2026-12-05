@@ -39,20 +39,21 @@ await page.waitForTimeout(2500)
 // 验证列表
 results.bankItems = await page.locator('.bank-item').count()          // 分页每页 20
 results.pageLabel = await page.locator('.bank-pagination').textContent().catch(() => '')
-results.totalLabel = await page.locator('.filter-bar .muted').textContent()
-results.moduleChips = await page.locator('.bank-stat-chip').allTextContents()
+results.activeSetCount = await page.locator('.qb-tab-count').textContent()
+results.moduleChips = await page.locator('.qb-module-tab').allTextContents()
 results.firstQuestion = (await page.locator('.bank-item-stem').first().textContent() || '').slice(0, 40)
 results.errors = errors
 
 console.log(JSON.stringify(results, null, 2))
 
 const ok = results.bankItems === 20
-  && /共 130 道/.test(results.totalLabel || '')
-  && results.moduleChips.length === 6
+  && /新增 430 题/.test(results.dialog || '')
+  && /共 130 题/.test(results.pageLabel || '')
+  && results.moduleChips.length === 7
   && results.errors.length === 0
 await browser.close()
 if (!ok) {
   console.error('E2E FAIL: 官方题库导入验证未通过')
   process.exit(1)
 }
-console.log('E2E PASS: 官方题库 130 题导入 + 分页 + 统计验证通过')
+console.log('E2E PASS: 官方题库导入 + 分页 + 统计验证通过')

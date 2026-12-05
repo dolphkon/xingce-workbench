@@ -1457,3 +1457,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **位置**：收起态 `.practice-exam .pe-sheet` 由贴窗口左下角改为 `left: max(24px, calc((100vw - 1180px) / 2))`，与 `.pe-question` 左边缘精确对齐（E2E 1280px 下 left=50、cardLeftGap=0）；≤720px 改 `left:12px` 与移动端题卡对齐。展开态仍与题卡同宽居中贴底，四周 diff=0。
 - **样式**：移除三横线/矩形灰块手柄，改为「白色主体 + 右侧灰蓝弧形手柄 + 白色上三角」——`.pe-sheet-tab` 白色主体仅左上圆角；`.pe-sheet-tab-handle` 绝对定位右侧 62px，灰蓝 `#9aa9bb`、`border-radius: 0 20px 0 60px` 形成上宽下窄弧角；隐藏原 chevron SVG，用 `::after` 白色上三角；展开态手柄转透明圆角 + chevron 向下。`PaperExamRunner.tsx` 移除图标 inline transform，朝向交给 CSS。
 - **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam.mjs` 断言收起态与题卡左缘 diff=0、手柄 absolute、`borderBottomLeftRadius>=40`、SVG 隐藏，展开态对齐不变；1440/390 无横向溢出、0 JS 报错；截图 `output/answer-card-aligned.png`。改动已同步发布副本并构建，线上发布等待用户当轮确认。
+
+**本轮（2026-12-05 15:0x · 题目顺序与拆题一致 + 资料分析左右分栏）**：用户两项需求。
+- **①顺序统一**：新增 `order` 字段（拆题/导入时的原始顺序），`compareByQuestionNo()` 改为「题号 → order → createdAt → id」，题库列表、套卷分组、推送 Paper、智能组卷全走同一规则；`bankQuestionToQuiz()/quizToBankQuestion()/bankToQuiz()/normalizeBankImport()` 均保留 `order/material/materialHtml/materialGroupId`，`rebuildPublishedPapers()` 内容指纹同步覆盖这些字段。旧 Paper 快照进入前台即按当前题库重建，题号与题库管理完全一致。
+- **②资料分析分栏**：`PaperExamRunner.tsx` 对相邻同材料（`materialGroupId` 或材料文本归一值相同）的资料分析题分组，渲染为「左侧共同材料（sticky，支持富文本/内嵌图）+ 右侧题号 tab + 多题干卡片」；题号 tab 显示原文题号（如 2题/3题/4题），点击切换并滚动到对应题，仍可正常选项作答、标记、草稿；下拉按钮可展开题号列表。普通题与非共用材料题维持原竖向卡片。题面展示题号统一改为原文 `no`（缺失才用序号），答题卡与报告同步。
+- **E2E**：新增 `scripts/e2e-material-group.mjs` 并接入统一入口——断言旧快照按题库 no 重建为 1..8、材料字段保留、刷题题号顺序一致、两组资料分析分栏、题干不重复材料、tab 切换后作答、下拉展开、移动端无溢出；新增 `scripts/test-bank-order.mjs` 单测覆盖 no/order/时间戳优先级。同步修复三条历史 E2E 与当前数据/UI 的偏差：官方题库现为 430 题、题库列表计数改 `.qb-tab-count`/`.qb-module-tab`、题库图片顺序用例只预置四海 130 题避免 localStorage 配额、校对入口改为应存在。
+- **验证**：typecheck / test:refine（6+8+8+15+8+4+9+8）/ build / 全量 30 条 E2E 全绿；0 横向溢出、0 JS 报错；截图 `output/material-group-initial.png`、`output/material-group.png`、`output/material-group-mobile.png`。改动已同步发布副本并构建，线上发布等待用户当轮确认。

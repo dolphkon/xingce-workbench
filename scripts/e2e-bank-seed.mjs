@@ -37,7 +37,7 @@ await page
   .waitForFunction(
     () => {
       try {
-        return JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]').length >= 130
+        return JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]').length >= 430
       } catch {
         return false
       }
@@ -76,11 +76,11 @@ result.steps.secondVisit = secondVisit
 await browser.close()
 
 const ok = result.errors.length === 0
-  && after.total === 130
+  && after.total === 430
   && after.has7680.every((s) => s.endsWith('true'))
   && after.withImage.includes(76) && after.withImage.includes(77)
   && Boolean(firstVersion)
-  && secondVisit.total === 130
+  && secondVisit.total === 430
   && secondVisit.version === firstVersion
 
 console.log(JSON.stringify({ ok, ...result }, null, 2))

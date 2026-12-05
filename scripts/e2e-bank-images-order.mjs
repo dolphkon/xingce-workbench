@@ -52,9 +52,11 @@ await page.addInitScript(({ bank, paper, sig }) => {
   localStorage.setItem('xingce-cache-v1-papers', JSON.stringify([paper]))
   localStorage.setItem('xingce-bank-seed-version', sig)
   localStorage.setItem('xingce-deleted-v1-bank', JSON.stringify([]))
-}, { bank: seed, paper: stalePaper, sig: seedMeta.sig })
+// 当前官方种子共 430 题（含三年云南卷），整份塞进 localStorage 会超配额；
+// 本用例只验证四海卷 1~130 的旧快照重建，因此只预置这 130 题即可。
+}, { bank: seed.slice(0, 130), paper: stalePaper, sig: seedMeta.sig })
 
-// ---- 1) 题库管理：列表图可见；题库管理已只读，校对入口不再存在 ----
+// ---- 1) 题库管理：列表图可见；校对与查看 JSON 入口可用，删除入口不提供 ----
 await page.goto(BASE + '#/question-bank', { waitUntil: 'domcontentloaded' })
 await page.waitForSelector('.bank-list .bank-item', { timeout: 15000 })
 
@@ -72,7 +74,7 @@ result.steps.listPage = await page.evaluate(() => {
   return { items: items.length, has76, images }
 })
 
-// 只读化：校对/删除入口不应存在；查看 JSON 仍可用
+// 校对/查看 JSON 入口可用，删除入口不应存在
 result.steps.readOnly = await page.evaluate(() => ({
   proofread: Array.from(document.querySelectorAll('.bank-item-actions button')).filter((b) => b.textContent?.includes('校对')).length,
   remove: document.querySelectorAll('.bank-item-actions .icon-btn.danger').length,
@@ -124,8 +126,8 @@ const s = result.steps
 const checks = [
   ['题库列表含第76题', s.listPage?.has76 === true],
   ['题库列表显示原图', s.listPage?.images >= 2],
-  ['题库管理只读：无校对入口', s.readOnly?.proofread === 0],
-  ['题库管理只读：无删除入口', s.readOnly?.remove === 0],
+  ['题库管理保留校对入口', s.readOnly?.proofread >= 1],
+  ['题库管理无删除入口', s.readOnly?.remove === 0],
   ['题库管理保留查看JSON', s.readOnly?.viewJson >= 1],
   ['JSON 弹窗可见图片数据', s.jsonView?.hasImages === true],
   ['paper重建为130题', s.rebuiltPaper?.count === 130],

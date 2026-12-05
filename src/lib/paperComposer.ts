@@ -9,6 +9,7 @@
  * 生成的 Paper 与文档解析出的试卷完全同构，直接复用 PaperExamRunner 答题。
  */
 import { uid } from './utils'
+import { compareByQuestionNo } from './bankSets'
 import type { BankQuestion, Mistake, Paper, QuizQuestion } from '../types'
 
 export type ComposeMode = 'full' | 'chapter' | 'random' | 'mistake'
@@ -66,6 +67,10 @@ export function bankToQuiz(item: BankQuestion): QuizQuestion {
     hasImage: item.hasImage ?? item.images.length > 0,
     imageNote: item.imageNote,
     no: item.no,
+    order: item.order,
+    material: item.material,
+    materialHtml: item.materialHtml,
+    materialGroupId: item.materialGroupId,
     section: item.module,
     page: item.sourcePage,
     images: item.images,
@@ -133,7 +138,7 @@ export function composeQuestions(
 
   if (mode === 'full') {
     const questions = [...pool]
-      .sort((a, b) => (a.no ?? 0) - (b.no ?? 0) || a.createdAt - b.createdAt)
+      .sort(compareByQuestionNo)
       .map(bankToQuiz)
     return { questions, distribution: distributionOf(questions) }
   }

@@ -193,6 +193,14 @@ export interface QuizQuestion {
   imageNote?: string
   /** 原文题号，供批量答案导入与原件核对 */
   no?: number
+  /** 拆题入库时的原始顺序；无题号题目据此维持拆题顺序 */
+  order?: number
+  /** 共用材料纯文本（资料分析等一 material 多题干） */
+  material?: string
+  /** 共用材料富文本 HTML（含内嵌图片） */
+  materialHtml?: string
+  /** 共用材料组 ID，同组题干在刷题页左右分栏展示 */
+  materialGroupId?: string
   /** 套卷模板：所属部分（如「第一部分 言语理解与表达」） */
   section?: string
   /** 套卷模板：原始页码 */
@@ -447,6 +455,8 @@ export interface BankQuestion {
   source?: string
   /** 原文题号，供按题号批量导入答案与原题核对 */
   no?: number
+  /** 拆题入库时的原始顺序；无题号题目据此维持拆题顺序，避免随机 ID 导致乱序 */
+  order?: number
   /** 共用材料组 ID：资料分析等题型多道题干共用一段材料时，同组题打相同标记，列表合并显示为「材料区 + 多题干区」 */
   materialGroupId?: string
   /** 二级题型（图形推理/定义判断/类比推理/逻辑判断等） */

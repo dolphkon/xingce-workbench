@@ -87,6 +87,7 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
       category,
       module: guessModule(stem),
       no,
+      order: out.length,
       material: '',
       stem,
       options,
@@ -102,8 +103,8 @@ function ruleParse(text: string, images: string[]): BankQuestion[] {
 
 /**
  * 把共用材料的多道题干标记为同一组：材料文本（去空白后）完全相同且非空、模块为资料分析时，
- * 归到同一个 materialGroupId。列表据此把「共同材料区 + 不同题干区」合并展示，
- * 数据仍逐题保留各自的 material，刷题页/套卷/错题库零改动。
+ * 归到同一个 materialGroupId。题库管理与在线刷题据此把「共同材料区 + 多题干区」合并展示，
+ * 数据仍逐题保留各自的 material，不改变原有题号与顺序。
  */
 export function tagSharedMaterialGroups(questions: BankQuestion[]): BankQuestion[] {
   const groupByMaterial = new Map<string, string>()
@@ -125,11 +126,12 @@ function toBankQuestions(items: LlmBankQuestion[], images: string[]): BankQuesti
   const questions = refineBankQuestions(items, loadStrategies())
     // 防漏题：题干被模型误并进材料时 stem 会空，但材料/选项仍有内容，不能因此丢弃整题
     .filter((q) => q.stem || q.options.some(Boolean) || formatQuestionText(q.material))
-    .map((q) => ({
+    .map((q, index) => ({
       id: uid(),
       category: q.category,
       module: BANK_MODULES.includes(q.module as (typeof BANK_MODULES)[number]) ? q.module : '常识',
       no: q.no,
+      order: index,
       material: formatQuestionText(q.material),
       stem: formatQuestionText(q.stem),
       options: q.options.map((o) => formatQuestionText(o)),

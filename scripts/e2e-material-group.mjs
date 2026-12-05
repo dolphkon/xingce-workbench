@@ -1,0 +1,164 @@
+// E2E：题库顺序一致 + 资料分析一材料多题干左右分栏
+// 1) 旧 paper 快照顺序错乱，进入前台后应按题库 no 顺序重建；
+// 2) 资料分析同材料题合并为「左材料 + 右题号 tab + 多题干」，tab 可切换并作答。
+import { chromium } from 'playwright-core'
+
+const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const SET_NAME = 'E2E资料分析题组卷'
+const SHARED = 'E2E共同材料：2026年某省规模以上工业增加值同比增长百分之六，其中装备制造业增长百分之九，高技术制造业增长百分之十二。1—11月，全省固定资产投资同比增长百分之三点五，民间投资增长百分之四点一。'
+const OTHER = 'E2E另一段材料：某省2026年粮食总产量为三千万吨，同比增长百分之二。'
+
+const now = Date.now()
+function q(no, module, material, stem, materialGroupId, answer = 'A') {
+  return {
+    id: `e2e-mat-q-${no}`,
+    category: '单选题',
+    module,
+    material,
+    stem,
+    options: ['甲', '乙', '丙', '丁'],
+    answer,
+    analysis: '',
+    images: [],
+    source: SET_NAME,
+    no,
+    order: no - 1,
+    materialGroupId,
+    createdAt: now + no,
+    updatedAt: now + no,
+  }
+}
+
+const bank = [
+  q(1, '常识', '', '第一题：下列哪项属于宪法规定的公民基本权利？'),
+  q(2, '资料分析', SHARED, '第二题：装备制造业增加值增速比规模以上工业高几个百分点？', 'e2e-mat-group-a', 'B'),
+  q(3, '资料分析', SHARED, '第三题：高技术制造业增加值增速约为多少？', 'e2e-mat-group-a', 'C'),
+  q(4, '资料分析', SHARED, '第四题：民间投资增速比固定资产投资高几个百分点？', 'e2e-mat-group-a', 'D'),
+  q(5, '判断推理', '', '第五题：所有A都是B，以下哪项可以推出？'),
+  q(6, '资料分析', OTHER, '第六题：该省粮食总产量约为多少万吨？', 'e2e-mat-group-b'),
+  q(7, '资料分析', OTHER, '第七题：该省粮食产量同比增长多少？', 'e2e-mat-group-b', 'B'),
+  q(8, '常识', '', '第八题：下列说法正确的是？'),
+]
+
+// 旧快照：数组顺序错乱、无材料字段，验证前台自动按题库重建
+const staleOrder = [5, 2, 0, 6, 3, 7, 4, 1]
+const staleQuestions = staleOrder.map((index) => {
+  const item = bank[index]
+  return {
+    id: item.id,
+    title: item.material ? `【共用材料】${item.material}【题目】${item.stem}` : item.stem,
+    options: item.options,
+    answer: item.answer,
+    analysis: item.analysis,
+    type: item.module,
+    no: item.no,
+    images: [],
+  }
+})
+const stalePaper = {
+  id: 'paper-e2e-material-group',
+  title: SET_NAME,
+  fileName: SET_NAME,
+  fileType: '题库套卷',
+  questions: staleQuestions,
+  parseMethod: '题库套卷推送',
+  questionCount: staleQuestions.length,
+  createdAt: now - 100000,
+  updatedAt: now - 100000,
+}
+
+const result = { errors: [] }
+const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+page.on('pageerror', (err) => result.errors.push(String(err).slice(0, 200)))
+
+await page.addInitScript(({ bank: bankData, paper, sig }) => {
+  localStorage.setItem('xingce-cache-v1-bank', JSON.stringify(bankData))
+  localStorage.setItem('xingce-cache-v1-papers', JSON.stringify([paper]))
+  localStorage.setItem('xingce-bank-seed-version', sig)
+  localStorage.setItem('xingce-deleted-v1-bank', JSON.stringify([]))
+  localStorage.setItem('xingce-deleted-v1-papers', JSON.stringify([]))
+}, { bank: bank, paper: stalePaper, sig: 'e2e-material-group' })
+
+await page.goto(BASE + '#/online-practice', { waitUntil: 'domcontentloaded' })
+await page.waitForSelector('.op-set-card .btn-primary', { timeout: 15000 })
+await page.waitForTimeout(600)
+
+result.rebuiltOrder = await page.evaluate(() => {
+  const papers = JSON.parse(localStorage.getItem('xingce-cache-v1-papers') || '[]')
+  const p = papers.find((item) => item.title === 'E2E资料分析题组卷')
+  return {
+    nos: (p?.questions ?? []).map((item) => item.no),
+    materialFields: (p?.questions ?? []).filter((item) => Boolean(item.materialGroupId)).length,
+  }
+})
+
+await page.locator('.op-set-card .btn-primary').first().click()
+await page.waitForSelector('.pe-material-group', { timeout: 10000 })
+await page.waitForTimeout(300)
+
+result.runnerOrder = await page.locator('.pe-q-no').allTextContents()
+result.groupCount = await page.locator('.pe-material-group').count()
+result.firstGroup = await page.evaluate(() => {
+  const group = document.querySelector('.pe-material-group')
+  const material = group?.querySelector('.pe-material-pane')?.textContent || ''
+  const right = group?.querySelector('.pe-questions-pane')?.getBoundingClientRect()
+  const left = group?.querySelector('.pe-material-pane')?.getBoundingClientRect()
+  return {
+    materialText: material.replace(/\s+/g, ' ').trim(),
+    questions: group?.querySelectorAll('.pe-group-question').length ?? 0,
+    tabs: Array.from(group?.querySelectorAll('.pe-group-tab') ?? []).map((el) => el.textContent?.trim() ?? ''),
+    leftRight: left && right ? Math.round(right.left - left.right) : null,
+    rightStemHasMaterial: Array.from(group?.querySelectorAll('.pe-group-question .pe-q-text') ?? [])
+      .some((el) => (el.textContent || '').includes('E2E共同材料')),
+  }
+})
+
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-initial.png' })
+
+// 题号 tab 切换后仍可作答
+await page.locator('.pe-material-group').first().locator('.pe-group-tab').nth(2).click()
+await page.waitForTimeout(150)
+result.activeTab = (await page.locator('.pe-material-group').first().locator('.pe-group-tab.active').textContent() || '').trim()
+result.activeCardId = await page.locator('.pe-question.active').getAttribute('id')
+await page.locator('.pe-question.active .pe-option').nth(1).click()
+result.thirdTabAnswered = await page.locator('.pe-material-group').first().locator('.pe-group-tab').nth(2).evaluate((el) => el.classList.contains('answered'))
+
+// 下拉展开题号
+await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
+result.dropdownCount = await page.locator('.pe-material-group').first().locator('.pe-group-tab-dropdown button').count()
+await page.locator('.pe-material-group').first().locator('.pe-group-tab-more').click()
+
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group.png', fullPage: true })
+
+// 移动端：左右分栏降级为上下堆叠，无横向溢出
+await page.setViewportSize({ width: 390, height: 844 })
+await page.waitForTimeout(250)
+result.mobile = await page.evaluate(() => ({
+  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  groups: document.querySelectorAll('.pe-material-group').length,
+  columns: getComputedStyle(document.querySelector('.pe-material-group')).gridTemplateColumns,
+}))
+await page.screenshot({ path: '/Users/kondolph/WorkBuddy/2026-11-22-08-46-41/output/material-group-mobile.png', fullPage: true })
+
+await browser.close()
+
+const checks = [
+  ['paper按题库题号重建', JSON.stringify(result.rebuiltOrder.nos) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8])],
+  ['材料字段随推送保留', result.rebuiltOrder.materialFields === 5],
+  ['刷题题号顺序一致', JSON.stringify(result.runnerOrder) === JSON.stringify(['1.', '2.', '3.', '4.', '5.', '6.', '7.', '8.'])],
+  ['资料分析题组分栏', result.groupCount === 2],
+  ['首组材料只显示一份', result.firstGroup.questions === 3 && result.firstGroup.materialText.includes('E2E共同材料')],
+  ['题干不再重复材料', result.firstGroup.rightStemHasMaterial === false],
+  ['左侧材料在右题干之前', result.firstGroup.leftRight > 0 && result.firstGroup.leftRight < 20],
+  ['题号tab为2/3/4题', JSON.stringify(result.firstGroup.tabs) === JSON.stringify(['2题', '3题', '4题'])],
+  ['题号tab可切换', result.activeTab === '4题' && result.activeCardId === 'paper-practice-q-3'],
+  ['切换后仍可作答', result.thirdTabAnswered === true],
+  ['下拉题号可用', result.dropdownCount === 3],
+  ['移动端无横向溢出', result.mobile.overflow <= 0 && result.mobile.groups === 2],
+  ['无页面异常', result.errors.length === 0],
+]
+for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`)
+console.log('DETAILS', JSON.stringify(result, null, 2))
+if (checks.some(([, ok]) => !ok)) process.exit(1)

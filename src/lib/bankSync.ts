@@ -10,7 +10,8 @@ import { BANK_MODULES, type BankQuestion, type Paper, type QuizQuestion } from '
 
 /** 把试卷题转成题库题目，供「编辑题库」弹窗预填；existing 用于保留题库原 ID 与创建时间 */
 export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): BankQuestion {
-  const { material, stem } = splitQuizTitle(q.title)
+  const { material: encodedMaterial, stem } = splitQuizTitle(q.title)
+  const material = q.material ?? encodedMaterial
   const cleanAnswer = q.answer.trim().toUpperCase().replace(/[^A-D]/g, '')
   const isModule = (value?: string) => Boolean(value && BANK_MODULES.includes(value as (typeof BANK_MODULES)[number]))
   const now = Date.now()
@@ -24,8 +25,11 @@ export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): Ba
     answer: cleanAnswer,
     analysis: formatQuestionText(q.analysis || ''),
     source: existing?.source || '在线试卷拆题',
-    // 题号以题库为准（拆题入库时的顺序），避免旧 Paper 的过期题号覆盖回来
+    // 题号与原始顺序以题库为准（拆题入库时的顺序），避免旧 Paper 的过期快照覆盖回来
     no: existing?.no ?? q.no,
+    order: existing?.order ?? q.order,
+    materialGroupId: q.materialGroupId ?? existing?.materialGroupId,
+    materialHtml: q.materialHtml ?? existing?.materialHtml,
     subModule: q.subModule ?? existing?.subModule,
     sourcePage: q.page ?? existing?.sourcePage,
     hasImage: (q.images?.length ?? 0) > 0,
@@ -50,8 +54,12 @@ export function bankQuestionToQuiz(b: BankQuestion, base?: QuizQuestion): QuizQu
     point: base?.point,
     hasImage: b.hasImage ?? b.images.length > 0,
     imageNote: b.imageNote ?? base?.imageNote,
-    // 题号以题库为准，旧 Paper 快照的 no 不能覆盖拆题入库时的顺序
+    // 题号与拆题顺序以题库为准，旧 Paper 快照不能覆盖拆题入库时的顺序与材料分组
     no: b.no ?? base?.no,
+    order: b.order ?? base?.order,
+    material: b.material || (splitQuizTitle(base?.title ?? '').material) || undefined,
+    materialHtml: b.materialHtml || base?.materialHtml,
+    materialGroupId: b.materialGroupId || base?.materialGroupId,
     images: b.images,
     section: base?.section,
     page: base?.page,

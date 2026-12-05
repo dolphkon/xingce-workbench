@@ -126,6 +126,8 @@ export function normalizeBankImport(input: unknown, now = Date.now()): BankImpor
     }
     const source = cleanBankSource(sourceParts.filter(Boolean).join(' · '))
     const no = typeof entry.no === 'number' && Number.isFinite(entry.no) ? entry.no : undefined
+    // 无题号时按导入文件中的先后顺序落库，避免随机 UUID 把拆题顺序打乱
+    const order = typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : index
 
     questions.push({
       id,
@@ -139,6 +141,9 @@ export function normalizeBankImport(input: unknown, now = Date.now()): BankImpor
       images: Array.isArray(entry.images) ? entry.images.map(String) : [],
       source: source || undefined,
       no,
+      order,
+      materialHtml: typeof entry.materialHtml === 'string' && entry.materialHtml.trim() ? entry.materialHtml : undefined,
+      materialGroupId: typeof entry.materialGroupId === 'string' && entry.materialGroupId.trim() ? entry.materialGroupId : undefined,
       subModule: String(entry.subModule ?? '').trim() || undefined,
       createdAt,
       updatedAt: now,

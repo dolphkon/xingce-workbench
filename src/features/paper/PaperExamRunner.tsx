@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
@@ -8,7 +8,8 @@ import { FONT_SIZES, readFontIndex, setFontIndex } from '../../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../lib/theme'
 import { computePaperReportStats, composePaperReview } from '../../lib/paperReportStats'
 import { useCollection } from '../../lib/hooks'
-import { formatClock, formatQuestionText, questionCategory } from '../../lib/utils'
+import { richHtmlForPreview } from '../../lib/richText'
+import { formatClock, formatQuestionText, questionCategory, splitQuizTitle } from '../../lib/utils'
 import type { QuizQuestion } from '../../types'
 
 interface ExamResult {
@@ -35,6 +36,26 @@ interface PaperSession {
 }
 
 const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, '')
+
+/** 题面展示题号优先用原文题号，缺失时回退到套卷内序号 */
+const questionNo = (item: QuizQuestion, index: number) => item.no ?? index + 1
+
+/** 拆出题面里的共用材料与纯题干：兼容老 paper 把材料编码进 title 的写法 */
+const questionParts = (item: QuizQuestion) => {
+  const parsed = splitQuizTitle(item.title || '')
+  const material = item.material || parsed.material
+  const stem = material && parsed.stem ? parsed.stem : item.title
+  return { material, stem }
+}
+
+const materialKeyOf = (value: string) => formatQuestionText(value).replace(/\s+/g, '')
+
+interface MaterialBlock {
+  key: string
+  material: string
+  materialHtml: string
+  indexes: number[]
+}
 
 /**
  * 在线试卷考试运行器：复用「专项智能练习」的全屏 UI 与答题卡/计时/草稿。
@@ -89,6 +110,24 @@ export default function PaperExamRunner({
     })
     return groups
   }, [pool])
+  // 资料分析共用材料题组：相邻同组题合并为「左材料 + 右题干」；只分组，不改变题目顺序
+  const materialBlocks = useMemo(() => {
+    const byStart = new Map<number, MaterialBlock>()
+    let current: MaterialBlock | null = null
+    pool.forEach((item, index) => {
+      const { material } = questionParts(item)
+      const keyText = materialKeyOf(material)
+      if (item.type !== '资料分析' || !keyText) { current = null; return }
+      const key = item.materialGroupId || `material:${keyText}`
+      if (current && current.key === key) {
+        current.indexes.push(index)
+        return
+      }
+      current = { key, material, materialHtml: item.materialHtml || '', indexes: [index] }
+      byStart.set(index, current)
+    })
+    return byStart
+  }, [pool])
   const [answers, setAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.answers : {})
   const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.textAnswers : {})
   const [marks, setMarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.marks : {})
@@ -97,6 +136,7 @@ export default function PaperExamRunner({
   const [elapsed, setElapsed] = useState(() => sessionIdsValid ? initialSession!.elapsed : 0)
   const [paused, setPaused] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [groupMenu, setGroupMenu] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmSubmit, setConfirmSubmit] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
@@ -171,10 +211,98 @@ export default function PaperExamRunner({
   const jumpTo = (index: number) => {
     setActiveIndex(index)
     setSheetOpen(false)
+    setGroupMenu(null)
     window.requestAnimationFrame(() => {
       document.getElementById(`paper-practice-q-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   }
+
+  /** 单题卡片：普通题和资料分析题组共用，保证作答/标记/草稿行为一致 */
+  const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false) => {
+    const options = visibleOptions(item)
+    const chosen = answerFor(item)
+    const { stem } = questionParts(item)
+    return (
+      <article id={`paper-practice-q-${index}`} className={`pe-question${activeIndex === index ? ' active' : ''}${grouped ? ' pe-group-question' : ''}`}>
+        <div className="pe-q-head">
+          <span className="pe-q-no">{questionNo(item, index)}.</span>
+          <span className="chip chip-primary">{questionCategory(item.answer)}</span>
+          <span className="pe-q-tools">
+            <button className={marks[item.id] ? 'on' : ''} onClick={() => toggleMark(item)} title="标记本题"><Icon name="flag" size={16} /></button>
+            <button className={sketchId === item.id ? 'on' : ''} onClick={() => { setSketchId(item.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
+            <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
+          </span>
+        </div>
+        <QuestionStem text={stem} answer={item.answer} images={item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
+        {options.length > 0 ? (
+          <div className="pe-options">
+            {options.map((option) => (
+              <button key={option.letter} className={`pe-option${chosen === option.letter ? ' selected' : ''}`} onClick={() => choose(item, option.letter)}>
+                <span className="pe-option-key">{option.letter}</span><span>{option.text}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="form-field" style={{ marginTop: 16 }}>
+            <label className="form-label">输入你的答案</label>
+            <input className="input" value={textAnswers[item.id] ?? ''} onChange={(e) => setTextAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="输入答案，交卷后统一判分" />
+          </div>
+        )}
+        {marks[item.id] && <div className="pe-q-foot"><span className="pe-foot-mark"><Icon name="flag" size={13} /> 已标记</span></div>}
+        {sketchId === item.id && (
+          <QuestionSketch questionId={item.id} active={sketchEditing} onExit={() => setSketchEditing(false)} cardPrefix="paper-practice-q-" />
+        )}
+      </article>
+    )
+  }
+
+  /** 资料分析题组：左侧固定材料，右侧题号 tab + 同材料多道题，tab 可切换并作答 */
+  const renderMaterialGroup = (block: MaterialBlock) => (
+    <section className="pe-material-group" data-material-group={block.key}>
+      <aside className="pe-material-pane">
+        <span className="pe-material-label"><Icon name="layers" size={13} /> 材料</span>
+        {block.materialHtml ? (
+          <div className="pe-material-rich bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(block.materialHtml) }} />
+        ) : (
+          <div className="pe-material-text">{formatQuestionText(block.material)}</div>
+        )}
+      </aside>
+      <div className="pe-questions-pane">
+        <div className="pe-group-tabs">
+          <div className="pe-group-tab-list">
+            {block.indexes.map((index) => (
+              <button
+                key={pool[index].id}
+                className={`pe-group-tab${activeIndex === index ? ' active' : ''}${answerFor(pool[index]) ? ' answered' : ''}`}
+                onClick={() => jumpTo(index)}
+                title={`第 ${questionNo(pool[index], index)} 题`}
+              >
+                {questionNo(pool[index], index)}题
+              </button>
+            ))}
+          </div>
+          <button
+            className={`pe-group-tab-more${groupMenu === block.key ? ' open' : ''}`}
+            onClick={() => setGroupMenu((value) => value === block.key ? null : block.key)}
+            aria-label="展开题号"
+            aria-expanded={groupMenu === block.key}
+          >
+            <Icon name="chevron" size={14} />
+          </button>
+          {groupMenu === block.key && (
+            <div className="pe-group-tab-dropdown">
+              {block.indexes.map((index) => (
+                <button key={pool[index].id} onClick={() => jumpTo(index)}>{questionNo(pool[index], index)}题</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="pe-group-questions">
+          {block.indexes.map((index) => renderQuestionCard(pool[index], index, true))}
+        </div>
+      </div>
+    </section>
+  )
 
   const submitExam = async () => {
     setConfirmSubmit(false)
@@ -388,7 +516,7 @@ export default function PaperExamRunner({
                   {showGuide && <ModuleGuideBanner module={item?.type || ''} count={moduleCountMap.get(item?.type || '') ?? 0} />}
                   <article id={`paper-pr-q-${index}`} className={`pr-question ${result.correct ? 'ok' : 'bad'}`}>
                     <div className="pr-q-head">
-                      <span className="pr-q-index">{index + 1}.</span>
+                      <span className="pr-q-index">{item ? questionNo(item, index) : index + 1}.</span>
                       <span className="pr-q-type">{questionCategory(result.answer)}</span>
                       <span className="pe-q-tools">
                         <button className={marks[result.id] ? 'on' : ''} onClick={() => item && toggleMark(item)} title="标记本题"><Icon name="flag" size={16} /></button>
@@ -450,52 +578,39 @@ export default function PaperExamRunner({
         </div>
       )}
       <div className="pe-scroll" ref={scrollRef}>
-        {pool.map((item, index) => {
-          const options = visibleOptions(item)
-          const chosen = answerFor(item)
-          // 模块切换处插入作答说明横幅（与题库管理套卷显示一致）
-          const showGuide = index === 0 || (item.type || '') !== (pool[index - 1]?.type || '')
-          return (
-            <Fragment key={item.id}>
-            {showGuide && <ModuleGuideBanner module={item.type || ''} count={moduleCountMap.get(item.type || '') ?? 0} />}
-            <article id={`paper-practice-q-${index}`} className={`pe-question${activeIndex === index ? ' active' : ''}`}>
-              <div className="pe-q-head">
-                <span className="pe-q-no">{index + 1}.</span>
-                <span className="chip chip-primary">{questionCategory(item.answer)}</span>
-                <span className="pe-q-tools">
-                  <button className={marks[item.id] ? 'on' : ''} onClick={() => toggleMark(item)} title="标记本题"><Icon name="flag" size={16} /></button>
-                  <button className={sketchId === item.id ? 'on' : ''} onClick={() => { setSketchId(item.id); setSketchEditing(true) }} title="在题目上写草稿"><Icon name="edit" size={16} /></button>
-                  <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
-                </span>
-              </div>
-              <QuestionStem text={item.title} answer={item.answer} images={item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
-              {options.length > 0 ? (
-                <div className="pe-options">
-                  {options.map((option) => (
-                    <button key={option.letter} className={`pe-option${chosen === option.letter ? ' selected' : ''}`} onClick={() => choose(item, option.letter)}>
-                      <span className="pe-option-key">{option.letter}</span><span>{option.text}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="form-field" style={{ marginTop: 16 }}>
-                  <label className="form-label">输入你的答案</label>
-                  <input className="input" value={textAnswers[item.id] ?? ''} onChange={(e) => setTextAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="输入答案，交卷后统一判分" />
-                </div>
-              )}
-              {marks[item.id] && <div className="pe-q-foot"><span className="pe-foot-mark"><Icon name="flag" size={13} /> 已标记</span></div>}
-              {sketchId === item.id && (
-                <QuestionSketch questionId={item.id} active={sketchEditing} onExit={() => setSketchEditing(false)} cardPrefix="paper-practice-q-" />
-              )}
-            </article>
-            </Fragment>
-          )
-        })}
+        {(() => {
+          // 按题号顺序遍历，只在资料分析同材料题组处切成分栏，不改变任何题目的先后顺序
+          const nodes: ReactNode[] = []
+          let index = 0
+          while (index < pool.length) {
+            const item = pool[index]
+            const block = materialBlocks.get(index)
+            // 模块切换处插入作答说明横幅（与题库管理套卷显示一致）
+            const showGuide = index === 0 || (item.type || '') !== (pool[index - 1]?.type || '')
+            if (showGuide) {
+              nodes.push(
+                <ModuleGuideBanner
+                  key={`guide-${item.type}-${index}`}
+                  module={item.type || ''}
+                  count={moduleCountMap.get(item.type || '') ?? 0}
+                />,
+              )
+            }
+            if (block && block.indexes.length > 1) {
+              nodes.push(<Fragment key={`material-${block.key}-${index}`}>{renderMaterialGroup(block)}</Fragment>)
+              index = block.indexes[block.indexes.length - 1] + 1
+              continue
+            }
+            nodes.push(<Fragment key={item.id}>{renderQuestionCard(item, index)}</Fragment>)
+            index += 1
+          }
+          return nodes
+        })()}
         <div className="pe-bottom-space" />
       </div>
       <div className={`pe-sheet${sheetOpen ? ' open' : ''}`}>
         <button className="pe-sheet-tab" onClick={() => setSheetOpen((value) => !value)} aria-expanded={sheetOpen}>
-          <span className="pe-sheet-tab-label">答题卡</span><b>{activeIndex + 1}/{pool.length}</b>
+          <span className="pe-sheet-tab-label">答题卡</span><b>{pool[activeIndex] ? questionNo(pool[activeIndex], activeIndex) : 0}/{pool.length}</b>
           <span className="pe-sheet-tab-handle"><Icon name="chevron" size={14} /></span>
         </button>
         {sheetOpen && (
@@ -510,7 +625,7 @@ export default function PaperExamRunner({
                   {group.indexes.map((index) => {
                     const item = pool[index]
                     return (
-                      <button key={item.id} className={`pe-sheet-num${index === activeIndex ? ' current' : ''}${answerFor(item) ? ' answered' : ''}${marks[item.id] ? ' marked' : ''}`} onClick={() => jumpTo(index)} title={`第 ${index + 1} 题`}>{index + 1}</button>
+                      <button key={item.id} className={`pe-sheet-num${index === activeIndex ? ' current' : ''}${answerFor(item) ? ' answered' : ''}${marks[item.id] ? ' marked' : ''}`} onClick={() => jumpTo(index)} title={`第 ${questionNo(item, index)} 题`}>{questionNo(item, index)}</button>
                     )
                   })}
                 </div>
