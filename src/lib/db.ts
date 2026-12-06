@@ -177,14 +177,44 @@ export function readCachedById<K extends StoreName>(store: K, id: string): Entit
   return state.items.find((item) => item.id === id)
 }
 
+/**
+ * 缓存写入 localStorage。整库含 base64 大图时可能超配额（Chrome 单域约 5MB），
+ * 直接失败会让下次刷新读到旧快照，表现为「题库缺题 / 资料分析整组消失」。
+ * 降级策略：先写完整版；超配额则写「无图精简版」——题目字段全部保留，
+ * 只剥离图片二进制（IndexedDB 仍是完整真源，listAll 会异步补齐图片）。
+ */
 function persistCache<K extends StoreName>(store: K, items: EntityMap[K][]): void {
   const state = stateOf(store)
   state.items = items
   try {
     window.localStorage.setItem(`${CACHE_PREFIX}${store}`, JSON.stringify(items))
+    return
   } catch {
-    // 超出配额时仍保留内存镜像，本次会话内功能正常
+    // 配额不足：降级写入无图精简版，保证题数/题干/答案等元数据不丢
   }
+  try {
+    const lite = items.map((item) => stripHeavyImages(item))
+    window.localStorage.setItem(`${CACHE_PREFIX}${store}`, JSON.stringify(lite))
+  } catch {
+    // 连精简版都写不下（极端情况）时只保留内存镜像，本会话功能正常
+  }
+}
+
+/** 剥离大体积图片字段，仅在 localStorage 降级缓存中使用；IndexedDB 不受影响 */
+function stripHeavyImages<K extends StoreName>(item: EntityMap[K]): EntityMap[K] {
+  const out = { ...item } as Record<string, unknown>
+  let stripped = false
+  if (Array.isArray(out.images) && out.images.length) {
+    out.images = out.images.map(() => '')
+    stripped = true
+  }
+  const materialHtml = out.materialHtml
+  if (typeof materialHtml === 'string' && /<img[^>]+src=["']data:/i.test(materialHtml)) {
+    out.materialHtml = materialHtml.replace(/<img[^>]+src=["']data:[^"']+["']/gi, '<img src=""')
+    stripped = true
+  }
+  if (stripped) out.cacheLite = true
+  return out as unknown as EntityMap[K]
 }
 
 function persistDeleted(store: StoreName, ids: Iterable<string>): void {
@@ -252,9 +282,18 @@ export async function listAll<K extends StoreName>(store: K): Promise<EntityMap[
     if (!deleted.has(item.id)) map.set(item.id, item)
   })
   // 重新读取缓存：同步期间的写入不能被后台刷新覆盖
+  // 但 localStorage 精简版（图片已剥离）不能反向覆盖 IndexedDB 里的完整数据，
+  // 否则大题库超配额降级后会刷掉图片，刷题页再次出现「有题无图」。
   readCachedAll(store).forEach((item) => {
     const existing = map.get(item.id)
-    if (!existing || (item.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) map.set(item.id, item)
+    if (!existing) {
+      map.set(item.id, item)
+      return
+    }
+    const cachedLite = Boolean((item as { cacheLite?: boolean }).cacheLite)
+    const remoteLite = Boolean((existing as { cacheLite?: boolean }).cacheLite)
+    if (cachedLite && !remoteLite) return
+    if ((item.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) map.set(item.id, item)
   })
   const result = Array.from(map.values()).filter((item) => !stateOf(store).deleted.has(item.id))
   // 数据库未返回数据时缓存本身就是结果，避免重复序列化大对象（含图片）
@@ -275,7 +314,12 @@ export async function getById<K extends StoreName>(store: K, id: string): Promis
     undefined as EntityMap[K] | undefined,
   )
   if (stateOf(store).deleted.has(id)) return undefined
-  if (cached && (!remote || (cached.updatedAt ?? 0) >= (remote.updatedAt ?? 0))) return cached
+  if (cached && (!remote || (cached.updatedAt ?? 0) >= (remote.updatedAt ?? 0))) {
+    const cachedLite = Boolean((cached as { cacheLite?: boolean }).cacheLite)
+    const remoteLite = Boolean((remote as { cacheLite?: boolean } | undefined)?.cacheLite)
+    if (remote && cachedLite && !remoteLite) return remote
+    return cached
+  }
   return remote
 }
 

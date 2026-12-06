@@ -467,6 +467,8 @@ export interface BankQuestion {
   hasImage?: boolean
   /** 图形/表格的文字描述 */
   imageNote?: string
+  /** localStorage 降级缓存标记：图片二进制已剥离，真源在 IndexedDB */
+  cacheLite?: boolean
   createdAt: number
   updatedAt: number
 }
