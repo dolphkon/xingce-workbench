@@ -52,7 +52,7 @@ await page.addInitScript(({ bank, paper, sig }) => {
   localStorage.setItem('xingce-cache-v1-papers', JSON.stringify([paper]))
   localStorage.setItem('xingce-bank-seed-version', sig)
   localStorage.setItem('xingce-deleted-v1-bank', JSON.stringify([]))
-// 当前官方种子共 430 题（含三年云南卷），整份塞进 localStorage 会超配额；
+// 当前官方种子共 540 题（含四年云南卷 + 四海卷），整份塞进 localStorage 会超配额；
 // 本用例只验证四海卷 1~130 的旧快照重建，因此只预置这 130 题即可。
 }, { bank: seed.slice(0, 130), paper: stalePaper, sig: seedMeta.sig })
 

@@ -1510,3 +1510,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **修复③裸图兼容**：`PaperExamRunner` 新增 `questionImages()`，把历史题库存在 `materialHtml` 里的裸 `<img>` 提取出来展示（与 `images` 去重）；资料分析题组把材料卡已渲染的图加入排除集，避免题组后续题重复渲染材料图。
 - **回归用例**：新增 `scripts/e2e-bank-image-sync.mjs` 并注册到 `e2e-runner.mjs`，覆盖 4 个场景：①localStorage 配额写失败 + DB 已补图，直接进套卷仍显示图；②`materialHtml` 内嵌图在刷题页显示；③资料分析材料图只在材料卡显示；④题组内自带图不重复渲染材料图。
 - **验证**：`npm run test:refine`（全部单元套件）+ `npm run build` + 全量 `npm run test:e2e` 33/33 全绿，0 JS 报错；相关既有用例（real-exam / material-boundaries / bank-sets / bank-images-order / bank-edit-sync）单独复跑通过。
+
+**本轮（2026-12-06 22:4x · 2025 云南行测 110 题 Obsidian 拆题结果上线）**：用户要求把 `xingce-vault` 新拆的 2025 云南卷 110 题发布到线上工作台。
+- **数据同步**：`node scripts/sync-obsidian-bank.mjs` 把 vault 240 题（四海 130 + 2025 云南 110）并入主站种子，官方题库 **430 → 540 题**、图片 **65 → 92 张**，种子签名 `3ac2f2a9bb73e654` → `c2fa2330361f57b2`。新增题 id `ob-q-2025yn-001..110`，模块分布：政治理论 10 / 常识 5 / 言语理解 34 / 数量关系 11 / 判断推理 35 / 资料分析 15；答案列 61–67 图形题留空、其余均标 `AI答案待核对`；24 处图片内链全部转为 DataURL，无残留 wikilink。
+- **发布前修正**：vault 中 96–100 题的共用材料原先只写在 99/100 题，补齐 96/97/98 三题（文字 + 折线表格图内链与同组完全一致）后重跑 build.js 与同步脚本，二次同步 `changed=true`、仅更新 3 题。
+- **测试适配**：`e2e-bank-seed.mjs` 改为按种子长度动态断言、按 id 精确剔除四海卷 76–80（多年份同题号不再误判）；`e2e-bank-import.mjs` 读种子题数断言导入弹窗并加 `noWaitAfter`；`e2e-bank-images-order.mjs` / `e2e-bank-sets.mjs` 更新题数与云南卷含政治理论模块断言（第二套现为 2025 卷）；导入确认按钮改 `noWaitAfter` 避免 540 题 + 92 图写入时导航等待超时。
+- **验证**：typecheck / `npm run test:refine` / `npm run build` 全绿；全量 `npm run test:e2e` **33/33** 通过；首次全量运行 3 个用例失败（导入导航超时、云南卷政治理论断言、超链接用例抖动），修正后单独复跑 3/3 通过，最终全量 33/33 全绿，0 JS 报错。
+- **注意**：同步报告 `removedFromVault` 列出 300 道 2022/2023/2024 云南卷（vault 本地已无对应 md），脚本按设计不删题，线上种子与用户浏览器副本仍保留这 300 题。

@@ -1,5 +1,10 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const seed = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/officialBank.json'), 'utf8'))
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -33,8 +38,9 @@ results.importNotice = notice.join(' | ').slice(0, 200)
 const confirmBtn = page.getByRole('button', { name: /确认入库/ })
 results.confirmVisible = await confirmBtn.count()
 page.once('dialog', async (d) => { results.dialog = d.message(); await d.accept() })
-await confirmBtn.click()
-await page.waitForTimeout(2500)
+// noWaitAfter：540 题 + 92 张 base64 图写入耗时较长，避免 Playwright 卡在导航等待
+await confirmBtn.click({ noWaitAfter: true })
+await page.waitForTimeout(6000)
 
 // 验证列表
 results.bankItems = await page.locator('.bank-item').count()          // 分页每页 20
@@ -47,7 +53,7 @@ results.errors = errors
 console.log(JSON.stringify(results, null, 2))
 
 const ok = results.bankItems === 20
-  && /新增 430 题/.test(results.dialog || '')
+  && new RegExp(`新增 ${seed.length} 题`).test(results.dialog || '')
   && /共 130 题/.test(results.pageLabel || '')
   && results.moduleChips.length === 7
   && results.errors.length === 0

@@ -13,9 +13,10 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 // 本地种子（Node 侧读，避免 dev server 的 JSON 模块路径问题）
 const seed = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/officialBank.json'), 'utf8'))
 const seedMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/officialBankMeta.json'), 'utf8'))
-// 旧副本：删掉 76-80 且没有任何图片
+// 旧副本：删掉四海卷 76-80 且没有任何图片（新版种子含多年份同题号的卷子，按 id 精确剔除）
+const missingIds = [76, 77, 78, 79, 80].map((n) => `ob-q-20261129-${String(n).padStart(3, '0')}`)
 const oldBank = seed
-  .filter((q) => ![76, 77, 78, 79, 80].includes(Number(q.no)))
+  .filter((q) => !missingIds.includes(q.id))
   .map((q) => ({ ...q, images: [], hasImage: false }))
 
 const result = { errors: [], steps: {} }
@@ -35,28 +36,28 @@ result.steps.prepared = { seedTotal: seed.length, oldTotal: oldBank.length, seed
 await page.goto(BASE, { waitUntil: 'domcontentloaded' })
 await page
   .waitForFunction(
-    () => {
+    (min) => {
       try {
-        return JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]').length >= 430
+        return JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]').length >= min
       } catch {
         return false
       }
     },
+    seed.length,
     { timeout: 25000 },
   )
   .catch(() => undefined)
 await page.waitForTimeout(800)
 
-const after = await page.evaluate(() => {
+const after = await page.evaluate((missingIdsInPage) => {
   const list = JSON.parse(localStorage.getItem('xingce-cache-v1-bank') || '[]')
-  const nos = list.map((q) => Number(q.no)).filter(Boolean)
   return {
     total: list.length,
-    has7680: [76, 77, 78, 79, 80].map((n) => `${n}:${nos.includes(n)}`),
-    withImage: list.filter((q) => q.images && q.images.length).map((q) => Number(q.no)),
+    backfilled: missingIdsInPage.map((id) => `${id}:${list.some((q) => q.id === id)}`),
+    withImage: list.filter((q) => q.images && q.images.length).map((q) => q.id),
     version: localStorage.getItem('xingce-bank-seed-version'),
   }
-})
+}, missingIds)
 result.steps.afterMerge = after
 
 // 幂等：再次刷新不应改变版本号与题数
@@ -76,11 +77,11 @@ result.steps.secondVisit = secondVisit
 await browser.close()
 
 const ok = result.errors.length === 0
-  && after.total === 430
-  && after.has7680.every((s) => s.endsWith('true'))
-  && after.withImage.includes(76) && after.withImage.includes(77)
+  && after.total === seed.length
+  && after.backfilled.every((s) => s.endsWith('true'))
+  && after.withImage.includes(missingIds[0]) && after.withImage.includes(missingIds[1])
   && Boolean(firstVersion)
-  && secondVisit.total === 430
+  && secondVisit.total === seed.length
   && secondVisit.version === firstVersion
 
 console.log(JSON.stringify({ ok, ...result }, null, 2))

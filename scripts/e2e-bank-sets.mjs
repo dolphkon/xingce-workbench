@@ -420,7 +420,7 @@ r.errors = errors
 
 console.log(JSON.stringify(r, null, 2))
 
-// 题库数量随官方题库增量同步会变化（130 → 430 题 / 4 套），断言按「至少 1 套」而非固定数量。
+// 题库数量随官方题库增量同步会变化（130 → 430 → 540 题），断言按「至少 1 套」而非固定数量。
 // 另外题库缓存已达 localStorage 配额上限，papers 缓存写入可能失败，改以 UI 状态为准。
 const ok = r.workbench === 1
   && r.sidebarVisible
@@ -451,8 +451,9 @@ const ok = r.workbench === 1
   && r.allTabReselected === 'true'
   && r.moduleTabs.some((s) => /^政治理论/.test(s))
   && r.moduleTabs.some((s) => /^资料分析/.test(s))
-  && r.yunnanTabs.length === 6
-  && r.yunnanHasPolitics === false
+  && r.yunnanTabs.length >= 6
+  // 第二套已变为 2025 云南卷（含政治理论 1-10），不再断言「云南卷无政治理论」
+  && r.yunnanHasPolitics === true
   && r.restoredTabs.some((s) => /^政治理论/.test(s))
   && r.inlineSearchInTabs === 1
   && r.sidebarHint === 0
