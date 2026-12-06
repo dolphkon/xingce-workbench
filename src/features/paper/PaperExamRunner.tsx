@@ -9,7 +9,7 @@ import { FONT_SIZES, readFontIndex, setFontIndex } from '../../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../lib/theme'
 import { computePaperReportStats, composePaperReview } from '../../lib/paperReportStats'
 import { useCollection } from '../../lib/hooks'
-import { richHtmlForPreview } from '../../lib/richText'
+import { extractImagesFromHtml, richHtmlForPreview } from '../../lib/richText'
 import { formatClock, formatQuestionText, questionCategory, splitQuizTitle } from '../../lib/utils'
 import type { QuizQuestion } from '../../types'
 
@@ -47,6 +47,17 @@ const questionParts = (item: QuizQuestion) => {
   const material = item.material || parsed.material
   const stem = material && parsed.stem ? parsed.stem : item.title
   return { material, stem }
+}
+
+/**
+ * 题目图片：题库历史数据里材料图可能是裸 <img> 存在 materialHtml 中而未进 images 数组。
+ * 题库管理会渲染这类图片，刷题页也必须显示；已在 images 里的图不重复渲染。
+ */
+const questionImages = (item: QuizQuestion, exclude: string[] = []): string[] => {
+  const images = item.images ?? []
+  const shown = [...images, ...exclude]
+  const embedded = extractImagesFromHtml(item.materialHtml ?? '')
+  return [...images, ...embedded.filter((src) => !shown.includes(src))]
 }
 
 /** 题干+选项文本：用于判断题目是否仍属于当前材料组 */
@@ -331,10 +342,11 @@ export default function PaperExamRunner({
   }
 
   /** 单题卡片：普通题和资料分析题组共用，保证作答/标记/草稿行为一致 */
-  const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false, hideImages = false) => {
+  const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false, hideImages = false, groupImages: string[] = []) => {
     const options = visibleOptions(item)
     const chosen = answerFor(item)
     const { stem } = questionParts(item)
+    const images = questionImages(item, groupImages)
     return (
       <article id={`paper-practice-q-${index}`} className={`pe-question${activeIndex === index ? ' active' : ''}${grouped ? ' pe-group-question' : ''}`}>
         <div className="pe-q-head">
@@ -346,7 +358,7 @@ export default function PaperExamRunner({
             <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
           </span>
         </div>
-        <QuestionStem text={stem} answer={item.answer} images={hideImages ? [] : item.images ?? []} altPrefix="题目图片" className="pe-q-text" />
+        <QuestionStem text={stem} answer={item.answer} images={hideImages ? [] : images} altPrefix="题目图片" className="pe-q-text" />
         {options.length > 0 ? (
           <div className="pe-options">
             {options.map((option) => (
@@ -445,7 +457,10 @@ export default function PaperExamRunner({
                 || block.hiddenImageIndexes.includes(index)
                 || (block.images.length > 0 && own.length === block.images.length
                   && own.every((src, i) => src === block.images[i]))
-              return renderQuestionCard(pool[index], index, true, sharedImages)
+              return renderQuestionCard(pool[index], index, true, sharedImages, [
+                ...block.images,
+                ...extractImagesFromHtml(block.materialHtml),
+              ])
             })}
           </div>
         </div>
@@ -673,7 +688,7 @@ export default function PaperExamRunner({
                         <button className={bookmarks[result.id] ? 'on' : ''} onClick={() => item && toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
                       </span>
                     </div>
-                    <QuestionStem text={result.title} answer={result.answer} images={item?.images ?? []} altPrefix="题目图片" className="pr-q-text" />
+                    <QuestionStem text={result.title} answer={result.answer} images={item ? questionImages(item) : []} altPrefix="题目图片" className="pr-q-text" />
                     {options.length > 0 && (
                       <div className="pe-options">
                         {options.map((option) => (

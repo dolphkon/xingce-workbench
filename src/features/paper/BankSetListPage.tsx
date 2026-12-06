@@ -38,6 +38,13 @@ export default function BankSetListPage() {
     void rebuildPublishedPapers().then(() => refreshPapers())
   }, [refreshPapers])
 
+  // 正在作答时若题库补图触发套卷重建，换用最新快照，避免刷题页继续显示旧的无图题目
+  useEffect(() => {
+    if (!activePaper) return
+    const fresh = papers.find((p) => p.id === activePaper.id)
+    if (fresh && fresh.updatedAt > activePaper.updatedAt) setActivePaper(fresh)
+  }, [papers, activePaper])
+
   const sortedRecords = useMemo(
     () => [...records].sort((a, b) => b.finishedAt - a.finishedAt),
     [records],

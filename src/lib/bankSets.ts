@@ -2,7 +2,7 @@
  * 题库套卷分组：把散落在 bank 集合里的题目按来源聚合成「套卷」，
  * 供题库管理页左侧列表展示、一键推送到前台（在线刷题）使用。
  */
-import { put, readCachedAll } from './db'
+import { listAll, put } from './db'
 import type { BankQuestion, Paper, QuizQuestion } from '../types'
 import { bankQuestionToQuiz } from './bankSync'
 
@@ -167,13 +167,18 @@ function quizContentKey(q: QuizQuestion | undefined): string {
  *
  * 只处理 fileType === '题库套卷' 的卷子，文档拆题生成的卷子保持原样。
  * 已有 Paper 按 title 匹配套卷，沿用其 id/createdAt，保证答题记录、会话 ID 不变。
+ * 数据源必须是 IndexedDB（listAll），不能只读 localStorage 镜像：图片题会让镜像超配额写失败，
+ * 旧镜像会吞掉「题库补图」这类变更，导致刷题页一直显示无图快照。
  *
  * @returns 实际发生变化的 Paper 数量
  */
 export async function rebuildPublishedPapers(bank?: BankQuestion[]): Promise<number> {
-  const allBank = bank ?? readCachedAll('bank')
-  const papers = readCachedAll('papers')
-  const targets = papers.filter((p) => p.fileType === BANK_PAPER_FILE_TYPE)
+  // 必须以 IndexedDB 为准：题库/套卷都带 base64 图片，localStorage 镜像会超配额写失败，
+  // 此时 readCachedAll 返回的是旧快照（无图），重建会误判「无变化」而永远不把图片写进 Paper。
+  // listAll 会按 updatedAt 合并 DB 与内存镜像，DB 超时则回退缓存，不会阻塞页面。
+  const [bankFromDb, papersFromDb] = await Promise.all([listAll('bank'), listAll('papers')])
+  const allBank = bank ?? bankFromDb
+  const targets = papersFromDb.filter((p) => p.fileType === BANK_PAPER_FILE_TYPE)
   if (!targets.length) return 0
 
   const sets = groupBankIntoSets(allBank)

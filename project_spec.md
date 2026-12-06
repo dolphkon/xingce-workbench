@@ -527,6 +527,7 @@ interface BackupData {
 - `put(store, value)`：同步写缓存 → 后台 mirror → `notifySync(store, id, value, updatedAt)`（触发云/GitHub 推送）。
 - `remove(store, id)`：写墓碑 → 移出缓存 → 后台删除 → `notifySync(..., null, now)`。
 - `window.addEventListener('storage')`：监听 `xingce-(cache|deleted)-v1-<store>` 变化，多标签页同步失效内存镜像。
+- **跨镜像读取规则**：凡是「以题库为真源重建派生数据」的场景（如 `rebuildPublishedPapers()`），必须用 `listAll()` 读 IndexedDB 合并结果，不能只读 `readCachedAll()`。含大图 Base64 的题库会让 localStorage 镜像写入超配额失败，旧镜像会吞掉补图/校对变更，导致套卷快照永远不更新；题库管理页因首帧读内存镜像、后台从 DB 拉取，仍能看到新图，形成「管理页有图、刷题页无图」。
 - 备份：`exportAll()`（`{version:3, exportedAt, ...8 stores}`）、`importAll(data)`、`clearAll()`。
 
 ### 6.3 localStorage / sessionStorage 全部 key
@@ -1501,3 +1502,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **根因**：真实题库中同一组多题会重复携带相同材料（2023 云南卷 91-95 题每题带同一组 PMI 图、四海卷 111-130 题每题带同一段占位材料），旧逻辑「每次出现材料字段/图片即开新组」会把一组拆成多组（模拟确认 2023 卷被拆成 8 组、四海卷 13 组）。同时 2023 卷 98/99 带折线选项图、96 题带二维码广告，单纯「有图片=材料边界」不可靠。
 - **修复**：`PaperExamRunner.materialBlocks` 重写为稳定判据：①题号段提示「回答 N~M 题」（写在上一题题干）；②显式 `materialGroupId` 变化；③满 5 题兜底开新组；④上一组末题错挂的材料图落地（`pendingImages`）；⑤文字/富文本材料指纹 `materialSignatureOf` 变化，相同材料重复出现不拆组。题干写「上述资料/以上资料」的题始终留当前组（即便被补了 material 字段），携带 1~2 张图暂存为下一组材料并隐藏本卡图。图片不再单独作为分组边界。渲染层沿用命中材料组即分栏、错挂图隐藏、自带图正常显示。
 - **验证**：模拟脚本对 2022/2023/2024 云南卷（各 86-90/91-95/96-100 三组）与四海卷（111-115/116-120/121-125/126-130 四组）分组全部正确。typecheck / test:refine / build 通过；`e2e-material-group.mjs` 26/26 通过；新增 `scripts/e2e-material-boundaries.mjs`（真实 prep 流程载入官方题库并逐套推送，逐一打开三套云南卷读取分组题号，7/7 断言通过，含组题号一致 + 无分组外独立资料题 + 0 页面异常），已注册进 `e2e-runner.mjs`。全量 E2E 因整体超时被 kill（exit 137，历史问题），复跑被中断的 selection-stability / sidebar-collapse / sidebar-tree / mobile-knowledge / material-boundaries 全部通过。
+
+**本轮（2026-12-06 16:4x · 题库管理有图 / 题库套卷无图修复）**：用户反馈题库管理中题目已补图，进入套卷刷题却无图。
+- **根因（双镜像旧快照）**：`rebuildPublishedPapers()` 只读 `readCachedAll('bank'/'papers')`。含 Base64 大图的题库使 localStorage 镜像超配额写入失败，内存镜像/DB 已是含图版本，但重建逻辑拿到的仍是旧的无图快照，内容指纹误判「无变化」，套卷 Paper 永远不更新；题库管理页首帧即渲染 DB 拉取结果，所以看起来有图。
+- **修复①数据源**：`bankSets.ts` 改用 `listAll('bank')` / `listAll('papers')` 以 IndexedDB 合并结果为真源重建套卷，DB 超时才回退缓存；保留既有 id/createdAt、题号顺序与内容指纹比对。
+- **修复②前台换快照**：`OnlinePracticePage` / `BankSetListPage` 在 `rebuildPublishedPapers()` 后若 `activePaper.updatedAt` 落后于最新 Paper，自动切换到新快照；题库页 `syncPublishedPapers` 先 `refresh()` 再后台重建，避免保存后界面迟滞。
+- **修复③裸图兼容**：`PaperExamRunner` 新增 `questionImages()`，把历史题库存在 `materialHtml` 里的裸 `<img>` 提取出来展示（与 `images` 去重）；资料分析题组把材料卡已渲染的图加入排除集，避免题组后续题重复渲染材料图。
+- **回归用例**：新增 `scripts/e2e-bank-image-sync.mjs` 并注册到 `e2e-runner.mjs`，覆盖 4 个场景：①localStorage 配额写失败 + DB 已补图，直接进套卷仍显示图；②`materialHtml` 内嵌图在刷题页显示；③资料分析材料图只在材料卡显示；④题组内自带图不重复渲染材料图。
+- **验证**：`npm run test:refine`（全部单元套件）+ `npm run build` + 全量 `npm run test:e2e` 33/33 全绿，0 JS 报错；相关既有用例（real-exam / material-boundaries / bank-sets / bank-images-order / bank-edit-sync）单独复跑通过。

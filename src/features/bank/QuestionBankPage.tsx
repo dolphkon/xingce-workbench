@@ -356,6 +356,8 @@ export default function QuestionBankPage() {
 
   /** 从当前题库重建所有已发布套卷：校对/补题/种子合并后，保证刷题顺序与题库管理一致 */
   const syncPublishedPapers = async () => {
+    // put 已同步写内存镜像，先刷新题库界面，不让后台 DB 读取拖慢反馈
+    refresh()
     const changed = await rebuildPublishedPapers()
     if (changed) refreshPapers()
   }

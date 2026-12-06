@@ -168,6 +168,14 @@ export default function OnlinePracticePage() {
     })
   }, [refreshPapers, refreshRecords])
 
+  // 重建已发布套卷后，正在作答的 activePaper 仍是进页时的旧对象；
+  // 题库补图/校对后直接从前台进入刷题时必须换成最新快照，否则图片仍丢失。
+  useEffect(() => {
+    if (!activePaper) return
+    const fresh = papers.find((p) => p.id === activePaper.id)
+    if (fresh && fresh.updatedAt > activePaper.updatedAt) setActivePaper(fresh)
+  }, [papers, activePaper])
+
   useEffect(() => {
     if (!autoStart || !activePaperId || papers.length === 0) return
     if (autoStartConsumedRef.current === location.state) return
