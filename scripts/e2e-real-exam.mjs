@@ -1,10 +1,25 @@
+import { createRequire } from 'node:module'
 import { chromium } from 'playwright-core'
+
+const require = createRequire(import.meta.url)
+const seed = require('../src/data/officialBank.json')
+/** 与页面内一致的短哈希：只用于断言材料卡图片与种子题图一一对应 */
+const seedImageHash = (no) => {
+  const q = seed.find((item) => item.id === `ob-q-2022yn-${String(no).padStart(3, '0')}`)
+  const src = q?.images?.[0] || ''
+  let h = 5381
+  for (let i = 0; i < src.length; i += 1) h = ((h << 5) + h + src.charCodeAt(i)) | 0
+  return (h >>> 0).toString(16)
+}
+const EXPECTED_MATERIAL_IMAGE_HASHES = [seedImageHash(86), seedImageHash(91), seedImageHash(96)]
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({ executablePath: CHROME, headless: true })
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const errors = []
+// 入库/推送可能连续弹确认框，必须用持久监听（once 会在首次弹窗后失效导致后续点击挂起）
+page.on('dialog', async (d) => { await d.accept() })
 page.on('pageerror', (e) => {
   const msg = String(e)
   if (/tesseract|worker\.min\.js|importScripts/i.test(msg)) return
@@ -25,8 +40,8 @@ async function prep() {
   await page.waitForSelector('.page-title', { timeout: 8000 })
   await page.getByRole('button', { name: /载入官方题库/ }).first().click()
   await page.waitForTimeout(1000)
-  page.once('dialog', async (d) => { await d.accept() })
-  await page.getByRole('button', { name: /确认入库/ }).click({ noWaitAfter: true })
+  // 直接触发 DOM click：入库后会有 window.alert，Playwright 的 actionability 等待易与弹窗互锁
+  await page.getByRole('button', { name: /确认入库/ }).evaluate((el) => el.click())
   await page.waitForTimeout(2500)
   // 前台题库只展示题库管理已推送的套卷，这里逐套推送
   for (let i = 0; i < 50; i += 1) {
@@ -212,12 +227,22 @@ r.guideQuestionAlign = await page.evaluate(() => {
   return { left: Math.round(banner.left - question.left), right: Math.round(banner.right - question.right) }
 })
 
-// 6.2 真实云南卷资料分析：错挂图片不得改变题目归属，86-100 题应分为三组
-r.realMaterialGroups = await page.evaluate(() => Array.from(document.querySelectorAll('.pe-material-group')).map((group) => ({
-  tabs: Array.from(group.querySelectorAll('.pe-group-tab')).map((el) => Number.parseInt((el.textContent || '').replace(/[^\d]/g, ''), 10)),
-  materialImages: group.querySelectorAll('.pe-material-images img').length,
-  materialText: (group.querySelector('.pe-material-text')?.textContent || '').replace(/\s+/g, '').slice(0, 40),
-})))
+// 6.2 真实云南卷资料分析：错挂图片不得改变题目归属，86-100 题应分为三组；
+// 每组材料卡只能出现本组图表，禁止把上一组材料图前置造成串题。
+r.realMaterialGroups = await page.evaluate(() => {
+  const hash = (src) => {
+    let h = 5381
+    for (let i = 0; i < src.length; i += 1) h = ((h << 5) + h + src.charCodeAt(i)) | 0
+    return (h >>> 0).toString(16)
+  }
+  return Array.from(document.querySelectorAll('.pe-material-group')).map((group) => ({
+    tabs: Array.from(group.querySelectorAll('.pe-group-tab')).map((el) => Number.parseInt((el.textContent || '').replace(/[^\d]/g, ''), 10)),
+    materialImages: group.querySelectorAll('.pe-material-images img').length,
+    materialImageHashes: Array.from(group.querySelectorAll('.pe-material-images img')).map((el) => hash(el.getAttribute('src') || '')),
+    questionImages: Array.from(group.querySelectorAll('.pe-group-question')).map((card) => card.querySelectorAll('img').length),
+    materialText: (group.querySelector('.pe-material-text')?.textContent || '').replace(/\s+/g, '').slice(0, 40),
+  }))
+})
 r.realMaterialGroupTabs = r.realMaterialGroups.map((group) => group.tabs)
 await page.locator('.pe-material-group').first().scrollIntoViewIfNeeded()
 await page.waitForTimeout(200)
@@ -371,10 +396,11 @@ const ok =
   && r.guideQuestionAlign?.left === 0
   && r.guideQuestionAlign?.right === 0
   && JSON.stringify(r.realMaterialGroupTabs) === JSON.stringify([[86, 87, 88, 89, 90], [91, 92, 93, 94, 95], [96, 97, 98, 99, 100]])
-  && r.realMaterialGroups[0]?.materialImages === 0
   && /良种繁育基地/.test(r.realMaterialGroups[0]?.materialText || '')
-  && r.realMaterialGroups[1]?.materialImages === 1
-  && r.realMaterialGroups[2]?.materialImages === 1
+  && r.realMaterialGroups.every((group, i) => group.materialImages === 1)
+  && JSON.stringify(r.realMaterialGroups.map((group) => group.materialImageHashes[0])) === JSON.stringify(EXPECTED_MATERIAL_IMAGE_HASHES)
+  && r.realMaterialGroups[1]?.questionImages.every((count) => count === 0)
+  && r.realMaterialGroups[2]?.questionImages.filter((count) => count > 0).length === 1
   && r.sheetOpen === 1
   && r.sheetClosedPos?.cardLeftGap === 0
   && r.sheetClosedPos?.bottomGap === 0

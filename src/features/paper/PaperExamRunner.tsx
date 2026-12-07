@@ -156,7 +156,8 @@ export default function PaperExamRunner({
   // 上一组末题、题目自带选项图/二维码图。因此按以下优先级判定新组：
   // ①题号段提示（「回答111~115题」）；②显式 materialGroupId 变化；③满 5 题兜底；
   // ④上一组末题错挂的材料图落地；⑤文字/富文本材料指纹变化（相同材料重复出现不拆组）。
-  // 题干写「上述资料」的题始终留在当前组，其携带图片暂存为下一组材料。
+  // 题干写「上述资料」的题始终留在当前组；其携带图片若与本组材料图相同则视为本组共用图，
+  // 只有不属于本组且出现在组末的图才暂存为下一组材料，避免材料与图表串题。
   const materialBlocks = useMemo(() => {
     const byStart = new Map<number, MaterialBlock>()
     let current: MaterialBlock | null = null
@@ -190,7 +191,9 @@ export default function PaperExamRunner({
         const block: MaterialBlock = {
           key: item.materialGroupId || (signature ? `material:${signature}` : `group:${index}`),
           material, materialHtml: item.materialHtml || '',
-          images: [...pendingImages, ...images], indexes: [index], hiddenImageIndexes: [],
+          // 去重兜底：错挂图与本组图同源时只在材料卡展示一次
+          images: Array.from(new Set([...pendingImages, ...images])),
+          indexes: [index], hiddenImageIndexes: [],
         }
         current = block
         currentSignature = signature
@@ -198,11 +201,15 @@ export default function PaperExamRunner({
         pendingImages = []
       } else {
         current!.indexes.push(index)
-        // 题干依赖上一则材料却携带 1~2 张图：下一组的材料图被错挂到本组末题，
-        // 隐藏本卡图片，等下一题作为新组材料落地。
-        if (dependsOnPrevious && images.length > 0 && images.length <= 2) {
+        // 题干写「上述资料」的题常自带本组共用材料图（如 90 题的种业图表、95 题的垃圾表），
+        // 这类图与材料卡图片完全一致，不能当成「下一组材料错挂」转发，否则下一组会出现
+        // 上一组材料图被前置、材料与图表串题。只有不属于当前组的图才暂存到下一组。
+        const groupImages = [...current!.images, ...extractImagesFromHtml(current!.materialHtml)]
+        const strayImages = images.filter((src) => !groupImages.includes(src))
+        const atGroupEnd = current!.indexes.length >= MATERIAL_GROUP_SIZE
+        if (dependsOnPrevious && atGroupEnd && strayImages.length > 0 && strayImages.length <= 2) {
           current!.hiddenImageIndexes.push(index)
-          pendingImages = images
+          pendingImages = strayImages
         }
       }
     })
