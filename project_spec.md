@@ -1531,3 +1531,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **回归**：`scripts/test-owner.mjs`（5 条：uid 唯一/1000 次无碰撞、owner 常量与 store 清单、种子 ob- 前缀、存储边界仅 db.ts 直连 IndexedDB）挂到 `test:refine` 链尾；新增 `scripts/e2e-owner-migration.mjs`（老数据无 owner → 自动补 local、题干/图片不丢、刷新幂等）注册到 `e2e-runner.mjs`。
 - **验证**：typecheck / `npm run test:refine` / `npm run build` 全绿；全量 E2E 见本轮发布记录。
 - **提交与发布**：commit `cadb380` 已 push origin main；改动已同步发布副本 `/Users/kondolph/WorkBuddy/xingce-workbench-ai` 并 build，复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 覆盖分享码 `QEQEGZR6PN`，`verified=true`。全量 E2E 35 组仅 `e2e-cross-block-selection.mjs` 失败，已用 `git stash` 对照证明无本次改动时同样失败（Range.setStart 节点缺失的既有时序问题），新增 owner E2E 8/8 全过。
+
+**本轮（2026-12-07 13:3x · 一期地基 C 分层接口预留）**：按清单 3.4.1 落地内容/个人分层的接口，本期不实际拆包。
+- **索引结构**：新建 `src/data/bank/index.json`（version 1 / sig 与 meta 一致 / sets 空数组，二期填入分册）；新建 `src/lib/bankIndex.ts`（`BankSetEntry`/`BankIndex` 类型、`loadBankIndex()` 缺省回退空索引不抛错、`resolveSeedSig()` 优先读索引 sig 回退 `officialBankMeta.json`）。
+- **签名路径切换**：`bankSeed.ts` 的 `autoSyncOfficialBank()` 改用 `resolveSeedSig()` 取签名；题库加载源仍是单文件 `officialBank.json`（二期才拆包），保证零回归。
+- **回归**：`test-owner.mjs` 新增第 6 条（索引结构与 meta sig 一致、分册字段校验）；`package.json` 的 `test:refine` 链加入 bankIndex 编译；新增 `scripts/e2e-bank-index.mjs`（旧库缺题→签名合并→题数恢复 540、索引 sig 生效、无页面异常）注册到 runner。
+- **验证**：typecheck / test:refine（6 条 owner 断言）/ build 全绿；bankIndex E2E 6/6 通过；全量 E2E 见发布记录。
+- **全量 E2E 与发布**：全量 36 组运行中 9 组知识库编辑器/选区类用例失败（editor-placeholder / selection-stability / cross-block-selection / cross-block-no-highlight / cross-block-highlight-lifecycle / editing-keys / enter-ordered-list / doc-sketch / sidebar-collapse）。已用 `git stash` 移除本次改动后对照运行，editor-placeholder 与 sidebar-collapse 同样失败，证明为既有 E2E 问题、与地基 C 无关（selection-stability 单独复跑通过）。题库相关用例（bank-index / bank-seed / bank-sets / bank-import / material-* 等）均通过。

@@ -19,6 +19,7 @@ const SCRIPTS = [
   'e2e-bank-image-sync.mjs',
   'e2e-bank-cache-quota.mjs',
   'e2e-owner-migration.mjs',
+  'e2e-bank-index.mjs',
   'e2e-material-group.mjs',
   'e2e-material-boundaries.mjs',
   'e2e-bank-edit-sync.mjs',

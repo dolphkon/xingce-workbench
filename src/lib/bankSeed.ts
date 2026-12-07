@@ -2,6 +2,7 @@ import { listAll, put, readCachedAll } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
 import { planBankSeedMerge } from './bankSeedPlan'
 import { rebuildPublishedPapers } from './bankSets'
+import { resolveSeedSig } from './bankIndex'
 import type { BankQuestion } from '../types'
 
 /** 已合并到的种子版本（存 localStorage，跨会话有效） */
@@ -28,19 +29,14 @@ export interface BankSeedSyncResult {
  * 这里在应用启动时比对种子签名，变化时自动按 id 增量合并：补齐缺失题、刷新变化题，
  * 尊重本地墓碑（用户删掉的题不复活），不动用户自建的题。
  *
- * 成本控制：先读几十字节的 officialBankMeta.json，签名一致直接返回，不加载 670KB 题库 chunk。
+ * 成本控制：先读几十字节的分层索引（回退 officialBankMeta.json），签名一致直接返回，
+ * 不加载 8MB 题库 chunk。二期按套拆包后，索引将登记各分册签名。
  */
 export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null> {
   if (typeof window === 'undefined') return null
 
-  let sig = ''
-  try {
-    const meta = (await import('../data/officialBankMeta.json')).default as { sig?: string }
-    sig = String(meta?.sig ?? '')
-  } catch {
-    // 没有 meta（老版本产物）时静默跳过，不影响其他功能
-    return null
-  }
+  // 签名优先读分层索引（地基 C），索引缺失时回退 officialBankMeta.json（老版本产物兼容）
+  const sig = await resolveSeedSig()
   if (!sig) return null
   try {
     if (window.localStorage.getItem(BANK_SEED_VERSION_KEY) === sig) return null

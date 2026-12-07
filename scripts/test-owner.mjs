@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { uid } = await import('../node_modules/.cache/arch-uid.mjs')
 const { LOCAL_OWNER, ALL_STORES } = await import('../node_modules/.cache/arch-owner.mjs')
+const { loadBankIndex } = await import('../node_modules/.cache/bank-index.mjs')
 
 const cases = []
 const check = (name, fn) => cases.push({ name, fn })
@@ -57,9 +58,24 @@ check('存储边界：IndexedDB 直接调用只在 db.ts 出现', () => {
   if (offenders.length) throw new Error(`越界直接访问存储: ${offenders.join(', ')}`)
 })
 
+check('bankIndex 加载成功且结构与种子元数据一致', async () => {
+  const index = await loadBankIndex()
+  if (!index || !Array.isArray(index.sets)) throw new Error(`索引结构非法: ${JSON.stringify(index)}`)
+  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/officialBankMeta.json'), 'utf8'))
+  if (index.sig && index.sig !== meta.sig) {
+    throw new Error(`索引 sig=${index.sig} 与 meta sig=${meta.sig} 不一致`)
+  }
+  // 一期 sets 为空（尚未拆包）；二期拆包后应非空且字段齐全
+  for (const s of index.sets) {
+    if (!s.id || !s.file || !s.sig || typeof s.total !== 'number' || typeof s.imageCount !== 'number') {
+      throw new Error(`分册条目字段缺失: ${JSON.stringify(s)}`)
+    }
+  }
+})
+
 let failed = 0
 for (const c of cases) {
-  try { c.fn(); console.log(`PASS ${c.name}`) }
+  try { await c.fn(); console.log(`PASS ${c.name}`) }
   catch (e) { failed++; console.log(`FAIL ${c.name}\n  ${e.message}`) }
 }
 console.log(failed ? `\n${failed}/${cases.length} failed` : `\nAll ${cases.length} cases passed`)
