@@ -1530,3 +1530,4 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **地基 B（全局唯一 ID）**：核查结论——全部 id 生成走 `uid()`（crypto.randomUUID），无自增/无 Date.now 单独作 id，种子 `ob-` 前缀独立，代码无需改动。
 - **回归**：`scripts/test-owner.mjs`（5 条：uid 唯一/1000 次无碰撞、owner 常量与 store 清单、种子 ob- 前缀、存储边界仅 db.ts 直连 IndexedDB）挂到 `test:refine` 链尾；新增 `scripts/e2e-owner-migration.mjs`（老数据无 owner → 自动补 local、题干/图片不丢、刷新幂等）注册到 `e2e-runner.mjs`。
 - **验证**：typecheck / `npm run test:refine` / `npm run build` 全绿；全量 E2E 见本轮发布记录。
+- **提交与发布**：commit `cadb380` 已 push origin main；改动已同步发布副本 `/Users/kondolph/WorkBuddy/xingce-workbench-ai` 并 build，复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 覆盖分享码 `QEQEGZR6PN`，`verified=true`。全量 E2E 35 组仅 `e2e-cross-block-selection.mjs` 失败，已用 `git stash` 对照证明无本次改动时同样失败（Range.setStart 节点缺失的既有时序问题），新增 owner E2E 8/8 全过。
