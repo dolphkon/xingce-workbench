@@ -9,7 +9,8 @@ import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatQuestionText } from '../../lib/utils'
-import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
+import { BANK_MODULES, type AnswerReview, type BankQuestion, type Paper } from '../../types'
+import { normalizeAnswer, resolveAnswerReview } from '../../lib/answerReconcile'
 import { normalizeBankImport } from '../../lib/bankImport'
 import { BANK_REGIONS, BANK_YEARS, bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
 import { buildStrategyFromEdit, saveStrategy } from '../../lib/refineStrategy'
@@ -57,6 +58,11 @@ export default function QuestionBankPage() {
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
   const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
+  // 仅看待校验答案（图片识别 + AI 推导冲突）
+  const [reviewOnly, setReviewOnly] = useState(false)
+  // 图片识别 + AI 推导冲突题的人工校验弹窗
+  const [verifying, setVerifying] = useState<BankQuestion | null>(null)
+  const [verifyValue, setVerifyValue] = useState('')
   // 导出 PDF：把套卷题目渲染到独立打印区，调用浏览器打印（另存为 PDF）
   const [printSet, setPrintSet] = useState<BankSet | null>(null)
   const [page, setPage] = useState(1)
@@ -87,6 +93,10 @@ export default function QuestionBankPage() {
   // 套卷聚合：按 source 前缀分组；papers 中同名套卷视为已推送到前台
   const publishedNames = useMemo(() => new Set(papers.map((p) => p.title)), [papers])
   const allSets = useMemo(() => groupBankIntoSets(items, publishedNames), [items, publishedNames])
+  // 每套卷待校验答案数，用于套卷列表快捷入口
+  const conflictCountBySet = useMemo(() => new Map(allSets.map((set) => [
+    set.id, set.questions.filter((q) => q.answerReview?.status === 'conflict').length,
+  ])), [allSets])
   // 套卷元数据（类别/考区/年份）从套卷名解析，用于三栏筛选与选项生成
   const setMetaMap = useMemo(() => new Map(allSets.map((s) => [s.id, parseBankSetMeta(s.name)])), [allSets])
   // 级联可用项：考区随类别收缩，年份随类别+考区收缩；筛选值与套卷一一对应
@@ -114,16 +124,17 @@ export default function QuestionBankPage() {
   // 列表数据源 = 当前套卷的题目（无套卷时回退全库）
   const scopedItems = activeSet ? activeSet.questions : items
   const filtered = useMemo(() => scopedItems.filter((item) => {
+    if (reviewOnly && item.answerReview?.status !== 'conflict') return false
     if (moduleFilter !== '全部' && item.module !== moduleFilter) return false
     if (keyword.trim()) {
       const text = `${richTextToPlain(item.materialHtml || item.material)} ${item.stem} ${item.options.join(' ')} ${item.answer} ${item.analysis ?? ''} ${item.subModule ?? ''} ${item.no ?? ''} ${item.source ?? ''}`.toLowerCase()
       if (!text.includes(keyword.trim().toLowerCase())) return false
     }
     return true
-  }).sort(compareByQuestionNo), [scopedItems, keyword, moduleFilter])
+  }).sort(compareByQuestionNo), [scopedItems, keyword, moduleFilter, reviewOnly])
 
   // 筛选变化后回到第一页，避免停在第 N 页却没结果
-  useEffect(() => { setPage(1) }, [keyword, moduleFilter])
+  useEffect(() => { setPage(1) }, [keyword, moduleFilter, reviewOnly])
 
   // 历史遗留：种子签名已一致但本地 paper 仍是旧快照（缺题/顺序错位）。
   // 每次进题库页按当前题库重建一次已发布套卷，保证刷题顺序与这里一致（幂等，无变化不写库）。
@@ -198,6 +209,11 @@ export default function QuestionBankPage() {
         <span className={`chip ${item.category === '多选题' ? 'chip-warning' : 'chip-primary'}`}>{item.category}</span>
         {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
         {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
+        {item.answerReview?.status === 'conflict' && (
+          <span className="chip chip-warning" title={`图片识别 ${item.answerReview.ocrAnswer} / AI 推导 ${item.answerReview.aiAnswer || '不确定'}`}>
+            答案待校验
+          </span>
+        )}
         <span className="spacer" />
       </div>
       {!hideMaterial && renderMaterial(item)}
@@ -220,6 +236,15 @@ export default function QuestionBankPage() {
       </div>
       {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
       <div className="bank-item-actions">
+        {item.answerReview?.status === 'conflict' && (
+          <button
+            className="btn btn-sm btn-verify-answer"
+            title="图片识别与 AI 推导不一致，请人工确认答案"
+            onClick={() => { setVerifying(item); setVerifyValue(item.answer) }}
+          >
+            <Icon name="check" size={14} /> 校验答案
+          </button>
+        )}
         <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
         <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
       </div>
@@ -581,6 +606,16 @@ export default function QuestionBankPage() {
             </button>
           )
         })}
+        {reviewOnly && (
+          <button
+            type="button"
+            className="qb-module-tab active"
+            onClick={() => setReviewOnly(false)}
+            title="退出待校验筛选，显示全部题目"
+          >
+            仅看待校验 <span className="qb-module-tab-count">{filtered.length}</span>
+          </button>
+        )}
         <span className="qb-tab-count" title="当前选中套卷的题目数">共 {activeSet?.count ?? 0} 道</span>
       </div>
 
@@ -632,6 +667,15 @@ export default function QuestionBankPage() {
                     ) : (
                       <button className="qb-push-btn" onClick={() => void pushToFront(set)} title="推送到在线刷题">
                         <Icon name="target" size={12} /> 推送到前台
+                      </button>
+                    )}
+                    {(conflictCountBySet.get(set.id) ?? 0) > 0 && (
+                      <button
+                        className="qb-review-btn"
+                        onClick={() => { setActiveSetId(set.id); setReviewOnly(true) }}
+                        title="只看该套卷中图片识别与 AI 推导不一致的答案"
+                      >
+                        <Icon name="alert" size={12} /> 待校验 {conflictCountBySet.get(set.id)}
                       </button>
                     )}
                     <button className="qb-answer-btn" onClick={() => { setAnswerSetId(set.id); setAnswerManagerOpen(true) }} title="批量导入/导出该套卷答案">
@@ -856,19 +900,84 @@ export default function QuestionBankPage() {
         </Modal>
       )}
 
+      {verifying && verifying.answerReview && (
+        <Modal
+          title={`人工校验答案 · 第 ${verifying.no ?? ''} 题`}
+          onClose={() => setVerifying(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setVerifying(null)}>取消</button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  const value = normalizeAnswer(verifyValue)
+                  if (!value) return
+                  const now = Date.now()
+                  const next: BankQuestion = {
+                    ...verifying,
+                    answer: value,
+                    answerReview: resolveAnswerReview(verifying.answerReview!, value, now),
+                    updatedAt: now,
+                  }
+                  void put('bank', next)
+                    .then(() => syncPublishedPapers())
+                    .then(() => { refresh(); setVerifying(null) })
+                }}
+              >
+                <Icon name="check" size={15} /> 确认答案
+              </button>
+            </>
+          }
+        >
+          <div className="am-verify-info">
+            <p>图片识别答案：<b>{verifying.answerReview.ocrAnswer || '—'}</b></p>
+            <p>AI 推导答案：<b>{verifying.answerReview.aiAnswer || '未推导出（AI 不确定）'}</b></p>
+            <p>两者不一致，当前暂用图片识别答案。请核对原题后填写最终答案，确认后清除「答案待校验」标记。</p>
+          </div>
+          <div className="field">
+            <label className="form-label">最终答案（A-D；多选题可填 AB）</label>
+            <input
+              className="input"
+              value={verifyValue}
+              onChange={(event) => setVerifyValue(event.target.value)}
+              placeholder="例如 B"
+              autoFocus
+            />
+          </div>
+        </Modal>
+      )}
+
       {answerManagerOpen && (() => {
         const targetSet = answerSetId ? allSets.find((s) => s.id === answerSetId) : null
         const targets = (targetSet?.questions ?? items)
         return (
           <AnswerManager
             title={targetSet ? `答案管理 · ${targetSet.name.slice(0, 18)}…` : '题库答案管理'}
-            targets={targets.map((item) => ({ id: item.id, no: item.no, title: item.stem, answer: item.answer }))}
+            targets={targets.map((item) => ({
+              id: item.id,
+              no: item.no,
+              title: item.stem,
+              answer: item.answer,
+              material: item.material,
+              options: item.options,
+              imageNote: item.imageNote,
+              hasImage: item.hasImage,
+            }))}
             onClose={() => { setAnswerManagerOpen(false); setAnswerSetId(null) }}
-            onApply={async (answers) => {
+            onApply={async (answers, reviews) => {
               const now = Date.now()
-              await Promise.all(targets.map((item) => answers[item.id] === undefined
-                ? Promise.resolve()
-                : put('bank', { ...item, answer: answers[item.id], updatedAt: now })))
+              await Promise.all(targets.map((item) => {
+                const answer = answers[item.id]
+                const review: AnswerReview | null | undefined = reviews?.[item.id]
+                if (answer === undefined && review === undefined) return Promise.resolve()
+                const next: BankQuestion = { ...item, updatedAt: now }
+                if (answer !== undefined) next.answer = answer
+                if (review !== undefined) {
+                  if (review === null) delete next.answerReview
+                  else next.answerReview = review
+                }
+                return put('bank', next)
+              }))
               await syncPublishedPapers()
               refresh()
             }}
@@ -933,7 +1042,11 @@ export default function QuestionBankPage() {
                 const strategy = buildStrategyFromEdit(editingQuestion, q)
                 if (strategy) saveStrategy(strategy)
               }
-              await put('bank', q)
+              // 人工校对改了答案即视为完成校验，清除待校验标记
+              const reviewed = editingQuestion?.answerReview?.status === 'conflict' && q.answer !== editingQuestion.answer
+                ? { ...q, answerReview: resolveAnswerReview(editingQuestion.answerReview!, q.answer) }
+                : q
+              await put('bank', reviewed)
               await syncPublishedPapers()
               refresh()
               setConfirmOpen(false)

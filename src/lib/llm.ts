@@ -11,6 +11,7 @@ import type { PublicLLMModel } from '@tencent-ai/workbuddy-cloud-sdk'
 import { getCloudForLlm } from './cloud'
 import { refineBankQuestion } from './questionRefine'
 import { loadStrategies } from './refineStrategy'
+import { normalizeAnswer } from './answerReconcile'
 
 /** 探测失败的可归类原因，用于给用户精确指引 */
 export type LlmBlockReason =
@@ -343,4 +344,152 @@ export async function structureQuestionsForBank(
       : `q:${item.stem}|${item.options.join('|')}|${item.answer}`,
     signal, onProgress,
   )
+}
+
+/* -------------------------------------------------------------------------- */
+/* 题库套卷答案管理：AI 批量推导答案                                          */
+/* -------------------------------------------------------------------------- */
+
+/** AI 推导输入：key 由调用方分配并原样回填，避免套卷题号按部分重置时错位 */
+export interface AnswerDeriveInput {
+  key: number
+  no?: number
+  material?: string
+  stem: string
+  options: string[]
+  /** 图形/表格的文字说明；没有说明而题目依赖图片时必须判为不确定 */
+  imageNote?: string
+  hasImage?: boolean
+}
+
+export interface AnswerDeriveResult {
+  key: number
+  answer: string
+  confidence: 'high' | 'low'
+}
+
+const ANSWER_SYSTEM_PROMPT = `你是公务员考试行测答题专家。请独立推导每道题的正确答案，不要参考任何已有答案，也不要编造题干中没有的信息。
+只输出严格 JSON：{"answers":[{"key":1,"answer":"B","confidence":"high"},...]}，不要输出解释、Markdown 或额外字段。
+- key：必须原样回填题目给出的 key（数字），用于结果对齐；不要按题号重新编号。
+- answer：单选题只填一个字母 A/B/C/D；多选题可填多个字母如 AB；实在无法确定时填空字符串 ""。
+- confidence：只能是 "high" 或 "low"。只有依据充分、结论唯一时才填 "high"。
+- 以下情况必须填 answer:"" 且 confidence:"low"：题目依赖图片而输入只有文字（hasImage=true 且无 imageNote）、选项或材料不完整、需要原图才能判断的图形/图表题、结论存在疑义或只能靠猜测。
+- 请逐题输出，key 不遗漏、不重复。`
+
+/** 按题数与字符数双阈值分批，避免单次响应被截断 */
+function chunkDeriveItems(items: AnswerDeriveInput[], maxChars = 6000, maxItems = 8): AnswerDeriveInput[][] {
+  const chunks: AnswerDeriveInput[][] = []
+  let buf: AnswerDeriveInput[] = []
+  let chars = 0
+  for (const item of items) {
+    const size = JSON.stringify(item).length
+    if (buf.length && (buf.length >= maxItems || chars + size > maxChars)) {
+      chunks.push(buf)
+      buf = []
+      chars = 0
+    }
+    buf.push(item)
+    chars += size
+  }
+  if (buf.length) chunks.push(buf)
+  return chunks
+}
+
+const ANSWER_TIMEOUT_MS = 60000
+
+async function deriveChunk(
+  cloud: Awaited<ReturnType<typeof getCloudForLlm>>,
+  modelId: string,
+  items: AnswerDeriveInput[],
+  signal?: AbortSignal,
+): Promise<AnswerDeriveResult[]> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), ANSWER_TIMEOUT_MS)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    const stream = cloud.llm.chat.completions.create({
+      model: modelId,
+      messages: [
+        { role: 'system', content: ANSWER_SYSTEM_PROMPT },
+        { role: 'user', content: JSON.stringify(items) },
+      ],
+      stream: true,
+      temperature: 0,
+      max_tokens: 4096,
+      response_format: { type: 'json_object' },
+      signal: controller.signal,
+    })
+    let raw = ''
+    for await (const chunk of stream) {
+      const delta = chunk.choices?.[0]?.delta?.content
+      if (delta) raw += delta
+    }
+    const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+    const parsed = JSON.parse(cleaned) as { answers?: unknown }
+    if (!Array.isArray(parsed.answers)) return []
+    const results: AnswerDeriveResult[] = []
+    const seen = new Set<number>()
+    for (const entry of parsed.answers) {
+      const obj = (entry ?? {}) as Record<string, unknown>
+      const key = Number(obj.key)
+      if (!Number.isFinite(key) || seen.has(key)) continue
+      const answer = normalizeAnswer(obj.answer)
+      const confidence = String(obj.confidence ?? '').toLowerCase() === 'high' && answer ? 'high' : 'low'
+      seen.add(key)
+      results.push({ key, answer, confidence })
+    }
+    return results
+  } catch {
+    // 单批失败不阻断整卷：该批题目由上层按「AI 不确定」处理
+    return []
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+/**
+ * 批量推导套卷题目答案。AI 不可用时抛带 reason 的错误，调用方按
+ * 「AI 不确定 → 图片识别答案为最终答案」降级；单批失败则返回部分结果。
+ */
+export async function deriveAnswersForSet(
+  items: AnswerDeriveInput[],
+  signal?: AbortSignal,
+  onProgress?: (p: LlmProgress) => void,
+): Promise<AnswerDeriveResult[]> {
+  if (!items.length) return []
+  const probe = await probeLlm()
+  if (!probe.available) {
+    const err = new Error(probe.message) as Error & { reason?: LlmBlockReason }
+    err.reason = probe.reason
+    throw err
+  }
+  const cloud = await getCloudForLlm()
+  const models = await cloud.llm.models.list(signal)
+  const model = pickFastModel(models)
+  if (!model) throw new Error('暂无可用模型')
+
+  const chunks = chunkDeriveItems(items)
+  const total = chunks.length
+  let done = 0
+  const report = (fraction: number, message: string) => {
+    onProgress?.({ done, total, fraction: Math.max(0, Math.min(0.99, fraction)), message })
+  }
+  report(0, `AI 推导中，共 ${total} 批…`)
+
+  const results: AnswerDeriveResult[][] = new Array(total)
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < total && !signal?.aborted) {
+      const idx = cursor++
+      results[idx] = await deriveChunk(cloud, model.id, chunks[idx], signal)
+      done += 1
+      report(done / total, `AI 推导中 ${done}/${total} 批…`)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, total) }, worker))
+  if (signal?.aborted) throw new Error('已取消')
+  report(1, 'AI 推导完成')
+  return results.flat()
 }

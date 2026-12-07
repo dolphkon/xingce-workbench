@@ -1570,3 +1570,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **模板沉淀**：`99-模板/题目模板.md` C1 与 `99-模板/拆题提示词.md` 三.2/三.7 改为「选项即图形→裁掉 A.A 占位行；选项即文字（分组/描述）→保留」，附判断口诀；踩坑表新增「图形题多截占位选项行」并修正原「选项文字行被截」为「文字型选项被截」。
 - **数据同步**：vault build 340 题；sync 更新 5 题，种子 540 题 / 103 图，签名 → `d5d4b13bc3abb08d`。
 - **验证**：typecheck / test:refine / build 全绿；`e2e-real-exam` / `e2e-material-boundaries`（7 项全 PASS）/ `e2e-bank-cache-quota` 全通过。
+
+**本轮（2026-12-07 22:0x · 题库套卷答案图片识别 + AI 推导双轨核对）**：用户在题库管理套卷的答案管理里要求支持图片识别上传答案，并按「AI 初步答案 → 一致即最终 / 不一致待人工校验 / AI 不确定以图片识别为准」三条规则落库。
+- **模型**：`types.ts` 新增 `AnswerReview`（status=conflict|resolved、ocrAnswer、aiAnswer、aiConfidence、finalAnswer、时间戳），`BankQuestion` / `QuizQuestion` 同步挂载；`bankSync.ts` 在题库↔试卷互转时保留该字段。
+- **纯规则**：新增 `src/lib/answerReconcile.ts`，`normalizeAnswer`（A-D 归一化去重）/ `isAiReliable`（仅 high 且非空）/ `reconcileAnswers`（三条规则 + 统计）/ `resolveAnswerReview`（人工确认）。只有冲突题落 `answerReview`，一致与 AI 不确定题清除旧冲突标记，避免题库膨胀。`scripts/test-answer-reconcile.mjs` 9 个用例全部通过并接入 `test:refine`。
+- **真实 OCR**：`AnswerManager` 图片识别页由演示逻辑（拿当前答案反填文本）改为 `recognizeImage` 真实识别 → `parseAnswerText` 解析答案表 → 可编辑文本；支持上传与 Ctrl+V 粘贴，预热 tesseract 引擎并显示进度。
+- **AI 推导**：`llm.ts` 新增 `deriveAnswersForSet`，按 key（列表下标）对齐，避免套卷题号按部分重置时错位；分批 8 题 / 6000 字、单批 60s 超时、3 并发；提示词要求图形/信息不足或依赖图片且无文字说明时输出空答案 + low。仅对图片答案已匹配到的题推导，避免整卷无谓调用。能力不可用或单批失败时抛错/返回部分结果，上层按「AI 不确定 → OCR 答案最终」降级。
+- **UI 与写回**：答案管理弹窗新增核对表格（题号/最终答案/图片识别/AI 推导/结果/校正列），校正输入视为人工校验通过；`onApply` 同时回传答案与校验标记。题库列表显示「答案待校验」徽标与「校验答案」按钮，套卷列表新增「待校验 N」快捷筛选，人工确认弹窗展示两方答案并写回 BankQuestion。`BankForm` 校对改答案也自动清除冲突标记。
+- **验证**：typecheck / test:refine / build 全绿；新增 `e2e-answer-review.mjs`（核对入口与规则提示、待校验徽标、套卷快捷筛选、人工确认写回 resolved）通过，并注册到 `e2e-runner.mjs`；`e2e-real-exam` / `e2e-material-boundaries` / `e2e-bank-cache-quota` / `e2e-bank-image-sync` 全通过，0 页面异常。

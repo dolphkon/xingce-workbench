@@ -171,6 +171,29 @@ export interface Mistake {
   materialHtml?: string
 }
 
+/* ---------- 答案来源与校验 ---------- */
+
+/**
+ * 图片识别答案与 AI 推导答案的核对结果。
+ * 仅冲突题持久化该字段（status='conflict'）；一致或 AI 不确定时不落库，避免题库膨胀。
+ */
+export interface AnswerReview {
+  /** conflict：两者不一致、待人工校验；resolved：人工已确认 */
+  status: 'conflict' | 'resolved'
+  /** 图片识别得到的答案 */
+  ocrAnswer: string
+  /** AI 推导的答案（未推导出时为空串） */
+  aiAnswer: string
+  /** AI 推导置信度 */
+  aiConfidence: 'high' | 'low' | 'unknown'
+  /** 当前写入的答案（冲突时为暂用图片识别答案，需人工确认） */
+  finalAnswer: string
+  /** 数据来源说明 / 冲突原因 */
+  reason?: string
+  createdAt: number
+  resolvedAt?: number
+}
+
 /* ---------- 在线刷题（文档转试卷） ---------- */
 
 /** 由文档解析出的通用题目：可在在线试卷中作答，答错时并入错题库 */
@@ -211,6 +234,8 @@ export interface QuizQuestion {
   page?: number
   /** 是否在试卷管理中收藏（星标） */
   favorite?: boolean
+  /** 答案冲突待人工校验（由图片识别 + AI 推导核对产生） */
+  answerReview?: AnswerReview
 }
 
 /** 一份由文档解析生成的在线试卷；上传一次可无限次刷题 */
@@ -485,6 +510,8 @@ export interface BankQuestion {
   hasImage?: boolean
   /** 图形/表格的文字描述 */
   imageNote?: string
+  /** 答案冲突待人工校验（由图片识别 + AI 推导核对产生） */
+  answerReview?: AnswerReview
   /** localStorage 降级缓存标记：图片二进制已剥离，真源在 IndexedDB */
   cacheLite?: boolean
   createdAt: number

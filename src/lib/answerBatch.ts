@@ -63,6 +63,11 @@ export interface AnswerTarget {
   no?: number
   title: string
   answer: string
+  /** 以下字段用于图片识别 + AI 推导核对；普通文本导入不需要 */
+  material?: string
+  options?: string[]
+  imageNote?: string
+  hasImage?: boolean
 }
 
 export interface AnswerMatch {

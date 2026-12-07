@@ -3,7 +3,7 @@ import { ConfirmDialog, Icon, Modal } from '../../components/ui'
 import { put } from '../../lib/db'
 import { bankQuestionToQuiz, quizToBankQuestion } from '../../lib/bankSync'
 import { uid } from '../../lib/utils'
-import type { BankQuestion, Paper, QuizQuestion } from '../../types'
+import type { AnswerReview, BankQuestion, Paper, QuizQuestion } from '../../types'
 import BankForm from '../bank/BankForm'
 import AnswerManager from '../bank/AnswerManager'
 import PaperQuestionCard from './PaperQuestionCard'
@@ -18,7 +18,7 @@ interface Props {
   onDeletePaper: (paper: Paper) => void
   onRenamePaper: (paper: Paper, title: string) => void
   onSaveQuestion: (paper: Paper, index: number | null, question: QuizQuestion) => void
-  onSaveAnswers: (paper: Paper, answers: Record<string, string>) => void | Promise<void>
+  onSaveAnswers: (paper: Paper, answers: Record<string, string>, reviews?: Record<string, AnswerReview | null>) => void | Promise<void>
   onDeleteQuestion: (paper: Paper, index: number) => void
   onToggleFavorite: (paper: Paper, index: number) => void
   onExportPaper: (paper: Paper) => void
@@ -195,9 +195,13 @@ export default function PaperWorkbench({
             no: question.no ?? index + 1,
             title: question.title,
             answer: question.answer,
+            material: question.material,
+            options: question.options,
+            imageNote: question.imageNote,
+            hasImage: question.hasImage,
           }))}
           onClose={() => setAnswerManagerOpen(false)}
-          onApply={(answers) => onSaveAnswers(active, answers)}
+          onApply={(answers, reviews) => onSaveAnswers(active, answers, reviews)}
         />
       )}
 

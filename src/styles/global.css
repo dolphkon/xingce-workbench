@@ -3343,3 +3343,29 @@ html[data-theme='dark'] .qb-list-page .qb-chip.qb-region-chip { color: #9aa3ae; 
   .practice-exam .pe-sheet-body { padding: 12px 10px 14px; }
   .practice-exam .module-guide-desc { max-width: 100%; }
 }
+
+/* 答案管理：图片识别 + AI 推导核对结果 */
+.am-ocr-notice { display: block; margin-top: 10px; }
+.am-ai-status { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--primary); font-size: calc(12px * var(--font-scale)); }
+.am-ai-status.failed { color: var(--warning); }
+.am-compare { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.am-compare-head { padding: 8px 10px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(11px * var(--font-scale)); }
+.am-compare-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 68px 96px 62px 76px; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--border); font-size: calc(11px * var(--font-scale)); }
+.am-compare-row.head { background: var(--surface-muted); color: var(--text-muted); font-weight: 700; }
+.am-compare-row.conflict { background: var(--warning-bg); }
+.am-compare-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: var(--primary); }
+.am-compare-title { overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.am-compare-pending { color: var(--warning); font-weight: 700; }
+.am-compare-final { color: var(--success); }
+.am-compare-edit { width: 100%; padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font-size: calc(11px * var(--font-scale)); }
+.am-verify-info { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(12px * var(--font-scale)); line-height: 1.8; }
+.am-verify-info p { margin: 0; }
+.btn-verify-answer { border-color: var(--warning); color: var(--warning); }
+
+.qb-review-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid var(--warning); border-radius: 6px;
+  background: var(--warning-bg); color: var(--warning);
+  font-size: calc(11px * var(--font-scale)); font-weight: 700; cursor: pointer;
+}
+.qb-review-btn:hover { filter: brightness(0.96); }
