@@ -1538,3 +1538,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **回归**：`test-owner.mjs` 新增第 6 条（索引结构与 meta sig 一致、分册字段校验）；`package.json` 的 `test:refine` 链加入 bankIndex 编译；新增 `scripts/e2e-bank-index.mjs`（旧库缺题→签名合并→题数恢复 540、索引 sig 生效、无页面异常）注册到 runner。
 - **验证**：typecheck / test:refine（6 条 owner 断言）/ build 全绿；bankIndex E2E 6/6 通过；全量 E2E 见发布记录。
 - **全量 E2E 与发布**：全量 36 组运行中 9 组知识库编辑器/选区类用例失败（editor-placeholder / selection-stability / cross-block-selection / cross-block-no-highlight / cross-block-highlight-lifecycle / editing-keys / enter-ordered-list / doc-sketch / sidebar-collapse）。已用 `git stash` 移除本次改动后对照运行，editor-placeholder 与 sidebar-collapse 同样失败，证明为既有 E2E 问题、与地基 C 无关（selection-stability 单独复跑通过）。题库相关用例（bank-index / bank-seed / bank-sets / bank-import / material-* 等）均通过。
+
+**本轮（2026-12-07 20:0x · 图形推理选项字母 / 资料分析材料图重复文字修复）**：用户反馈截图显示图形推理选项看不清、资料分析材料文字重复。
+- **①图形推理图重切（61–67）**：原裁剪只含题干+选项图形、未含选项下方的 A/B/C/D（或①②③④）字母标注，导致题库页「见上图」占位无法对应具体图形；且卡片缩略图样式 `.question-images-thumb .question-image-view { height:160px }` 把图压成 197×83，字母不可辨。重切时把字母标注行一起截入（如 q061 从 PDF 第14页 `(140,535,850,835)`），并把 `.bank-item-images` 改为单列整行显示、缩略图高度上限放宽到 320px；实测第61题卡片图片由原 710×300 图按 710×300 原始尺寸完整呈现，题干6格+选项4格+ABCD 清晰可见。
+- **②资料分析材料图去重复文字（101–105）**：原 `2025yn-mat101-chart.png` 把「截至2023年底…」材料文字也截进图里，与题库「材料」字段的文字重复显示。从 PDF 第23页按 `(100,676,1080,1235)` 重裁——起点落在材料文字（y=650–669）与图表标题（y≥684）之间的空白行，只保留柱状图（标题+5柱+年份+Y轴）与表格（标题+10列2行），文字仍在材料字段供阅读；实测第101题卡片材料文字只显示一次、图表完整。
+- **同步脚本补索引维护**：`sync-obsidian-bank.mjs` 原先只更新 `officialBank.json` / `officialBankMeta.json`，未同步 `src/data/bank/index.json` 的 sig，导致 `test-owner.mjs` 报「索引 sig 与 meta sig 不一致」。脚本新增索引 sig 同步，本次签名 `429f6d2913d6fcb9` → `9a9dd893feb3bff3`。
+- **验证**：typecheck / `npm run test:refine`（含 bankIndex 一致性）全绿、`npm run build` 通过；题库相关 E2E（bank-sets / bank-import / bank-images-order / bank-cache-quota）单独复跑通过；视觉截图确认 q061 卡片选项字母清晰、q101 卡片材料不重复且图表完整。

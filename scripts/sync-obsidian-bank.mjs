@@ -27,6 +27,7 @@ const PROJECT = path.resolve(HERE, '..')
 const VAULT = process.env.OBSIDIAN_VAULT || '/Users/kondolph/WorkBuddy/xingce-vault'
 const OUT_FILE = path.join(PROJECT, 'src', 'data', 'officialBank.json')
 const META_FILE = path.join(PROJECT, 'src', 'data', 'officialBankMeta.json')
+const INDEX_FILE = path.join(PROJECT, 'src', 'data', 'bank', 'index.json')
 const BUILD_SCRIPT = path.join(VAULT, 'build.js')
 const BANK_DIR = path.join(VAULT, '01-题库')
 const VAULT_Q_JSON = path.join(VAULT, 'data', 'questions.json')
@@ -210,6 +211,20 @@ const metaRaw = JSON.stringify({ sig, total: finalList.length, imageCount }, nul
 const metaBefore = fs.existsSync(META_FILE) ? fs.readFileSync(META_FILE, 'utf8') : ''
 const metaChanged = metaRaw !== metaBefore
 if (metaChanged) fs.writeFileSync(META_FILE, metaRaw, 'utf8')
+
+// 分层索引 sig 必须与种子元数据一致（test-owner / e2e-bank-index 会校验），随同步一起维护
+if (fs.existsSync(INDEX_FILE)) {
+  const indexRaw = fs.readFileSync(INDEX_FILE, 'utf8')
+  try {
+    const index = JSON.parse(indexRaw)
+    if (index.sig !== sig) {
+      index.sig = sig
+      fs.writeFileSync(INDEX_FILE, JSON.stringify(index, null, 2) + '\n', 'utf8')
+    }
+  } catch {
+    // 索引格式异常时不阻断题库同步，由单测暴露
+  }
+}
 
 const report = {
   changed,
