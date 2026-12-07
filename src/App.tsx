@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ensureCategories } from './lib/categories'
 import { autoSyncOfficialBank } from './lib/bankSeed'
+import { migrateOwnerOnBoot } from './lib/migrateOwner'
 import Layout from './components/Layout'
 import Dashboard from './features/dashboard/Dashboard'
 import MistakesPage from './features/mistakes/MistakesPage'
@@ -21,7 +22,10 @@ export default function App() {
   useEffect(() => {
     void ensureCategories()
     // 官方题库种子版本变化时自动增量合并（补齐 Obsidian 侧补图/修题后的内容）
-    void autoSyncOfficialBank().catch(() => undefined)
+    void autoSyncOfficialBank()
+      .catch(() => undefined)
+      // 种子合并后再补 owner，避免两边并发写同一批记录
+      .then(() => migrateOwnerOnBoot())
   }, [])
   return (
     <Routes>

@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { notifySync } from './syncHook'
+import { currentOwner } from './owner'
 import type {
   BackupData, BankQuestion, KnowledgeDoc, KnowledgeFolder, Mistake, MotherQuestion, Paper,
   PracticeRecord, QuestionCategory, StudyPlan,
@@ -324,7 +325,12 @@ export async function getById<K extends StoreName>(store: K, id: string): Promis
 }
 
 /** 同步写缓存并立即返回；IndexedDB 写入在后台进行 */
-export async function put<K extends StoreName>(store: K, value: EntityMap[K]): Promise<void> {
+export async function put<K extends StoreName>(store: K, rawValue: EntityMap[K]): Promise<void> {
+  // 归属兜底：一期所有实体统一带 owner=local，业务层无需逐个改；
+  // 用展开运算符保留 images/materialHtml 等原字段，避免精简版覆盖导致「有题无图」。
+  const value = (rawValue as { owner?: string }).owner
+    ? rawValue
+    : { ...rawValue, owner: currentOwner() } as EntityMap[K]
   const state = stateOf(store)
   persistCache(store, state.items.filter((item) => item.id !== value.id).concat(value))
   if (state.deleted.delete(value.id)) persistDeleted(store, state.deleted)

@@ -4,6 +4,8 @@
  */
 export interface QuestionCategory {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   name: string
   types: string[]
   points: string[]
@@ -128,6 +130,8 @@ export const reviewStatusChip = masteryChip
 
 export interface Mistake {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   title: string
   type: QuestionType
   options: string[]
@@ -212,6 +216,8 @@ export interface QuizQuestion {
 /** 一份由文档解析生成的在线试卷；上传一次可无限次刷题 */
 export interface Paper {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   title: string
   fileName: string
   fileType: string
@@ -230,6 +236,8 @@ export interface Paper {
 /** 一次在线刷题的历史记录 */
 export interface PracticeRecord {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   paperId: string
   paperTitle: string
   startedAt: number
@@ -295,6 +303,8 @@ export interface DocBlock {
 /** 知识库文件夹（独立于文档，支持空文件夹与无限层级子文件夹） */
 export interface KnowledgeFolder {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   name: string
   /** 父文件夹 id；空值表示根目录 */
   parentId?: string | null
@@ -304,6 +314,8 @@ export interface KnowledgeFolder {
 
 export interface KnowledgeDoc {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   title: string
   /** Markdown 纯文本，由 blocks 派生，用于预览与兼容旧数据 */
   content: string
@@ -330,6 +342,8 @@ export interface KnowledgeDoc {
 
 export interface MotherQuestion {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   title: string
   type: QuestionType
   point: string
@@ -388,6 +402,8 @@ export interface PlanSession {
 
 export interface StudyPlan {
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   module: StudyModule
   mode: PlanMode
   title: string
@@ -433,6 +449,8 @@ export type BankModule = (typeof BANK_MODULES)[number]
 export interface BankQuestion {
   /** 唯一 ID */
   id: string
+  /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
+  owner?: string
   /** 类别：单选题 / 多选题 */
   category: BankCategory
   /** 模块：六大固定模块之一 */

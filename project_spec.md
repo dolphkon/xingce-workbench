@@ -1524,3 +1524,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **③大题库超配额缺题（核心）**：`persistCache` 原先写 localStorage 失败即静默放弃，540 题 + 92 张 base64 图约 7.4MB 超 Chrome 单域约 5MB 配额，写入只到 428 题；刷新后首帧从旧快照读取，表现为题库页只剩 130 题、2025 卷资料分析整组消失（IndexedDB 实为完整 540 题）。修复：`persistCache` 完整版写失败时降级写「无图精简版」（保留题目字段、剥离 `images` 与 `materialHtml` 内联 data 图并打 `cacheLite` 标记），保证题数/题干/答案不丢；`listAll` / `getById` 合并时禁止精简版缓存反向覆盖 IndexedDB 完整图。`BankQuestion` 新增可选字段 `cacheLite`。
 - **回归用例**：新增 `scripts/e2e-bank-cache-quota.mjs` 并注册统一入口，覆盖「540 题超配额 → 降级缓存 → 2025 卷 110 题完整、资料分析 15 题与图片不丢」，独立跑通过。
 - **验证**：typecheck / `npm run test:refine` / `npm run build` 全绿；全量 `npm run test:e2e` 34 组运行，首轮 2 组失败（`e2e-bank-sets.mjs` 图片 boundingBox 抢跑、`e2e-cross-block-highlight-lifecycle.mjs` DOM 未就绪），单独复跑 2/2 通过，确认并行时序抖动、与改动无关；题库相关 7 组（含新增配额降级用例）连续多轮全绿。
+
+**本轮（2026-12-07 13:0x · 一期架构地基 A+B 落地）**：按三期规划（一期自用 Web+iPad、二期申论+AI 组卷、三期多用户+多端+小程序）先打不可逆地基。规划文档 `docs/一期架构地基实施清单.md`（已 push `09b200e`，并上传项目资产根目录 file_id `bqOhrweHRJfy`）。
+- **地基 A（owner 归属字段）**：`types.ts` 9 个实体（QuestionCategory/Mistake/Paper/PracticeRecord/KnowledgeFolder/KnowledgeDoc/MotherQuestion/StudyPlan/BankQuestion）补可选 `owner?: string`；新建 `src/lib/owner.ts`（`LOCAL_OWNER='local'` + `currentOwner()` + `ALL_STORES` 9 库常量）；`db.ts` 的 `put()` 写入前兜底补 owner，用展开运算符保留 `images`/`materialHtml` 原字段（避免精简版覆盖导致有题无图）；新建 `migrateOwner.ts`（幂等、分批 20 条、只补空值，`migrateOwnerOnBoot()` 用 `xingce-owner-migrated=v1` 标记）；`App.tsx` 在 `autoSyncOfficialBank()` 之后串接迁移，避免并发写。
+- **地基 B（全局唯一 ID）**：核查结论——全部 id 生成走 `uid()`（crypto.randomUUID），无自增/无 Date.now 单独作 id，种子 `ob-` 前缀独立，代码无需改动。
+- **回归**：`scripts/test-owner.mjs`（5 条：uid 唯一/1000 次无碰撞、owner 常量与 store 清单、种子 ob- 前缀、存储边界仅 db.ts 直连 IndexedDB）挂到 `test:refine` 链尾；新增 `scripts/e2e-owner-migration.mjs`（老数据无 owner → 自动补 local、题干/图片不丢、刷新幂等）注册到 `e2e-runner.mjs`。
+- **验证**：typecheck / `npm run test:refine` / `npm run build` 全绿；全量 E2E 见本轮发布记录。
