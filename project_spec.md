@@ -891,6 +891,9 @@ font-family: -apple-system, "PingFang SC", ...
 - `ensurePrivateRepo()`（自动建私有仓库，空仓库先写 README 绕开 409）、`ensureBranch()`（Git Data API 建分支）、`probeWriteAccess()`（真实 PUT 探测权限）。
 - `githubSyncNow()`：读云端 → 合并 → 单文件 PUT 提交（message `chore: sync xingce workbench data <ISO>`）；写钩子 1200ms 防抖。
 - `useGitHubSync`：模块级共享状态 + `useSyncExternalStore`，30 秒定时 + visibilitychange 同步；connect(token) 一键配置。
+- **连接可靠性（2026-12-08）**：新增 `lib/githubNet.ts`——`githubFetch()` 用 AbortController 给每个 GitHub 请求加 10 秒硬超时，`normalizeGithubNetworkError()` 把超时/断网/CORS 归一化为可操作中文提示；`api()` 与 `fetchAuthenticatedUser()` 统一走带超时的 fetch，网络层失败返回 `status:-1` 而非抛错。修复国内网络下请求挂起导致 UI 永久停在「连接中…」的缺陷。
+- `connect`/`saveConfig` 增加可选 `onStage` 进度回调（identify/repo/verify/sync），连接弹窗按阶段显示「正在识别账号/准备私有仓库/校验权限/同步数据」并提示每步最多 10 秒；两层 try/catch 兜底，确保任何异常都返回 `{ok,message}` 而非让弹窗卡死。401 提示强化为「令牌无效（Bad credentials）…确认未复制多余空格、令牌未过期」。
+- 单测 `scripts/test-github-net.mjs`（挂载于 `test:refine` / `test:github`）覆盖挂起超时、正常透传、断网/CORS 归一化、超时文案、兜底文案、超时常量合理性，10/10 通过。
 
 ---
 

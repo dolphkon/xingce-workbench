@@ -1,4 +1,5 @@
 import { addSyncHook, pauseSync, resumeSync } from './syncHook'
+import { githubFetch, normalizeGithubNetworkError } from './githubNet'
 import {
   applyLocal, buildSnapshot, collectLocal, emitSyncApplied, mergeStores,
   STORES, type LocalEntry, type Snapshot,
@@ -113,7 +114,7 @@ export async function ensurePrivateRepo(token: string, owner: string, repo: stri
 /** 用令牌识别当前登录用户，免去手动填写 owner */
 export async function fetchAuthenticatedUser(token: string): Promise<{ ok: boolean; login: string; message: string }> {
   try {
-    const response = await fetch(`${API_BASE}/user`, {
+    const response = await githubFetch(`${API_BASE}/user`, {
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
@@ -121,13 +122,13 @@ export async function fetchAuthenticatedUser(token: string): Promise<{ ok: boole
       },
     })
     if (!response.ok) {
-      return { ok: false, login: '', message: response.status === 401 ? '令牌无效，请重新生成并粘贴' : friendlyError(response.status, await response.json().catch(() => null)) }
+      return { ok: false, login: '', message: response.status === 401 ? '令牌无效（Bad credentials），请重新生成并粘贴：确认未复制多余空格、令牌未过期、且属于当前账号' : friendlyError(response.status, await response.json().catch(() => null)) }
     }
     const data = await response.json() as { login?: string }
     if (!data.login) return { ok: false, login: '', message: '无法识别令牌所属用户' }
     return { ok: true, login: data.login, message: '' }
-  } catch {
-    return { ok: false, login: '', message: '网络异常，无法验证令牌' }
+  } catch (err) {
+    return { ok: false, login: '', message: normalizeGithubNetworkError(err) }
   }
 }
 
@@ -164,6 +165,8 @@ export function isGitHubConfigured(): boolean {
 /** 从 GitHub 错误信息中提取可读提示 */
 function friendlyError(status: number, body: unknown): string {
   const message = (body as { message?: string })?.message
+  // -1 = 网络层失败（超时/断网/CORS），api() 已写入可读中文提示，直接透传
+  if (status === -1) return message || '无法连接 GitHub，请检查网络后重试'
   if (status === 401) return '令牌无效或已过期，请重新配置'
   if (status === 403) return '令牌权限不足或触发速率限制，请检查令牌的 Contents 读写权限'
   if (status === 404) return '仓库或分支不存在，请检查仓库名与分支'
@@ -173,16 +176,22 @@ function friendlyError(status: number, body: unknown): string {
 }
 
 async function api(config: GitHubConfig, path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: unknown }> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${config.token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-  })
+  let response: Response
+  try {
+    response = await githubFetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${config.token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+    })
+  } catch (err) {
+    // 网络挂起/断网/CORS：归一化为 status -1，交给 friendlyError 展示中文提示
+    return { ok: false, status: -1, data: { message: normalizeGithubNetworkError(err) } }
+  }
   let data: unknown = null
   const text = await response.text()
   if (text) {

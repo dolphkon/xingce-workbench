@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { WorkbenchBrand, WorkbenchNavLinks } from './WorkbenchNav'
 import { useAuth } from '../lib/auth'
-import { useGitHubSync } from '../lib/useGitHubSync'
+import { GITHUB_STAGE_LABEL, useGitHubSync, type GithubConnectStage } from '../lib/useGitHubSync'
 import { FONT_CHANGE_EVENT, FONT_SIZES, initFontSize, setFontIndex } from '../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../lib/theme'
 import { GITHUB_DEFAULTS, tokenCreateUrl, type GitHubConfig } from '../lib/github'
@@ -22,12 +22,13 @@ function defaultConfig(): GitHubConfig {
 function GithubConfigModal({ initial, onClose, onSave, onConnect }: {
   initial: GitHubConfig
   onClose: () => void
-  onSave: (config: GitHubConfig, mode: 'merge' | 'push') => Promise<{ ok: boolean; message: string }>
-  onConnect: (token: string, mode: 'merge' | 'push') => Promise<{ ok: boolean; message: string }>
+  onSave: (config: GitHubConfig, mode: 'merge' | 'push', onStage?: (stage: GithubConnectStage) => void) => Promise<{ ok: boolean; message: string }>
+  onConnect: (token: string, mode: 'merge' | 'push', onStage?: (stage: GithubConnectStage) => void) => Promise<{ ok: boolean; message: string }>
 }) {
   const [token, setToken] = useState(initial.token)
   const [mode, setMode] = useState<'merge' | 'push'>('merge')
   const [busy, setBusy] = useState(false)
+  const [stage, setStage] = useState<GithubConnectStage | null>(null)
   const [error, setError] = useState('')
   const [showToken, setShowToken] = useState(false)
   const [advanced, setAdvanced] = useState(false)
@@ -50,14 +51,19 @@ function GithubConfigModal({ initial, onClose, onSave, onConnect }: {
     }
     setBusy(true)
     setError('')
+    setStage(null)
     try {
       const result = advanced
-        ? await onSave({ ...form, token: clean }, mode)
-        : await onConnect(clean, mode)
+        ? await onSave({ ...form, token: clean }, mode, setStage)
+        : await onConnect(clean, mode, setStage)
       if (result.ok) onClose()
       else setError(result.message)
+    } catch (err) {
+      // 兜底：连接函数理论上不会抛，这里再兜一层，绝不让弹窗卡在「连接中…」
+      setError(err instanceof Error ? err.message : '连接失败，请稍后重试')
     } finally {
       setBusy(false)
+      setStage(null)
     }
   }
 
@@ -70,7 +76,7 @@ function GithubConfigModal({ initial, onClose, onSave, onConnect }: {
         <>
           <button className="btn" onClick={onClose} disabled={busy}>取消</button>
           <button className="btn btn-github" onClick={() => void submit()} disabled={busy}>
-            <Icon name="github" size={15} /> {busy ? '连接中…' : '连接并同步'}
+            <Icon name="github" size={15} /> {busy && stage ? GITHUB_STAGE_LABEL[stage] : busy ? '连接中…' : '连接并同步'}
           </button>
         </>
       }
@@ -154,6 +160,11 @@ function GithubConfigModal({ initial, onClose, onSave, onConnect }: {
       <div className="notice" style={{ fontSize: 'calc(12px * var(--font-scale))', lineHeight: 1.7 }}>
         <strong>安全可靠：</strong>令牌只保存在本机浏览器、不会写进代码，仅申请 Contents（读写数据）与 Administration（自动建私有仓库）两项权限；只连接<strong>私有仓库</strong>，公开仓库会被拒绝。请勿在公用设备上使用。
       </div>
+      {busy && stage && (
+        <div className="notice" style={{ fontSize: 'calc(12px * var(--font-scale))', marginTop: 10 }}>
+          <Icon name="github" size={13} /> {GITHUB_STAGE_LABEL[stage]}　网络较慢时每步最多等待约 10 秒，请勿关闭窗口。
+        </div>
+      )}
       {error && <p className="form-error">{error}</p>}
     </Modal>
   )

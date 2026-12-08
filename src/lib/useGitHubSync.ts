@@ -66,6 +66,16 @@ function ensureTimer(): void {
 
 if (typeof window !== 'undefined') ensureTimer()
 
+/** 连接进度阶段，用于 UI 提示当前卡在哪一步 */
+export type GithubConnectStage = 'identify' | 'repo' | 'verify' | 'sync'
+
+export const GITHUB_STAGE_LABEL: Record<GithubConnectStage, string> = {
+  identify: '正在识别账号…',
+  repo: '正在准备私有仓库…',
+  verify: '正在校验权限…',
+  sync: '正在同步数据…',
+}
+
 export interface GithubSyncApi {
   configured: boolean
   config: GitHubConfig | null
@@ -74,46 +84,59 @@ export interface GithubSyncApi {
   configOpen: boolean
   openConfig: () => void
   closeConfig: () => void
-  saveConfig: (config: GitHubConfig, mode?: 'merge' | 'push') => Promise<{ ok: boolean; message: string }>
+  saveConfig: (config: GitHubConfig, mode?: 'merge' | 'push', onStage?: (stage: GithubConnectStage) => void) => Promise<{ ok: boolean; message: string }>
   /** 一键连接：仅需令牌，自动识别用户名并套用私有仓库 / data 分支约定 */
-  connect: (token: string, mode?: 'merge' | 'push') => Promise<{ ok: boolean; message: string }>
+  connect: (token: string, mode?: 'merge' | 'push', onStage?: (stage: GithubConnectStage) => void) => Promise<{ ok: boolean; message: string }>
   sync: (manual?: boolean) => Promise<void>
   pushAll: () => Promise<void>
   pullAll: () => Promise<void>
   disconnect: () => void
 }
 
-async function connect(token: string, mode: 'merge' | 'push' = 'merge'): Promise<{ ok: boolean; message: string }> {
+async function connect(token: string, mode: 'merge' | 'push' = 'merge', onStage?: (stage: GithubConnectStage) => void): Promise<{ ok: boolean; message: string }> {
   const clean = token.trim()
   if (!clean) return { ok: false, message: '请先粘贴访问令牌' }
-  const user = await fetchAuthenticatedUser(clean)
-  if (!user.ok) return { ok: false, message: user.message }
-  // 用 API 自动创建/复用私有数据仓库，无需访问 github.com 网页
-  const repo = await ensurePrivateRepo(clean, user.login, GITHUB_DEFAULTS.repo)
-  if (!repo.ok) return { ok: false, message: repo.message }
-  const next: GitHubConfig = {
-    owner: user.login,
-    repo: GITHUB_DEFAULTS.repo,
-    branch: GITHUB_DEFAULTS.branch,
-    path: GITHUB_DEFAULTS.path,
-    token: clean,
+  try {
+    onStage?.('identify')
+    const user = await fetchAuthenticatedUser(clean)
+    if (!user.ok) return { ok: false, message: user.message }
+    // 用 API 自动创建/复用私有数据仓库，无需访问 github.com 网页
+    onStage?.('repo')
+    const repo = await ensurePrivateRepo(clean, user.login, GITHUB_DEFAULTS.repo)
+    if (!repo.ok) return { ok: false, message: repo.message }
+    const next: GitHubConfig = {
+      owner: user.login,
+      repo: GITHUB_DEFAULTS.repo,
+      branch: GITHUB_DEFAULTS.branch,
+      path: GITHUB_DEFAULTS.path,
+      token: clean,
+    }
+    return await saveConfig(next, mode, onStage)
+  } catch (err) {
+    // 兜底：任何未预料异常都返回可读结果，绝不向上抛导致 UI 永久转圈
+    return { ok: false, message: err instanceof Error ? err.message : '连接失败，请稍后重试' }
   }
-  return saveConfig(next, mode)
 }
 
-async function saveConfig(next: GitHubConfig, mode: 'merge' | 'push' = 'merge'): Promise<{ ok: boolean; message: string }> {
-  const check = await testGitHubConfig(next)
-  if (!check.ok) return check
-  const branch = await ensureBranch(next)
-  if (!branch.ok) return branch
-  // 用真实写入验证写权限，避免 permissions 字段误报；不通过则不保存配置
-  const probe = await probeWriteAccess(next)
-  if (!probe.ok) return probe
-  writeGitHubConfig(next)
-  set({ config: next })
-  const result = mode === 'push' ? await githubPushAll(next) : await githubSyncNow(next)
-  set({ lastResult: result.message })
-  return result
+async function saveConfig(next: GitHubConfig, mode: 'merge' | 'push' = 'merge', onStage?: (stage: GithubConnectStage) => void): Promise<{ ok: boolean; message: string }> {
+  try {
+    onStage?.('verify')
+    const check = await testGitHubConfig(next)
+    if (!check.ok) return check
+    const branch = await ensureBranch(next)
+    if (!branch.ok) return branch
+    // 用真实写入验证写权限，避免 permissions 字段误报；不通过则不保存配置
+    const probe = await probeWriteAccess(next)
+    if (!probe.ok) return probe
+    writeGitHubConfig(next)
+    set({ config: next })
+    onStage?.('sync')
+    const result = mode === 'push' ? await githubPushAll(next) : await githubSyncNow(next)
+    set({ lastResult: result.message })
+    return result
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : '保存配置失败，请稍后重试' }
+  }
 }
 
 async function pushAll(): Promise<void> {
