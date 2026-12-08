@@ -1584,3 +1584,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **重拆**：按原 PDF 逐题重裁 22 张图（复用种子中内容正确的 10 张 + 从 PDF 重裁 12 张），逐张目视验收题干/选项/字母、文字型选项行、双轴刻度/表格末列末行完整，无 A.A 占位行、无页眉水印、无二维码。补齐三组共用材料逐题重复（2023 母婴组补 PDF 原图四个图表标题作材料文字，保证组哈希一致）。答案来自种子推导，末页无文字答案表，tags 加 `AI答案待核对`；模块 `常识` 统一为 `常识判断`（线上别名仍为常识）。生成 200 篇笔记，题号 1–100 连续、选项 4 条、内链全部存在、每组材料哈希一致。
 - **模板沉淀**：`拆题提示词.md` 新增 2023/2024 复检 7 条经验（跨卷复用图、图片错挂题号、二维码进题、纯图表组无文字、裁图缓存键漏年份、坐标沿用邻题、答案无来源无标记）；`题目模板.md` 新增 C5 跨卷防串图规范。
 - **验证**：vault build 540 题；sync 更新 42 题、图片 102 张、签名 `f509e497a236bb19`；typecheck / test:refine / build 全绿；`e2e-real-exam` / `e2e-material-boundaries`（含 2022/2023/2024 三卷分组全 PASS）/ `e2e-material-group` / `e2e-bank-cache-quota` / `e2e-bank-image-sync` / `e2e-answer-review` 全通过。
+
+**本轮（2026-12-08 · AI 推导前移到拆题阶段，答案管理只做比对）**：用户要求优化答案管理逻辑——拆题时即做 AI 推导，上传答案图片后与「原来 AI 推导答案」比对；一致即最终，不一致或 AI 不确定则暂用图片答案并标记人工审核。
+- **规则调整**：`answerReconcile.ts` 改为「一致优先」（即便 AI 自评 low，两个独立来源同答案即最终，避免现有 196 道 low 题被全部误标）；不一致落 `kind:'conflict'`，AI 未推导/答案空/不一致且 low 落 `kind:'ai-uncertain'`，两者 `status` 均为 `conflict` 暂用图片答案，人工确认后转 `resolved`。`AnswerReview` 新增 `kind`，单测 10 条覆盖全分支。
+- **数据模型**：新增 `AiDerivation{answer,confidence,derivedAt}`，挂到 `BankQuestion` / `QuizQuestion` / `AnswerTarget`；`bankSync` / `bankImport` / `obsidianSync` / 套卷重建全链路透传，`sync-obsidian-bank.mjs` 把 vault 的 aiAnswer/aiConfidence 写入种子并纳入 `contentChanged` 与签名。
+- **站内拆题**：`bankParser.ts` 结构化拆题后调用 `deriveAnswersForSet` 逐题推导（进度 82~96%），按题干/材料识别图片依赖型题目标 low；推导失败不阻断拆题，该题按「AI 不确定」处理。
+- **Obsidian 拆题**：`99-模板/题目模板.md`、`99-模板/拆题提示词.md` 要求每题填写 `aiAnswer` / `aiConfidence`，与 `answer` 分开；`build.js` 显式字段优先，历史笔记按 `AI答案待核对` 标签或解析中「AI 推导答案：X」推断。本轮同步后 196/540 题带推导基线，种子签名 `7c14cda2ea76fd50`。
+- **UI**：答案管理移除临时 AI 调用，显示「拆题时 AI 推导：确定/不确定/未推导」统计，核对表直接读题目已存推导答案；识别结果输入框常驻，支持不传图片直接粘贴答案表比对；待校验列区分「待校验」与「待校验·AI不确定」，人工校验弹窗显示来源。
+- **验证**：typecheck / test:refine（含新增 `test-ai-derivation.mjs`）/ build 全绿；`e2e-answer-review` 通过（AI 列直接读 `C（不确定）`、校验写回 resolved）；完整 E2E 37/37 全通过。

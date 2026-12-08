@@ -132,7 +132,12 @@ export function buildVaultMarkdown(q: BankQuestion, meta: VaultMeta = {}): strin
   const created = meta.created || `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   const material = formatQuestionText(richTextToPlain(q.materialHtml || q.material || '')).trim()
   const analysis = formatQuestionText(q.analysis || '').trim()
-  const tags = meta.tags ?? []
+  const tags = [...(meta.tags ?? [])]
+  // 拆题时 AI 初步答案回写 Obsidian，保证题库笔记与答案管理中的比对基线一致
+  if (q.aiDerivation?.confidence === 'low' && !tags.includes('AI答案待核对')) tags.push('AI答案待核对')
+  const aiFrontmatter = q.aiDerivation?.answer
+    ? [`aiAnswer: "${q.aiDerivation.answer}"`, `aiConfidence: ${q.aiDerivation.confidence}`]
+    : []
   return [
     '---',
     `id: ${id}`,
@@ -141,6 +146,7 @@ export function buildVaultMarkdown(q: BankQuestion, meta: VaultMeta = {}): strin
     `subModule: "${q.subModule ?? ''}"`,
     `source: ${yamlScalar(cleanBankSource(q.source) || '四海公考2026下半年一期行测套题1')}`,
     `answer: "${q.answer}"`,
+    ...aiFrontmatter,
     ...(typeof q.no === 'number' ? [`no: ${q.no}`] : []),
     `status: ${meta.status ?? 'new'}`,
     `created: ${created}`,

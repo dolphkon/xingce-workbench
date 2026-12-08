@@ -57,6 +57,8 @@ export function parseAnswerText(input: string): ParsedAnswers {
   return { pairs: [], invalid }
 }
 
+import type { AiDerivation } from '../types'
+
 /** 参与批量导入的最小题目形状 */
 export interface AnswerTarget {
   id: string
@@ -68,6 +70,8 @@ export interface AnswerTarget {
   options?: string[]
   imageNote?: string
   hasImage?: boolean
+  /** 拆题阶段已持久化的 AI 推导答案，比对时直接读取，不在答案管理里重新调用模型 */
+  aiDerivation?: AiDerivation
 }
 
 export interface AnswerMatch {

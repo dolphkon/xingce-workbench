@@ -174,8 +174,23 @@ export interface Mistake {
 /* ---------- 答案来源与校验 ---------- */
 
 /**
- * 图片识别答案与 AI 推导答案的核对结果。
- * 仅冲突题持久化该字段（status='conflict'）；一致或 AI 不确定时不落库，避免题库膨胀。
+ * 拆题阶段产生的 AI 初步答案。
+ *
+ * 拆题时即推导并随题目持久化，答案管理上传图片后只做比对，不再临时调用模型。
+ * confidence='low' 表示信息不足（如图形题只有文字、选项/材料不完整），
+ * 后续一律按「AI 不确定」处理，暂用图片识别答案并标记人工校验。
+ */
+export interface AiDerivation {
+  /** A-D 字母，多选连写如 AB；空串表示 AI 未给出答案 */
+  answer: string
+  /** high：依据充分、结论唯一；low：不确定 */
+  confidence: 'high' | 'low'
+  derivedAt: number
+}
+
+/**
+ * 图片识别答案与「拆题时 AI 推导答案」的核对结果。
+ * 不一致或 AI 不确定时持久化该字段（status='conflict'）；一致时不落库，避免题库膨胀。
  */
 export interface AnswerReview {
   /** conflict：两者不一致、待人工校验；resolved：人工已确认 */
@@ -186,6 +201,8 @@ export interface AnswerReview {
   aiAnswer: string
   /** AI 推导置信度 */
   aiConfidence: 'high' | 'low' | 'unknown'
+  /** 标记来源：conflict=两者不一致；ai-uncertain=拆题时未推导或置信度低 */
+  kind?: 'conflict' | 'ai-uncertain'
   /** 当前写入的答案（冲突时为暂用图片识别答案，需人工确认） */
   finalAnswer: string
   /** 数据来源说明 / 冲突原因 */
@@ -234,7 +251,9 @@ export interface QuizQuestion {
   page?: number
   /** 是否在试卷管理中收藏（星标） */
   favorite?: boolean
-  /** 答案冲突待人工校验（由图片识别 + AI 推导核对产生） */
+  /** 拆题阶段 AI 推导的初步答案；答案管理据此与图片识别结果比对 */
+  aiDerivation?: AiDerivation
+  /** 答案冲突 / AI 不确定待人工校验（由图片识别 + AI 推导核对产生） */
   answerReview?: AnswerReview
 }
 
@@ -510,7 +529,9 @@ export interface BankQuestion {
   hasImage?: boolean
   /** 图形/表格的文字描述 */
   imageNote?: string
-  /** 答案冲突待人工校验（由图片识别 + AI 推导核对产生） */
+  /** 拆题阶段 AI 推导的初步答案；答案管理据此与图片识别结果比对 */
+  aiDerivation?: AiDerivation
+  /** 答案冲突 / AI 不确定待人工校验（由图片识别 + AI 推导核对产生） */
   answerReview?: AnswerReview
   /** localStorage 降级缓存标记：图片二进制已剥离，真源在 IndexedDB */
   cacheLite?: boolean

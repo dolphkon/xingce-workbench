@@ -29,25 +29,38 @@ const cases = [
       { id: 'q1', ocrAnswer: 'A', ai: { answer: 'C', confidence: 'high' } },
     ], 1000),
     expect: (g) => g.answers.q1 === 'A' && g.reviews.q1.status === 'conflict'
-      && g.reviews.q1.aiAnswer === 'C' && g.reviews.q1.finalAnswer === 'A' && g.stats.conflicts === 1,
+      && g.reviews.q1.kind === 'conflict' && g.reviews.q1.aiAnswer === 'C'
+      && g.reviews.q1.finalAnswer === 'A' && g.stats.conflicts === 1,
     detail: (g) => JSON.stringify(g),
   },
   {
-    name: '规则三：AI 置信度低 → 图片答案直接最终，不标记',
+    name: '一致优先：AI 置信度低但与图片答案一致 → 最终答案，不标记',
+    run: () => reconcileAnswers([
+      { id: 'q1', ocrAnswer: 'B', ai: { answer: 'B', confidence: 'low' } },
+    ], 1000),
+    expect: (g) => g.answers.q1 === 'B' && g.reviews.q1 === null && g.stats.agreed === 1 && g.stats.aiUncertain === 0,
+    detail: (g) => JSON.stringify(g),
+  },
+  {
+    name: '规则三：AI 置信度低且不一致 → 暂用图片答案并标记 AI 不确定待校验',
     run: () => reconcileAnswers([
       { id: 'q1', ocrAnswer: 'D', ai: { answer: 'B', confidence: 'low' } },
     ], 1000),
-    expect: (g) => g.answers.q1 === 'D' && g.reviews.q1 === null && g.stats.aiUncertain === 1,
+    expect: (g) => g.answers.q1 === 'D' && g.reviews.q1.status === 'conflict'
+      && g.reviews.q1.kind === 'ai-uncertain' && g.reviews.q1.aiAnswer === 'B'
+      && g.reviews.q1.finalAnswer === 'D' && g.stats.aiUncertain === 1,
     detail: (g) => JSON.stringify(g),
   },
   {
-    name: '规则三：AI 未给出答案 / 能力不可用 → 图片答案最终',
+    name: '规则三：AI 未给出答案 / 拆题时未推导 → 暂用图片答案并标记待校验',
     run: () => reconcileAnswers([
       { id: 'q1', ocrAnswer: 'D', ai: { answer: '', confidence: 'high' } },
       { id: 'q2', ocrAnswer: 'C' },
     ], 1000),
     expect: (g) => g.answers.q1 === 'D' && g.answers.q2 === 'C'
-      && g.reviews.q1 === null && g.reviews.q2 === null && g.stats.aiUncertain === 2,
+      && g.reviews.q1.kind === 'ai-uncertain' && g.reviews.q1.aiAnswer === ''
+      && g.reviews.q2.kind === 'ai-uncertain' && g.reviews.q2.aiConfidence === 'unknown'
+      && g.stats.aiUncertain === 2,
     detail: (g) => JSON.stringify(g),
   },
   {
@@ -74,7 +87,8 @@ const cases = [
       status: 'conflict', ocrAnswer: 'A', aiAnswer: 'C', aiConfidence: 'high',
       finalAnswer: 'A', createdAt: 1000,
     }, 'C', 2000),
-    expect: (g) => g.status === 'resolved' && g.finalAnswer === 'C' && g.resolvedAt === 2000,
+    expect: (g) => g.status === 'resolved' && g.finalAnswer === 'C' && g.resolvedAt === 2000
+      && g.kind === undefined,
     detail: (g) => JSON.stringify(g),
   },
 ]

@@ -2,10 +2,11 @@
  * 图片识别答案与 AI 推导答案的合并规则。
  *
  * 规则（用户约定）：
- * 1. AI 推导答案是一轮初步答案；
+ * 1. AI 推导答案在拆题阶段产生并随题目持久化，是初步答案；
  * 2. AI 答案与图片识别答案一致 → 该答案作为最终答案；
- * 3. 两者不一致 → 标记「待人工校验」，暂用图片识别答案占位；
- * 4. AI 推导不确定（未给出答案 / 置信度低 / 能力不可用）→ 图片识别答案直接作为最终答案。
+ * 3. 两者不一致 → 暂用图片识别答案，标记「待人工校验」；
+ * 4. AI 推导不确定（未给出答案 / 置信度低 / 本题未推导）→ 同样暂用图片识别答案，
+ *    并标记「待人工校验」，由人工确认后才清除标记。
  *
  * 纯函数，不依赖浏览器或数据库，便于单测覆盖全部分支。
  */
@@ -75,25 +76,38 @@ export function reconcileAnswers(inputs: ReconcileInput[], now = Date.now()): Re
     const aiAnswer = normalizeAnswer(ai?.answer)
     const confidence: AiConfidence = ai?.confidence ?? 'unknown'
 
-    if (!isAiReliable(ai)) {
-      stats.aiUncertain += 1
+    // 一致优先：即便 AI 自评低置信度，两个独立来源给出同一答案即为最终答案。
+    // 现有 Obsidian 笔记的 AI 推导答案统一标为 low，若先判不确定会把一致题也误标。
+    if (aiAnswer && aiAnswer === ocr) {
+      stats.agreed += 1
       reviews[input.id] = null
       continue
     }
-    if (aiAnswer === ocr) {
-      stats.agreed += 1
-      reviews[input.id] = null
+    if (!isAiReliable(ai)) {
+      // AI 不确定（且未与图片答案一致）也必须标记：暂用图片识别答案，人工审核后才算最终。
+      stats.aiUncertain += 1
+      reviews[input.id] = {
+        status: 'conflict',
+        kind: 'ai-uncertain',
+        ocrAnswer: ocr,
+        aiAnswer,
+        aiConfidence: confidence,
+        finalAnswer: ocr,
+        reason: '拆题时 AI 未推导出确定答案，暂用图片识别答案，请人工校验',
+        createdAt: now,
+      }
       continue
     }
 
     stats.conflicts += 1
     reviews[input.id] = {
       status: 'conflict',
+      kind: 'conflict',
       ocrAnswer: ocr,
       aiAnswer,
       aiConfidence: confidence,
       finalAnswer: ocr,
-      reason: '图片识别答案与 AI 推导答案不一致，暂用图片识别答案，请人工校验',
+      reason: '图片识别答案与拆题时 AI 推导答案不一致，暂用图片识别答案，请人工校验',
       createdAt: now,
     }
   }

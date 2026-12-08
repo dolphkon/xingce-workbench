@@ -210,7 +210,7 @@ export default function QuestionBankPage() {
         {item.subModule && <span className="chip chip-sub">{item.subModule}</span>}
         {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
         {item.answerReview?.status === 'conflict' && (
-          <span className="chip chip-warning" title={`图片识别 ${item.answerReview.ocrAnswer} / AI 推导 ${item.answerReview.aiAnswer || '不确定'}`}>
+          <span className="chip chip-warning" title={`图片识别 ${item.answerReview.ocrAnswer} / 拆题 AI 推导 ${item.answerReview.aiAnswer || '不确定'}`}>
             答案待校验
           </span>
         )}
@@ -931,8 +931,13 @@ export default function QuestionBankPage() {
         >
           <div className="am-verify-info">
             <p>图片识别答案：<b>{verifying.answerReview.ocrAnswer || '—'}</b></p>
-            <p>AI 推导答案：<b>{verifying.answerReview.aiAnswer || '未推导出（AI 不确定）'}</b></p>
-            <p>两者不一致，当前暂用图片识别答案。请核对原题后填写最终答案，确认后清除「答案待校验」标记。</p>
+            <p>拆题时 AI 推导答案：<b>{verifying.answerReview.aiAnswer || '未推导出（AI 不确定）'}</b></p>
+            <p>
+              {verifying.answerReview.kind === 'ai-uncertain'
+                ? '拆题时 AI 未给出确定答案，当前暂用图片识别答案。'
+                : '图片识别答案与拆题时 AI 推导答案不一致，当前暂用图片识别答案。'}
+              请核对原题后填写最终答案，确认后清除「答案待校验」标记。
+            </p>
           </div>
           <div className="field">
             <label className="form-label">最终答案（A-D；多选题可填 AB）</label>
@@ -962,6 +967,7 @@ export default function QuestionBankPage() {
               options: item.options,
               imageNote: item.imageNote,
               hasImage: item.hasImage,
+              aiDerivation: item.aiDerivation,
             }))}
             onClose={() => { setAnswerManagerOpen(false); setAnswerSetId(null) }}
             onApply={async (answers, reviews) => {

@@ -2,13 +2,15 @@
  * 题库后台图片识别拆题引擎。
  *
  * 流程：图片 → 本地 OCR 提取文字 → 大模型结构化拆题（category/module/material/stem/options）
- *      → 能力不可用时自动降级为规则拆题（题号切分 + parseQuestionText）。
- * 输出：每题带唯一 ID 的 BankQuestion JSON，可直接入库。
+ *      → AI 逐题推导初步答案并随题目持久化 → 能力不可用时自动降级为规则拆题。
+ * 输出：每题带唯一 ID 与 aiDerivation 的 BankQuestion JSON，可直接入库。
+ *
+ * 答案管理上传图片后只做「图片识别答案 vs 拆题时 AI 推导答案」比对，不再临时调用模型。
  */
 import { BANK_MODULES, type BankCategory, type BankQuestion } from '../types'
 import { recognizeImage } from './ocr'
 import { formatQuestionText, uid } from './utils'
-import { probeLlm, structureQuestionsForBank, type LlmBankQuestion, type LlmProgress } from './llm'
+import { deriveAnswersForSet, probeLlm, structureQuestionsForBank, type LlmBankQuestion, type LlmProgress } from './llm'
 import { refineBankQuestion, refineBankQuestions } from './questionRefine'
 import { loadStrategies } from './refineStrategy'
 
@@ -22,6 +24,8 @@ export interface BankParseResult {
   usedLlm: boolean
   method: string
   message: string
+  /** 拆题阶段成功推导出初步答案的题数 */
+  aiDerived: number
 }
 
 interface SourceImage { stored: string; ocr: string }
@@ -144,6 +148,57 @@ function toBankQuestions(items: LlmBankQuestion[], images: string[]): BankQuesti
   return tagSharedMaterialGroups(questions)
 }
 
+/** 判断题目是否必须看图才能作答：这类题只有文字输入时应判为 AI 不确定 */
+function needsImageForAnswer(q: BankQuestion): boolean {
+  const text = `${q.material} ${q.stem} ${q.options.join(' ')}`
+  if (/见上图|见下图|如上图|如下图|图中|图形推理|空间重构/.test(text)) return true
+  if (q.module === '判断推理' && /图形|立体|拼接/.test(text)) return true
+  // 资料材料若已含完整数据文字，模型可据文字推导；只有图表描述时才需要原图
+  if (q.module === '资料分析' && /折线图|柱状图|饼图|统计图/.test(text) && !/[\d.%]/.test(q.material)) return true
+  return false
+}
+
+/**
+ * 拆题阶段逐题推导 AI 初步答案并写入 aiDerivation。
+ * 推导失败只影响 aiDerivation，不阻断拆题；未推导的题在答案管理中按「AI 不确定」处理。
+ */
+async function attachAiDerivations(
+  questions: BankQuestion[],
+  onProgress?: (p: BankParseProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ questions: BankQuestion[]; derived: number }> {
+  if (!questions.length) return { questions, derived: 0 }
+  const probe = await probeLlm()
+  if (!probe.available) return { questions, derived: 0 }
+  onProgress?.({ percent: 82, stage: '正在用 AI 推导初步答案…' })
+  try {
+    const results = await deriveAnswersForSet(
+      questions.map((q, index) => ({
+        key: index + 1,
+        no: q.no,
+        material: q.material,
+        stem: q.stem,
+        options: q.options,
+        hasImage: needsImageForAnswer(q),
+      })),
+      signal,
+      (p) => onProgress?.({ percent: Math.round(82 + p.fraction * 14), stage: p.message }),
+    )
+    const byKey = new Map(results.map((r) => [r.key, r]))
+    const now = Date.now()
+    let derived = 0
+    const next = questions.map((q, index) => {
+      const result = byKey.get(index + 1)
+      if (!result) return q
+      derived += 1
+      return { ...q, aiDerivation: { answer: result.answer, confidence: result.confidence, derivedAt: now } }
+    })
+    return { questions: next, derived }
+  } catch {
+    return { questions, derived: 0 }
+  }
+}
+
 /**
  * 从一组图片识别并拆出题库题目。
  * @param images 已读取的图片（stored 为压缩存储图，ocr 为原始清晰图）
@@ -173,32 +228,43 @@ export async function parseImagesToBank(
   const combined = texts.join('\n\n')
   const storedImages = images.map((i) => i.stored)
 
-  // 阶段二：优先大模型结构化（35~92%）
+  // 阶段二：优先大模型结构化（35~82%），随后 AI 推导初步答案（82~96%）
   const probe = await probeLlm()
   if (probe.available) {
     try {
       const items = await structureQuestionsForBank(combined, signal, (p: LlmProgress) => {
-        onProgress?.({ percent: Math.round(35 + p.fraction * 57), stage: p.message })
+        onProgress?.({ percent: Math.round(35 + p.fraction * 47), stage: p.message })
       })
-      const questions = toBankQuestions(items, storedImages)
-      if (questions.length) {
+      const parsed = toBankQuestions(items, storedImages)
+      if (parsed.length) {
+        const derived = await attachAiDerivations(parsed, onProgress, signal)
         onProgress?.({ percent: 100, stage: '识别完成' })
-        return { questions, usedLlm: true, method: '大模型智能拆题', message: probe.message }
+        return {
+          questions: derived.questions,
+          usedLlm: true,
+          method: '大模型智能拆题',
+          message: `${probe.message}；AI 初步答案 ${derived.derived}/${parsed.length} 题`,
+          aiDerived: derived.derived,
+        }
       }
     } catch {
       // 落到规则拆题
     }
   }
 
-  // 阶段三：规则降级（92~100%）
-  onProgress?.({ percent: 92, stage: '智能拆题不可用，正在用规则拆题…' })
-  const questions = ruleParse(combined, storedImages)
-  if (!questions.length) throw new Error('未能从图片中识别出题目，请检查图片内容或手动录入')
+  // 阶段三：规则降级（82~100%）
+  onProgress?.({ percent: 82, stage: '智能拆题不可用，正在用规则拆题…' })
+  const parsed = ruleParse(combined, storedImages)
+  if (!parsed.length) throw new Error('未能从图片中识别出题目，请检查图片内容或手动录入')
+  const derived = await attachAiDerivations(parsed, onProgress, signal)
   onProgress?.({ percent: 100, stage: '识别完成' })
   return {
-    questions,
+    questions: derived.questions,
     usedLlm: false,
     method: 'OCR 规则拆题',
-    message: probe.available ? '智能拆题未返回有效结果，已自动改用规则拆题' : probe.message,
+    message: probe.available
+      ? `智能拆题未返回有效结果，已自动改用规则拆题；AI 初步答案 ${derived.derived}/${parsed.length} 题`
+      : probe.message,
+    aiDerived: derived.derived,
   }
 }

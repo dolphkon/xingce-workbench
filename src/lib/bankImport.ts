@@ -1,4 +1,4 @@
-import { BANK_CATEGORIES, BANK_MODULES, type BankCategory, type BankQuestion } from '../types'
+import { BANK_CATEGORIES, BANK_MODULES, type AiDerivation, type BankCategory, type BankQuestion } from '../types'
 import { formatQuestionText } from './utils'
 
 /**
@@ -69,6 +69,27 @@ function normalizeTimestamp(raw: unknown, now: number): number {
   return now
 }
 
+/** 拆题阶段 AI 初步答案：兼容主站 aiDerivation 对象与 Obsidian 的 aiAnswer/aiConfidence 字段 */
+function normalizeAiDerivation(entry: Record<string, unknown>, now: number): AiDerivation | undefined {
+  const raw = entry.aiDerivation
+  let answer: string
+  let confidence: 'high' | 'low'
+  let derivedAt: number
+  if (isRecord(raw)) {
+    answer = normalizeBankAnswer(raw.answer)
+    confidence = String(raw.confidence ?? '').toLowerCase() === 'high' ? 'high' : 'low'
+    // derivedAt 是本应用内部字段，统一为毫秒时间戳；不像外部 created 字段那样按秒推断
+    const parsedAt = typeof raw.derivedAt === 'string' ? Date.parse(raw.derivedAt) : Number(raw.derivedAt)
+    derivedAt = Number.isFinite(parsedAt) && parsedAt >= 0 ? parsedAt : now
+  } else {
+    answer = normalizeBankAnswer(entry.aiAnswer)
+    confidence = String(entry.aiConfidence ?? '').toLowerCase() === 'high' ? 'high' : 'low'
+    derivedAt = now
+  }
+  if (!answer) return undefined
+  return { answer, confidence, derivedAt }
+}
+
 export function normalizeBankImport(input: unknown, now = Date.now()): BankImportResult {
   const errors: string[] = []
   let raw: unknown = input
@@ -128,6 +149,7 @@ export function normalizeBankImport(input: unknown, now = Date.now()): BankImpor
     const no = typeof entry.no === 'number' && Number.isFinite(entry.no) ? entry.no : undefined
     // 无题号时按导入文件中的先后顺序落库，避免随机 UUID 把拆题顺序打乱
     const order = typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : index
+    const aiDerivation = normalizeAiDerivation(entry, now)
 
     questions.push({
       id,
@@ -145,6 +167,7 @@ export function normalizeBankImport(input: unknown, now = Date.now()): BankImpor
       materialHtml: typeof entry.materialHtml === 'string' && entry.materialHtml.trim() ? entry.materialHtml : undefined,
       materialGroupId: typeof entry.materialGroupId === 'string' && entry.materialGroupId.trim() ? entry.materialGroupId : undefined,
       subModule: String(entry.subModule ?? '').trim() || undefined,
+      ...(aiDerivation ? { aiDerivation } : {}),
       createdAt,
       updatedAt: now,
     })

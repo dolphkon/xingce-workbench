@@ -7,7 +7,6 @@ import {
   normalizeAnswer, reconcileAnswers, resolveAnswerReview, type AiAnswer,
 } from '../../lib/answerReconcile'
 import { recognizeImage, warmupOcr } from '../../lib/ocr'
-import { deriveAnswersForSet } from '../../lib/llm'
 import type { AnswerReview } from '../../types'
 
 interface Props {
@@ -22,8 +21,8 @@ interface Props {
  * 批量答案管理：导入教师版答案表、导出当前答案表，或上传答案截图做
  * 「图片识别 + AI 推导」双重核对。
  *
- * 核对规则：AI 推导是一轮初步答案；一致即最终；不一致标记人工校验；
- * AI 不确定（未给出答案 / 置信度低 / 能力不可用）则直接用图片识别答案。
+ * 核对规则：AI 推导在拆题阶段完成并随题目入库；一致即最终；不一致暂用图片答案并标记人工校验；
+ * AI 不确定（未给出答案 / 置信度低 / 拆题时未推导）同样暂用图片答案并标记人工校验。
  */
 export default function AnswerManager({ title, targets, onClose, onApply }: Props) {
   const [tab, setTab] = useState<'import' | 'export' | 'ocr'>('import')
@@ -36,10 +35,30 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
   const [ocrText, setOcrText] = useState('')
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrNotice, setOcrNotice] = useState('')
-  const [aiStatus, setAiStatus] = useState<'idle' | 'running' | 'done' | 'failed'>('idle')
-  const [aiMessage, setAiMessage] = useState('')
-  const [aiMap, setAiMap] = useState<Record<string, AiAnswer>>({})
   const [manualOverrides, setManualOverrides] = useState<Record<string, string>>({})
+  // AI 答案来自拆题阶段，随题目持久化；答案管理只做比对，不再临时调用模型
+  const aiMap = useMemo(() => {
+    const map: Record<string, AiAnswer> = {}
+    for (const target of targets) {
+      const derivation = target.aiDerivation
+      if (derivation?.answer) {
+        map[target.id] = { answer: derivation.answer, confidence: derivation.confidence === 'high' ? 'high' : 'low' }
+      }
+    }
+    return map
+  }, [targets])
+  const aiStats = useMemo(() => {
+    let high = 0
+    let low = 0
+    let none = 0
+    for (const target of targets) {
+      const derivation = target.aiDerivation
+      if (!derivation?.answer) none += 1
+      else if (derivation.confidence === 'high') high += 1
+      else low += 1
+    }
+    return { high, low, none }
+  }, [targets])
   const fileRef = useRef<HTMLInputElement>(null)
 
   // 图片识别页支持直接 Ctrl+V 粘贴截图；同时预热 OCR 引擎，避免首次点识别长时间等待
@@ -71,9 +90,6 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
   const startOcr = async () => {
     if (!ocrImage || ocrBusy) return
     setOcrBusy(true)
-    setAiStatus('idle')
-    setAiMessage('')
-    setAiMap({})
     setManualOverrides({})
     setOcrNotice('正在识别图片中的题号与答案…')
     try {
@@ -87,47 +103,13 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
         setOcrNotice('未从图片中识别出答案表，可在下方手动填写后继续')
         return
       }
-      // 只推导图片答案已匹配到的题目，避免整卷 100+ 题无谓调用模型
       const matched = applyAnswerImport(targets, recognized, 'no')
-      const deriveTargets = targets
-        .map((target, index) => ({ target, index }))
-        .filter(({ target }) => matched.answers[target.id] !== undefined)
-      if (!deriveTargets.length) {
+      if (!matched.matched.length) {
         setOcrNotice('图片答案尚未匹配到本套卷题目，请校正识别结果后重试')
         return
       }
-      setOcrNotice(`图片识别匹配 ${deriveTargets.length} 题，正在 AI 推导…`)
-      setAiStatus('running')
-      try {
-        const results = await deriveAnswersForSet(
-          deriveTargets.map(({ target, index }) => ({
-            key: index + 1,
-            no: target.no,
-            material: target.material,
-            stem: target.title,
-            options: target.options ?? [],
-            imageNote: target.imageNote,
-            hasImage: target.hasImage,
-          })),
-          undefined,
-          (progress) => setAiMessage(progress.message),
-        )
-        const next: Record<string, AiAnswer> = {}
-        for (const result of results) {
-          const item = deriveTargets[result.key - 1]
-          if (item) next[item.target.id] = { answer: result.answer, confidence: result.confidence }
-        }
-        setAiMap(next)
-        setAiStatus('done')
-        setAiMessage(results.length
-          ? `AI 已推导 ${results.length} 题答案`
-          : 'AI 未返回推导结果，将按图片识别答案导入')
-      } catch (err) {
-        setAiMap({})
-        setAiStatus('failed')
-        setAiMessage(`AI 推导不可用（${err instanceof Error ? err.message : '未知错误'}），将按图片识别答案导入`)
-      }
-      setOcrNotice('识别完成，请核对下方结果后导入')
+      // AI 答案已在拆题阶段落库，这里只做比对，不需重新调用模型
+      setOcrNotice(`识别完成，已与拆题时 AI 推导答案比对（匹配 ${matched.matched.length} 题），请核对后导入`)
     } catch (err) {
       setOcrNotice(`识别失败：${err instanceof Error ? err.message : '未知错误'}`)
     } finally {
@@ -297,9 +279,13 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
       ) : (
         <div className="am-body">
           <p className="am-hint">
-            上传答案截图或直接粘贴图片，先识别题号与答案，再由 AI 独立推导初步答案核对：
-            <b>一致 → 最终答案；不一致 → 标记人工校验；AI 不确定 → 直接用图片识别答案</b>。识别结果均可人工校正。
+            上传答案截图或直接粘贴图片，识别题号后与拆题时已保存的 AI 初步答案核对：
+            <b>一致 → 最终答案；不一致或 AI 不确定 → 暂用图片识别答案并标记人工校验</b>。识别结果均可人工校正。
           </p>
+          <div className="ai-derivation-summary">
+            拆题时 AI 推导：确定 <b>{aiStats.high}</b> 题 / 不确定 <b>{aiStats.low}</b> 题 / 未推导 <b>{aiStats.none}</b> 题
+            （后两类导入后标记待人工校验，不再重复调用模型）
+          </div>
           <label className="am-upload-zone">
             <input ref={fileRef} type="file" accept="image/*" onChange={onImageFile} hidden />
             <Icon name="image" size={24} />
@@ -309,21 +295,16 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
           </label>
           <div className="am-export-actions" style={{ marginTop: 10 }}>
             <button className="btn btn-primary" onClick={() => void startOcr()} disabled={!ocrImage || ocrBusy}>
-              <Icon name="sparkle" size={15} /> {ocrBusy ? '识别 / 推导中…' : '识别答案并 AI 核对'}
+              <Icon name="sparkle" size={15} /> {ocrBusy ? '识别 / 比对中…' : '识别答案并与拆题推导核对'}
             </button>
           </div>
           {ocrNotice && <div className="am-notice am-ocr-notice">{ocrNotice}</div>}
-          {aiMessage && (
-            <div className={`am-ai-status ${aiStatus}`}>
-              <Icon name={aiStatus === 'failed' ? 'alert' : 'sparkle'} size={13} /> {aiMessage}
-            </div>
-          )}
+          <div className="field" style={{ marginTop: 12 }}>
+            <label className="form-label">图片识别结果（可人工校正，也可直接粘贴答案表）</label>
+            <textarea className="am-textarea" value={ocrText} onChange={(e) => setOcrText(e.target.value)} />
+          </div>
           {ocrText && (
             <>
-              <div className="field" style={{ marginTop: 12 }}>
-                <label className="form-label">图片识别结果（可人工校正）</label>
-                <textarea className="am-textarea" value={ocrText} onChange={(e) => setOcrText(e.target.value)} />
-              </div>
               <div className="am-stats">
                 <span className="ok">一致 {merged.stats.agreed} 题</span>
                 <span className="warn">待校验 {merged.stats.conflicts} 题</span>
@@ -336,7 +317,7 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
                     核对结果（共 {ocrResult.matched.length} 题；「校正」列填写后视为人工校验通过）
                   </div>
                   <div className="am-compare-row head">
-                    <span>题号 / 最终答案</span><span>题干</span><span>图片识别</span><span>AI 推导</span><span>结果</span><span>校正</span>
+                    <span>题号 / 最终答案</span><span>题干</span><span>图片识别</span><span>拆题 AI 推导</span><span>结果</span><span>校正</span>
                   </div>
                   {ocrResult.matched.slice(0, 30).map((item) => {
                     const ai = aiMap[item.id]
@@ -347,9 +328,12 @@ export default function AnswerManager({ title, targets, onClose, onApply }: Prop
                         <span className="am-compare-no">{item.no}{finalAnswer(item.id)}</span>
                         <span className="am-compare-title">{item.titlePreview || '（无题干）'}</span>
                         <span>{ocrResult.answers[item.id] || '—'}</span>
-                        <span>{ai?.answer ? `${ai.answer}（${ai.confidence === 'high' ? '确定' : '不确定'}）` : '—'}</span>
-                        <span className={conflict ? 'am-compare-pending' : 'am-compare-final'}>
-                          {conflict ? '待校验' : '最终'}
+                        <span>{ai?.answer ? `${ai.answer}（${ai.confidence === 'high' ? '确定' : '不确定'}）` : '未推导'}</span>
+                        <span
+                          className={conflict ? 'am-compare-pending' : 'am-compare-final'}
+                          title={review?.reason}
+                        >
+                          {conflict ? (review?.kind === 'ai-uncertain' ? '待校验·AI不确定' : '待校验') : '最终'}
                         </span>
                         <input
                           className="am-compare-edit"

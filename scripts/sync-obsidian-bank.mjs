@@ -87,12 +87,28 @@ function normalizeOptions(raw) {
   return [...arr.map((v) => String(v ?? '').trim()), ...Array(4 - arr.length).fill('')].slice(0, 4)
 }
 
+/**
+ * 拆题阶段 AI 推导答案 → 主站 aiDerivation。
+ * derivedAt 用笔记创建时间而非同步时间，保证重复同步不产生无意义变更。
+ */
+function toAiDerivation(q) {
+  const answer = String(q.aiAnswer ?? '').toUpperCase().replace(/[^A-D]/g, '')
+  if (!answer) return undefined
+  const parsed = Date.parse(String(q.created || ''))
+  return {
+    answer,
+    confidence: String(q.aiConfidence ?? '').toLowerCase() === 'high' ? 'high' : 'low',
+    derivedAt: Number.isFinite(parsed) ? parsed : 0,
+  }
+}
+
 /** 判断两题的内容字段是否一致（不含 source/category/时间戳等基底字段） */
 function contentChanged(a, b) {
   const keys = ['stem', 'material', 'analysis', 'answer', 'module', 'no', 'subModule']
   for (const k of keys) if ((a[k] ?? '') !== (b[k] ?? '')) return true
   if (JSON.stringify(a.options) !== JSON.stringify(b.options)) return true
   if (JSON.stringify(a.images ?? []) !== JSON.stringify(b.images ?? [])) return true
+  if (JSON.stringify(a.aiDerivation ?? null) !== JSON.stringify(b.aiDerivation ?? null)) return true
   return false
 }
 
@@ -116,6 +132,7 @@ function seedSignature(list) {
         q.subModule ?? '',
         (q.options ?? []).join('\u0001'),
         (q.images ?? []).join('\u0002'),
+        JSON.stringify(q.aiDerivation ?? null),
       ].join('\u0003'),
     )
     hash.update('\u0004')
@@ -176,6 +193,8 @@ for (const q of payload.questions) {
     createdAt: base?.createdAt ?? Date.parse(q.created || '') ?? Date.now(),
     updatedAt: base?.updatedAt ?? Date.now(),
   }
+  const aiDerivation = toAiDerivation(q)
+  if (aiDerivation) next.aiDerivation = aiDerivation
   if (images.length) next.hasImage = true
   else if (base && 'hasImage' in base) delete next.hasImage
 
@@ -233,6 +252,7 @@ const report = {
   added: added.map((id) => `ob-${id}`),
   removedFromVault: removed,
   imageCount,
+  aiDerivationCount: finalList.filter((q) => q.aiDerivation).length,
   seedSig: sig,
   metaChanged,
   outFile: OUT_FILE,

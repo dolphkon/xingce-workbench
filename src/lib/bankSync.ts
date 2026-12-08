@@ -34,6 +34,7 @@ export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): Ba
     sourcePage: q.page ?? existing?.sourcePage,
     hasImage: (q.images?.length ?? 0) > 0,
     imageNote: q.imageNote ?? existing?.imageNote,
+    aiDerivation: q.aiDerivation ?? existing?.aiDerivation,
     answerReview: q.answerReview ?? existing?.answerReview,
     images: q.images ?? [],
     createdAt: existing?.createdAt ?? now,
@@ -66,6 +67,7 @@ export function bankQuestionToQuiz(b: BankQuestion, base?: QuizQuestion): QuizQu
     section: base?.section,
     page: base?.page,
     favorite: base?.favorite,
+    aiDerivation: b.aiDerivation ?? base?.aiDerivation,
     answerReview: b.answerReview ?? base?.answerReview,
   }
 }

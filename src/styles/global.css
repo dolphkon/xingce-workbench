@@ -3344,13 +3344,13 @@ html[data-theme='dark'] .qb-list-page .qb-chip.qb-region-chip { color: #9aa3ae; 
   .practice-exam .module-guide-desc { max-width: 100%; }
 }
 
-/* 答案管理：图片识别 + AI 推导核对结果 */
+/* 答案管理：图片识别 + 拆题时 AI 推导核对结果 */
 .am-ocr-notice { display: block; margin-top: 10px; }
-.am-ai-status { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--primary); font-size: calc(12px * var(--font-scale)); }
-.am-ai-status.failed { color: var(--warning); }
+.ai-derivation-summary { margin: 0 0 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(11px * var(--font-scale)); }
+.ai-derivation-summary b { color: var(--primary); }
 .am-compare { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .am-compare-head { padding: 8px 10px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(11px * var(--font-scale)); }
-.am-compare-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 68px 96px 62px 76px; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--border); font-size: calc(11px * var(--font-scale)); }
+.am-compare-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 68px 96px 112px 76px; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--border); font-size: calc(11px * var(--font-scale)); }
 .am-compare-row.head { background: var(--surface-muted); color: var(--text-muted); font-weight: 700; }
 .am-compare-row.conflict { background: var(--warning-bg); }
 .am-compare-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: var(--primary); }
