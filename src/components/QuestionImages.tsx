@@ -20,20 +20,22 @@ export default function QuestionImages({
 }: Props) {
   const [viewing, setViewing] = useState<number | null>(null)
 
-  if (!images?.length) return null
+  // 缓存降级（localStorage lite）把图片二进制剥离成空串。空 src 在多数浏览器不触发 onError，
+  // 会直接渲染 alt 文本（「共用材料 1」等占位字样）。这里在渲染前统一过滤空图，
+  // 从源头杜绝裂图；IndexedDB 完整图异步返回后本组件会以非空 images 重新渲染。
+  const validImages = (images ?? []).filter((src) => typeof src === 'string' && src.trim().length > 0)
+  if (!validImages.length) return null
 
   return (
     <>
       <div className={`question-images question-images-${variant} ${className}`.trim()}>
-        {images.map((image, index) => {
+        {validImages.map((image, index) => {
           const alt = `${altPrefix} ${index + 1}`
           return (
             <div className="question-image-item" key={`${image.slice(0, 40)}-${index}`}>
               <button type="button" className="question-image-view" onClick={() => setViewing(index)} title="点击查看大图">
                 <img src={image} alt={alt} onError={(e) => {
-                  // 缓存降级（localStorage lite）导致图片为空串或无效数据时，
-                  // 隐藏裂图与 alt 文本，避免出现「共用材料 1」等占位字样。
-                  // DB 完整图会在 useCollection 异步返回后替换本组件。
+                  // 图片数据损坏/加载失败时隐藏裂图与 alt 文本，显示友好提示。
                   const el = e.currentTarget
                   el.style.visibility = 'hidden'
                   el.parentElement?.classList.add('image-load-failed')
@@ -45,8 +47,8 @@ export default function QuestionImages({
           )
         })}
       </div>
-      {viewing !== null && images[viewing] && (
-        <ImageLightbox src={images[viewing]} alt={`${altPrefix} ${viewing + 1}`} onClose={() => setViewing(null)} />
+      {viewing !== null && validImages[viewing] && (
+        <ImageLightbox src={validImages[viewing]} alt={`${altPrefix} ${viewing + 1}`} onClose={() => setViewing(null)} />
       )}
     </>
   )

@@ -76,3 +76,63 @@ export function planBankSeedMerge(
 
   return { toWrite, added, updated, skipped }
 }
+
+/**
+ * 判断本地选项是否为干净种子选项的「污染版」。只认两种明确的污染形态，避免误伤用户主动校对过的文字：
+ *   1) 空格粘连/多余空格——去掉所有空白后与种子完全一致（如「花拳绣腿刻不容缓」vs「花拳绣腿 刻不容缓」）；
+ *   2) 尾部串入模块标题/邻题题号——本地去掉空白后以种子开头，且多出的尾部是模块说明文字
+ *      （如「⑥②①④③⑤三.数量关系：在这部分试题中……」vs「⑥②①④③⑤」）。
+ */
+function isPollutedOption(local: string, clean: string): boolean {
+  const strip = (s: string) => s.replace(/\s+/g, '').trim()
+  const l = strip(local)
+  const c = strip(clean)
+  if (l === c) return true
+  if (c && l.startsWith(c) && l.length > c.length) {
+    const tail = l.slice(c.length)
+    return /^(?:[一二三四五六七八九十]\s*[.．、]?\s*)?(?:数量关系|言语理解|判断推理|资料分析|常识判断|政治理论)|在这部分试题中|本部分包括|呈现一段表述|A[.．]?B[.．]?C[.．]?D[.．]?\d/.test(tail)
+  }
+  return false
+}
+
+export interface OptionTextRepairPlan {
+  /** 需要写回的记录（只改 options，其余字段全部保留本地值） */
+  toWrite: BankQuestion[]
+  repaired: number
+}
+
+/**
+ * 一次性迁移：修复本地官方题被历史版本 formatQuestionText 吞掉空格/串入标题的选项文本。
+ *
+ * 与 planBankSeedMerge 的区别：后者用种子整条覆盖（会冲掉用户校对的答案/解析）；
+ * 本函数**只**把 options 换成干净种子文本，answer / analysis / answerReview / aiDerivation
+ * 等用户校对产物原样保留。且仅在确认是「污染版」时才修复，用户主动改过的文字不会被误伤。
+ */
+export function planOptionTextRepair(
+  seed: BankQuestion[],
+  existing: BankQuestion[],
+  deleted: Iterable<string> = [],
+  now: number = Date.now(),
+): OptionTextRepairPlan {
+  const tombstoned = new Set(deleted)
+  const seedById = new Map(
+    seed.filter((s) => s && String(s.id).startsWith('ob-')).map((s) => [s.id, s]),
+  )
+  const toWrite: BankQuestion[] = []
+  for (const local of existing) {
+    if (!local || !String(local.id).startsWith('ob-')) continue
+    if (tombstoned.has(local.id)) continue
+    const clean = seedById.get(local.id)
+    if (!clean) continue
+    const localOpts = local.options ?? []
+    const cleanOpts = clean.options ?? []
+    if (localOpts.length !== cleanOpts.length) continue
+    if (JSON.stringify(localOpts) === JSON.stringify(cleanOpts)) continue
+    const allPolluted = localOpts.every((o, i) =>
+      isPollutedOption(String(o ?? ''), String(cleanOpts[i] ?? '')),
+    )
+    if (!allPolluted) continue
+    toWrite.push({ ...local, options: cleanOpts.slice(), updatedAt: now })
+  }
+  return { toWrite, repaired: toWrite.length }
+}

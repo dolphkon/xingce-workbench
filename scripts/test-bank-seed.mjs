@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 
-const { planBankSeedMerge } = await import('../node_modules/.cache/bank-seed-plan.mjs')
+const { planBankSeedMerge, planOptionTextRepair } = await import('../node_modules/.cache/bank-seed-plan.mjs')
 
 const NOW = 1_800_000_000_000
 
@@ -116,6 +116,60 @@ test('用户自建题不受影响', () => {
 test('忽略空 id 记录', () => {
   const plan = planBankSeedMerge([q(''), q('a')], [], [], NOW)
   assert.equal(plan.toWrite.length, 1)
+})
+
+
+
+// ============ 选项文本一次性迁移（历史污染修复）============
+
+test('多空选项空格粘连 → 用种子恢复，且保留本地答案/解析', () => {
+  const clean = q('ob-q-2022yn-023', { options: ['花拳绣腿 刻不容缓', '叶公好龙 积重难返', '金玉其外 危如累卵', '沽名钓誉 病入膏肓'] })
+  const polluted = q('ob-q-2022yn-023', {
+    options: ['花拳绣腿刻不容缓', '叶公好龙积重难返', '金玉其外危如累卵', '沽名钓誉病入膏肓'],
+    answer: 'B', analysis: '用户校对过的解析', answerReview: { status: 'resolved' },
+  })
+  const plan = planOptionTextRepair([clean], [polluted], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.deepEqual(plan.toWrite[0].options, clean.options)
+  assert.equal(plan.toWrite[0].answer, 'B')
+  assert.equal(plan.toWrite[0].analysis, '用户校对过的解析')
+  assert.equal(plan.toWrite[0].answerReview.status, 'resolved')
+})
+
+test('选项尾部串入模块标题 → 用种子截断恢复', () => {
+  const clean = q('ob-q-2022yn-045', { options: ['②④①⑥⑤③', '②⑥④①⑤③', '⑥④①⑤③②', '⑥②①④③⑤'] })
+  const polluted = q('ob-q-2022yn-045', { options: ['②④①⑥⑤③', '②⑥④①⑤③', '⑥④①⑤③②', '⑥②①④③⑤三.数量关系：在这部分试题中，每道题呈现一段表述数字关系的文字'] })
+  const plan = planOptionTextRepair([clean], [polluted], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.deepEqual(plan.toWrite[0].options, clean.options)
+})
+
+test('选项与种子一致 → 不修复（幂等）', () => {
+  const clean = q('ob-q-1', { options: ['甲 乙', '丙 丁', '戊 己', '庚 辛'] })
+  const plan = planOptionTextRepair([clean], [clean], [], NOW)
+  assert.equal(plan.repaired, 0)
+  assert.equal(plan.toWrite.length, 0)
+})
+
+test('用户主动改过的选项文字（非污染形态）→ 不误伤', () => {
+  const clean = q('ob-q-2', { options: ['花拳绣腿 刻不容缓', '其他', '其他', '其他'] })
+  const edited = q('ob-q-2', { options: ['画蛇添足 刻不容缓', '其他', '其他', '其他'] })
+  const plan = planOptionTextRepair([clean], [edited], [], NOW)
+  assert.equal(plan.repaired, 0)
+})
+
+test('非官方题（用户自建）不参与迁移', () => {
+  const seed = q('custom-1', { options: ['花拳绣腿 刻不容缓', '叶公好龙 积重难返', '金玉其外 危如累卵', '沽名钓誉 病入膏肓'] })
+  const local = q('custom-1', { options: ['花拳绣腿刻不容缓', '叶公好龙积重难返', '金玉其外危如累卵', '沽名钓誉病入膏肓'] })
+  const plan = planOptionTextRepair([seed], [local], [], NOW)
+  assert.equal(plan.repaired, 0)
+})
+
+test('本地墓碑题不复活', () => {
+  const clean = q('ob-q-3', { options: ['花拳绣腿 刻不容缓', 'B', 'C', 'D'] })
+  const polluted = q('ob-q-3', { options: ['花拳绣腿刻不容缓', 'B', 'C', 'D'] })
+  const plan = planOptionTextRepair([clean], [polluted], ['ob-q-3'], NOW)
+  assert.equal(plan.repaired, 0)
 })
 
 console.log(`\n题库种子自动合并：${passed}/${cases.length} 通过`)

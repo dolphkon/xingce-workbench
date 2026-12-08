@@ -1534,9 +1534,13 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-material-rich p { margin: 0 0 10px; text-indent: 2em; }
 .pe-material-rich img { max-width: 100%; height: auto; border-radius: 6px; }
 /* 材料图表：组首题的图片在左侧材料卡展示，保持原比例完整可见 */
-.pe-material-images { margin-top: 12px; }
-.pe-material-images .question-image-item { margin-bottom: 10px; }
-.pe-material-images img { max-width: 100%; height: auto; border-radius: 6px; }
+/* 套卷左栏共用材料图：撑满栏宽显示（源图分辨率可能较小，仍按栏宽放大 + 灯箱看原图），
+   与题库管理 .bank-shared-material-images 行为一致，避免资料图缩成小图看不清。 */
+.pe-material-images { margin-top: 12px; display: block; }
+.pe-material-images .question-image-item { max-width: 100%; margin-bottom: 10px; box-shadow: 0 1px 6px rgba(15, 40, 90, .08); }
+.pe-material-images .question-image-view { width: 100%; display: block; }
+.pe-material-images .question-image-view img { width: 100%; max-width: 100%; height: auto; max-height: none; object-fit: contain; border-radius: 6px; }
+.pe-material-images .question-image-zoom { opacity: 0; }
 /* 中间竖向手柄：浅灰分隔条贯穿全高，白色胶囊按钮可拖动调宽、点击折叠 */
 .pe-material-splitter {
   height: 100%; align-self: stretch;

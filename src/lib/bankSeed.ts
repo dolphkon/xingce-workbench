@@ -1,12 +1,20 @@
 import { listAll, put, readCachedAll } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
-import { planBankSeedMerge } from './bankSeedPlan'
+import { planBankSeedMerge, planOptionTextRepair } from './bankSeedPlan'
 import { rebuildPublishedPapers } from './bankSets'
 import { resolveSeedSig } from './bankIndex'
 import type { BankQuestion } from '../types'
 
 /** 已合并到的种子版本（存 localStorage，跨会话有效） */
 export const BANK_SEED_VERSION_KEY = 'xingce-bank-seed-version'
+
+/**
+ * 选项文本一次性修复版本。历史版本把多空选项空格吞掉、尾部串入模块标题，
+ * 本地 IndexedDB 里已污染的官方题靠种子合并（sig 相同则跳过）修不回来，
+ * 需要独立版本号触发一次「只换 options、保留用户校对字段」的精准迁移。
+ */
+const OPTION_REPAIR_KEY = 'xingce-option-text-repair-version'
+const OPTION_REPAIR_VERSION = 'v1-multiblank-spacing-20261208'
 
 export interface BankSeedSyncResult {
   /** 种子题总数 */
@@ -38,18 +46,28 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   // 签名优先读分层索引（地基 C），索引缺失时回退 officialBankMeta.json（老版本产物兼容）
   const sig = await resolveSeedSig()
   if (!sig) return null
+
+  // 判断是否都已处理：种子合并按签名，选项文本修复按独立版本号。
+  // 两者任一未完成都要加载 seed（8MB chunk），但只加载一次、各自幂等。
+  let seedSynced = false
+  let optionRepaired = false
   try {
-    if (window.localStorage.getItem(BANK_SEED_VERSION_KEY) === sig) return null
+    seedSynced = window.localStorage.getItem(BANK_SEED_VERSION_KEY) === sig
+    optionRepaired = window.localStorage.getItem(OPTION_REPAIR_KEY) === OPTION_REPAIR_VERSION
   } catch {
-    // localStorage 不可用时按未合并处理
+    // localStorage 不可用时按未处理，保证修复逻辑仍执行
   }
+  if (seedSynced && optionRepaired) return null
 
   const seedModule = await import('../data/officialBank.json')
   const seed = (Array.isArray(seedModule.default) ? seedModule.default : []) as BankQuestion[]
-  if (!seed.length) {
-    markSeedVersion(sig)
-    return null
-  }
+  if (!seed.length) return null
+
+  // 一次性选项文本迁移：独立于种子签名。老用户本地被吞空格/串标题的选项，
+  // 靠 sig 相同的种子合并永远修不回来，必须从干净种子「只换 options」恢复。
+  if (!optionRepaired) await repairOptionTextOnce(seed)
+
+  if (seedSynced) return null
 
   let existing = readCachedAll('bank')
   // 缓存可能因 localStorage 配额写入失败而为空，回读 IndexedDB 再判断，避免误标种子版本
@@ -80,6 +98,31 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   markSeedVersion(sig)
 
   return { total: seed.length, added: plan.added, updated: plan.updated, sig }
+}
+
+/**
+ * 一次性选项文本修复：从干净种子恢复被污染的官方题 options，
+ * 只改 options 字段、保留用户校对过的答案/解析/审核状态。
+ * 用独立版本号控制只跑一次；完成后重建已发布套卷快照并通知前端刷新。
+ */
+async function repairOptionTextOnce(seed: BankQuestion[]): Promise<void> {
+  const local = await listAll('bank')
+  // 空库（新用户尚未导入官方题库）不标记完成：将来导入后仍应执行一次迁移
+  if (!local.length) return
+  const plan = planOptionTextRepair(seed, local, readDeleted('bank'))
+  for (let i = 0; i < plan.toWrite.length; i += 20) {
+    await Promise.all(plan.toWrite.slice(i, i + 20).map((item) => put('bank', item)))
+  }
+  if (plan.toWrite.length) {
+    await rebuildPublishedPapers()
+    emitSyncApplied()
+  }
+  // 标记完成：迁移幂等且只针对历史污染，无需反复执行；写失败则下次启动重跑
+  try {
+    window.localStorage.setItem(OPTION_REPAIR_KEY, OPTION_REPAIR_VERSION)
+  } catch {
+    // localStorage 不可用时下次启动重跑，幂等安全
+  }
 }
 
 /** 记录已合并的种子版本；写失败时下次启动重跑合并，planBankSeedMerge 是幂等的 */

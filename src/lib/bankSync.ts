@@ -5,7 +5,7 @@
  * 不会回写 bank，也不会出现在任何套卷里。题库数据以实际拆题入库为准。
  */
 import { put, readCachedAll } from './db'
-import { formatQuestionText, questionCategory, splitQuizTitle, uid } from './utils'
+import { formatOptionText, formatQuestionText, questionCategory, splitQuizTitle, uid } from './utils'
 import { BANK_MODULES, type BankQuestion, type Paper, type QuizQuestion } from '../types'
 
 /** 把试卷题转成题库题目，供「编辑题库」弹窗预填；existing 用于保留题库原 ID 与创建时间 */
@@ -21,7 +21,7 @@ export function quizToBankQuestion(q: QuizQuestion, existing?: BankQuestion): Ba
     module: isModule(q.type) ? q.type : (isModule(existing?.module) ? existing!.module : BANK_MODULES[0]),
     material,
     stem: formatQuestionText(stem),
-    options: q.options.map((o) => formatQuestionText(o)),
+    options: q.options.map((o) => formatOptionText(o)),
     answer: cleanAnswer,
     analysis: formatQuestionText(q.analysis || ''),
     source: existing?.source || '在线试卷拆题',

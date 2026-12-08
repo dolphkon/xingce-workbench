@@ -117,6 +117,8 @@ export function parseTags(input: string): string[] {
  * - 去除汉字之间、汉字与标点之间的多余空格（保留英文／数字内部空格）
  * - 类比推理的「对于／相当于／之于」两侧为语义空格，予以保留
  * - 单换行若非结构性分行（选项、序号、段落）则接到上一行；空行保留为段落
+ *
+ * 注意：选项文本请用 formatOptionText，本函数会清除汉字间空格（多空选项的分词空格会被吞）。
  */
 export function formatQuestionText(input: string): string {
   if (!input) return ''
@@ -196,6 +198,23 @@ export function formatQuestionText(input: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\n+$/g, '')
     .trim())
+}
+
+/**
+ * 选项文本专用排版。与 formatQuestionText 的关键区别：**保留汉字之间的单个空格**。
+ *
+ * 逻辑填空多空题的一个选项由多个空的答案组成，如「花拳绣腿 刻不容缓」「时刻 可移植性」，
+ * 空格是「第一空答案 / 第二空答案」的语义分隔。formatQuestionText 会把这类空格当 OCR
+ * 冗余清掉（导致「花拳绣腿刻不容缓」粘连），因此所有选项渲染点一律改用本函数。
+ * 只做安全的归一：全角空格/制表符转半角、连续空格收敛为一个、去首尾空白、软换行转空格。
+ */
+export function formatOptionText(input: string): string {
+  if (!input) return ''
+  return input
+    .replace(/\r\n?/g, ' ')
+    .replace(/[\u3000\t]+/g, ' ')
+    .replace(/[ ]{2,}/g, ' ')
+    .trim()
 }
 
 /**
