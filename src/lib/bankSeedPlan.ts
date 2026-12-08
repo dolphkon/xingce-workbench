@@ -108,6 +108,19 @@ export interface OptionTextRepairPlan {
  * 本函数**只**把 options 换成干净种子文本，answer / analysis / answerReview / aiDerivation
  * 等用户校对产物原样保留。且仅在确认是「污染版」时才修复，用户主动改过的文字不会被误伤。
  */
+/**
+ * 内容指纹：不依赖题目 ID。历史坑——本地题库可能是旧格式 ID（q-2026yn-xxx / uid() 随机串），
+ * 只按 ob- 前缀匹配会整批漏修，且迁移标记写了「完成」导致再也不重跑（强刷无效的根因）。
+ * 用「source + no + module」唯一定位一道官方题；缺失字段时退化为「题干前 40 字」兜底。
+ */
+function repairFingerprint(q: BankQuestion): string {
+  const source = String(q.source ?? '').trim()
+  const no = q.no == null ? '' : String(q.no).trim()
+  const module = String(q.module ?? '').trim()
+  if (source && no && module) return `${source}|${no}|${module}`
+  return `STEM|${String(q.stem ?? '').replace(/\s+/g, '').slice(0, 40)}`
+}
+
 export function planOptionTextRepair(
   seed: BankQuestion[],
   existing: BankQuestion[],
@@ -115,15 +128,20 @@ export function planOptionTextRepair(
   now: number = Date.now(),
 ): OptionTextRepairPlan {
   const tombstoned = new Set(deleted)
-  const seedById = new Map(
-    seed.filter((s) => s && String(s.id).startsWith('ob-')).map((s) => [s.id, s]),
-  )
+  // 按内容指纹建索引，兼容本地 ID 为 ob- / q- / uid() 任意格式
+  const seedByFingerprint = new Map<string, BankQuestion>()
+  for (const s of seed) {
+    if (!s || !String(s.id).startsWith('ob-')) continue
+    const key = repairFingerprint(s)
+    if (key && !seedByFingerprint.has(key)) seedByFingerprint.set(key, s)
+  }
   const toWrite: BankQuestion[] = []
   for (const local of existing) {
-    if (!local || !String(local.id).startsWith('ob-')) continue
+    if (!local) continue
     if (tombstoned.has(local.id)) continue
-    const clean = seedById.get(local.id)
+    const clean = seedByFingerprint.get(repairFingerprint(local))
     if (!clean) continue
+    // 本地若已是干净种子 ID 且与种子逐字相同，无需处理
     const localOpts = local.options ?? []
     const cleanOpts = clean.options ?? []
     if (localOpts.length !== cleanOpts.length) continue

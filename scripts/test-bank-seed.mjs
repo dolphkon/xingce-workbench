@@ -172,4 +172,53 @@ test('本地墓碑题不复活', () => {
   assert.equal(plan.repaired, 0)
 })
 
+// ===== 旧格式 ID 用户（本次根因：v1 只认 ob- 前缀导致漏修）=====
+
+test('旧格式 ID q- 前缀 → 按内容指纹修复（本次根因回归）', () => {
+  const clean = q('ob-q-2022yn-025', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 25, module: '言语理解',
+    stem: '年轻人应该更好地认识自己，选择自己真正擅长、真正愿意去____的方向',
+    options: ['努力 束手无策', '追求 心猿意马', '实践 郁郁寡欢', '钻研 索然无味'],
+  })
+  const polluted = q('q-2022yn-025', {
+    source: clean.source, no: 25, module: '言语理解', stem: clean.stem,
+    options: ['努力束手无策', '追求心猿意马', '实践郁郁寡欢', '钻研索然无味'],
+    answer: 'C',
+  })
+  const plan = planOptionTextRepair([clean], [polluted], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.deepEqual(plan.toWrite[0].options, clean.options)
+  assert.equal(plan.toWrite[0].id, 'q-2022yn-025') // 保留本地 ID，不篡改
+  assert.equal(plan.toWrite[0].answer, 'C')
+})
+
+test('uid() 随机 ID → 按内容指纹修复', () => {
+  const clean = q('ob-q-2022yn-026', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 26, module: '言语理解',
+    stem: '对于企业来说，投资一个项目和自己做一个项目很不一样',
+    options: ['储备金 开拓', '战斗力 试探', '机动性 占领', '常备军 创造'],
+  })
+  const polluted = q('m3x7k9a1b2', {
+    source: clean.source, no: 26, module: '言语理解', stem: clean.stem,
+    options: ['储备金开拓', '战斗力试探', '机动性占领', '常备军创造'],
+  })
+  const plan = planOptionTextRepair([clean], [polluted], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.deepEqual(plan.toWrite[0].options, clean.options)
+  assert.equal(plan.toWrite[0].id, 'm3x7k9a1b2')
+})
+
+test('不同套卷/题号 → 指纹不同，不误修', () => {
+  const clean = q('ob-q-2022yn-025', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 25, module: '言语理解',
+    options: ['努力 束手无策', '追求 心猿意马', '实践 郁郁寡欢', '钻研 索然无味'],
+  })
+  const other = q('q-2022yn-099', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 99, module: '言语理解',
+    options: ['努力束手无策', '追求心猿意马', '实践郁郁寡欢', '钻研索然无味'],
+  })
+  const plan = planOptionTextRepair([clean], [other], [], NOW)
+  assert.equal(plan.repaired, 0)
+})
+
 console.log(`\n题库种子自动合并：${passed}/${cases.length} 通过`)

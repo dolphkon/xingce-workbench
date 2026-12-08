@@ -413,7 +413,8 @@ const ok =
   && r.sheetAlign?.right === 0
   && r.sheetAlign?.bottomGap === 0
   && r.sheetGroupCount >= 5
-  && r.sheetNumCount >= 100
+  // 2022 卷原 100 题，其中第 34 题为原卷缺失的占位题（"题目正在征集"），刷题池已过滤 → 99 题
+  && r.sheetNumCount === 99
   && r.sheetGroupTitles.some((t) => /常识判断/.test(t))
   && r.sheetGroupTitles.some((t) => /言语理解与表达/.test(t))
   && r.jumpActiveIndex === 'paper-practice-q-1'

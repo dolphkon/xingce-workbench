@@ -41,6 +41,15 @@ const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, 
 /** 题面展示题号优先用原文题号，缺失时回退到套卷内序号 */
 const questionNo = (item: QuizQuestion, index: number) => item.no ?? index + 1
 
+/**
+ * 原卷缺失的占位题：题干写「题目正在……征集」，无任何实质内容。
+ * 这类题在网友回忆版原卷里本就缺失（如 2022yn-034 / 2023yn-055 / 2025yn-044），
+ * 无法作答也不应计入刷题。仅在刷题池过滤，题库管理仍保留记录供校对/补全。
+ * 注意：图形推理题选项虽写「（原文缺失）」但图片里含 ABCD，不属于占位题，不过滤。
+ */
+const isPlaceholderQuestion = (item: QuizQuestion) =>
+  /题目正在.{0,12}征集/.test(item.title || '')
+
 /** 拆出题面里的共用材料与纯题干：兼容老 paper 把材料编码进 title 的写法 */
 const questionParts = (item: QuizQuestion) => {
   const parsed = splitQuizTitle(item.title || '')
@@ -116,6 +125,11 @@ export default function PaperExamRunner({
   onFinish: (results: ExamResult[], elapsed: number) => void | Promise<void>
   onExit: () => void
 }) {
+  // 刷题池过滤原卷缺失的占位题（题库管理仍保留，供校对/补全）；后续所有题数/序号校验统一基于此
+  const effectiveQuestions = useMemo(
+    () => questions.filter((q) => !isPlaceholderQuestion(q)),
+    [questions],
+  )
   const [initialSession] = useState<PaperSession | null>(() => {
     if (!sessionKey) return null
     try {
@@ -130,9 +144,9 @@ export default function PaperExamRunner({
   // 顺序固定为题库/试卷传入顺序；草稿仅恢复作答数据（answers/marks 以题目 ID 为键），
   // 只有当缓存的题号序列与当前题目完全一致时才恢复进度，避免编辑后答案错位。
   const sessionIdsValid = Boolean(initialSession?.ids?.length)
-    && initialSession!.ids.length === questions.length
-    && initialSession!.ids.every((id, index) => id === questions[index].id)
-  const [pool] = useState<QuizQuestion[]>(() => questions)
+    && initialSession!.ids.length === effectiveQuestions.length
+    && initialSession!.ids.every((id, index) => id === effectiveQuestions[index].id)
+  const [pool] = useState<QuizQuestion[]>(() => effectiveQuestions)
   // 各模块题数（整份套卷，供作答说明横幅显示）
   const moduleCountMap = useMemo(() => {
     const map = new Map<string, number>()
@@ -219,7 +233,7 @@ export default function PaperExamRunner({
   const [textAnswers, setTextAnswers] = useState<Record<string, string>>(() => sessionIdsValid ? initialSession!.textAnswers : {})
   const [marks, setMarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.marks : {})
   const [bookmarks, setBookmarks] = useState<Record<string, boolean>>(() => sessionIdsValid ? initialSession!.bookmarks : {})
-  const [activeIndex, setActiveIndex] = useState(() => sessionIdsValid ? Math.min(initialSession!.activeIndex, Math.max(0, questions.length - 1)) : 0)
+  const [activeIndex, setActiveIndex] = useState(() => sessionIdsValid ? Math.min(initialSession!.activeIndex, Math.max(0, effectiveQuestions.length - 1)) : 0)
   const [elapsed, setElapsed] = useState(() => sessionIdsValid ? initialSession!.elapsed : 0)
   const [paused, setPaused] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
