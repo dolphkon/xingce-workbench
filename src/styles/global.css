@@ -3092,16 +3092,53 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
   @page { margin: 16mm; }
 }
 
-/* ===== 资料分析共用材料：共同材料区 + 多题干区 ===== */
-.bank-shared-group { border: 1px solid #dbe6ff; border-radius: 10px; background: #fff; margin-bottom: 14px; overflow: hidden; }
-.bank-shared-material { padding: 12px 16px; background: #f4f8ff; border-bottom: 1px solid #dbe6ff; }
-.bank-shared-material-label { display: inline-flex; align-items: center; gap: 5px; color: #3c7dfc; font-weight: 700; font-size: calc(12px * var(--font-scale)); margin-bottom: 6px; }
+/* ===== 资料分析共用材料：左材料 | 右题干分栏（与前台套卷一致） ===== */
+.bank-shared-group {
+  border: 1px solid #dbe6ff; border-radius: 10px; background: #fff; margin-bottom: 14px;
+  display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+  gap: 0; height: min(560px, calc(100vh - 160px)); overflow: hidden;
+}
+/* 左栏：共用材料固定高度、自身滚动；文字按自然段分段 */
+.bank-shared-material {
+  min-width: 0; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: auto;
+  padding: 12px 16px 18px; background: #f4f8ff; border-right: 1px solid #dbe6ff;
+}
+.bank-shared-material::-webkit-scrollbar,
+.bank-shared-questions::-webkit-scrollbar { width: 6px; }
+.bank-shared-material::-webkit-scrollbar-thumb,
+.bank-shared-questions::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; }
+.bank-shared-material-label { display: inline-flex; align-items: center; gap: 5px; color: #3c7dfc; font-weight: 700; font-size: calc(12px * var(--font-scale)); margin-bottom: 8px; }
 .bank-shared-material .bank-item-material-rich,
 .bank-shared-material .bank-item-material { margin: 0; padding: 0; background: transparent; border: 0; }
-.bank-shared-stems { display: flex; flex-direction: column; }
-.bank-shared-stem { padding: 12px 16px; border-bottom: 1px dashed #e6ecf7; }
+/* 材料文字按自然段分段：每段首行缩进 2 字，段间距 */
+.bank-item-material p { margin: 0 0 8px; text-indent: 2em; }
+.bank-item-material p:last-child { margin-bottom: 0; }
+.bank-shared-material .bank-item-material { line-height: 2; }
+.bank-shared-material-images { margin-top: 12px; }
+.bank-shared-material-images img { max-width: 100%; height: auto; border-radius: 6px; }
+/* 右栏：题号 tab 固定在顶部，题干列表自身滚动 */
+.bank-shared-stems { min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.bank-shared-tabs { flex: 0 0 auto; padding: 9px 14px 7px; border-bottom: 1px solid #e6ecf7; background: #fff; }
+.bank-shared-tab-list { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+.bank-shared-tab-list::-webkit-scrollbar { display: none; }
+.bank-shared-tab {
+  flex: 0 0 auto; padding: 4px 8px 7px; border: none; background: transparent;
+  color: #94a3b8; cursor: pointer; font-size: calc(14px * var(--font-scale)); font-weight: 600; white-space: nowrap;
+}
+.bank-shared-tab:hover { color: #3c7dfc; }
+.bank-shared-tab.active { color: #3c7dfc; font-weight: 800; }
+.bank-shared-questions { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: auto; display: flex; flex-direction: column; }
+.bank-shared-stem { padding: 10px 14px 14px; border-bottom: 1px dashed #e6ecf7; scroll-margin-top: 4px; }
 .bank-shared-stem:last-child { border-bottom: 0; }
 .bank-shared-stem .bank-item-head { margin-bottom: 6px; }
+/* 题干子卡不重复显示材料与操作按钮中的校对（校对入口保留在题头右侧，选项只读） */
+.bank-shared-stem .bank-item-options { pointer-events: none; }
+@media (max-width: 900px) {
+  .bank-shared-group { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .bank-shared-material { max-height: 300px; border-right: 0; border-bottom: 1px solid #dbe6ff; }
+  .bank-shared-group::after { display: none; }
+  .bank-shared-questions { max-height: none; }
+}
 .qb-print-material-head { font-weight: 700; color: #333; margin-bottom: 4px; }
 .qb-print-stem-block { margin-top: 12px; break-inside: avoid; page-break-inside: avoid; }
 

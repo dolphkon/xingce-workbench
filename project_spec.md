@@ -1602,3 +1602,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **串材料/串选项**：修复 2024-q085 判断推理选项 D 混入资料分析、q090/q095 选项 D 与 q096~100 材料串入邻题；顺带修 2022-q085 同类问题。
 - **模板与自动自检**：`99-模板/拆题提示词.md`、`题目模板.md` 新增 C6~C9 专项示例与「六类必检」经验表；新增 `99-模板/check-split.py` 自动扫描 6 类坑（23/24 已全清零）；主项目新增 `scripts/test-seed-quality.mjs` 并注册进 test:refine，构建期拦截回归。
 - **验证**：vault build 540 题；sync 更新 42 题、图片 102 张、签名 `638fb22b5bc0793e`；typecheck / test:refine（含种子质量检查）/ build 全绿；单跑 bank-sets（重启 dev server 后）、bank-cache-quota 通过。
+
+**本轮（2026-12-08 13:5x · 全部上架卷逻辑填空横线补齐 + 题库管理资料分析套卷详情 UI 分栏）**：用户两条需求——①22 年逻辑填空横线仍未修复，要求已上架题目涉及的都修；②题库管理套卷详情的资料分析 UI 优化（文字材料分段、参照前台套卷左右分栏、显示答案解析、选项只读）。
+- **横线补齐（全年份）**：扫描确认 2022 云南卷 13 题横线被 OCR 整段吞掉、四海 2026 卷 15 题横线断成 `_\n—` 且含错字/串题。2022 从粉笔 PDF p6–p8 按「横线两侧词语」定位重建；2026 从 `word/document.xml` 的 `<w:t>` 提取带横线原文整段替换题干（同步修正「挪地有声→掷地有声」「作冢→作家」等 OCR 错字、删除串入的下一题与广告）。共修复 28 题（2022:13 + 2026:15），另修 2026-051/056 题干串题与断行横线。横线数逐题等于选项填空组数。
+- **题库详情分栏 UI**：`QuestionBankPage.tsx` 的 `rows` 分组增加容错——种子题无 `materialGroupId` 时按「连续资料分析 + 每 5 题一组」聚合（与前台套卷口径一致），使资料分析在题库详情也成组。分组渲染改为左右 grid：左栏共用材料（文字按自然段逐段 `<p>` 首行缩进 + 图表，固定高度自身滚动），右栏题号 tab + 题干列表（自身滚动、显示答案 chip 与解析、选项 `pointer-events:none` 只读）。新增 `formatMaterialText()`（保留材料换行分段，区别于合并软换行的 `formatQuestionText`）。
+- **数据与验证**：vault build 540 题、sync 种子签名 → `fa68405e3b073dbe`；`test-seed-quality.mjs` 横线检查扩展到全部年份（含 `_\n—` 断行检测）；`check-split.py` 同步扩展、当前自检全绿；新增 `scripts/e2e-bank-material-layout.mjs` 并注册 E2E（验证 3 组分栏、左 425px/右 499px、材料分段、15 个题号 tab、答案与解析各 15、选项只读、tab 切换生效）；`e2e-bank-cache-quota.mjs` 断言随 UI 更新（资料分析题卡由 `.bank-item` 改为 `.bank-shared-stem`、共用图改在 `.bank-shared-material`）。typecheck / test:refine / build 全绿；重启 dev server 后单跑 bank-sets / bank-material-layout / answer-review / cache-quota 全通过（全量批量 E2E 因 dev server 长跑连接重置出现环境性假失败，与改动无关）。
+- **模板沉淀**：`99-模板/题目模板.md` C6 增「横线来源优先级」（PDF 空格 / docx `<w:t>` 连续空格定位，禁止拿 OCR 文本当依据）、新增 C6-2 资料分析材料分段规范；`拆题提示词.md` 坑表第 1 条与自检说明同步扩展。

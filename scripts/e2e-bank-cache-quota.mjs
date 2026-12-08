@@ -68,9 +68,12 @@ result.steps.set2025 = await page.evaluate(() => ({
 await page.locator('.qb-module-tab').filter({ hasText: '资料分析' }).first().click()
 await page.waitForTimeout(800)
 result.steps.ziliaoRender = await page.evaluate(() => {
-  const imgs = [...document.querySelectorAll('.bank-item img')]
+  // 资料分析在题库详情现为「左材料 | 右题干」分栏：题卡是 .bank-shared-stem，
+  // 共用图在 .bank-shared-material 内；单题卡片 .bank-item 兼容保留。
+  const imgs = [...document.querySelectorAll('.bank-item img, .bank-shared-material img, .bank-shared-stem img')]
   return {
-    items: document.querySelectorAll('.bank-item').length,
+    items: document.querySelectorAll('.bank-item, .bank-shared-stem').length,
+    groups: document.querySelectorAll('.bank-shared-group').length,
     imgs: imgs.length,
     imgOk: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
   }
@@ -95,7 +98,8 @@ const ok = result.errors.length === 0
   && s.set2025.tabs.some((t) => /^全部 110$/.test(t))
   && s.set2025.tabs.some((t) => /^资料分析 15$/.test(t))
   && s.ziliaoRender.items === 15
-  && s.ziliaoRender.imgs >= 15
+  && s.ziliaoRender.groups >= 3
+  && s.ziliaoRender.imgs >= 3
   && s.ziliaoRender.imgOk === s.ziliaoRender.imgs
   && s.afterReload.bankCount === total
   && s.afterReload.sets.some((t) => /共 110 题/.test(t))

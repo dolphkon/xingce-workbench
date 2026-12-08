@@ -197,3 +197,22 @@ export function formatQuestionText(input: string): string {
     .replace(/^\n+|\n+$/g, '')
     .trim())
 }
+
+/**
+ * 资料分析「共用材料」专用排版：与 formatQuestionText 不同，
+ * 材料的每一个换行都是真实段落（原文按自然段分行），必须保留分段，
+ * 不能被当作 OCR 软换行合并掉。仅做全角空格归一与段内空格清理。
+ */
+export function formatMaterialText(input: string): string {
+  if (!input) return ''
+  return input
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u3000\t]+/g, ' ')
+    .split('\n')
+    .map((line) => {
+      const out = line.trim().replace(/[ ]{2,}/g, ' ')
+      return out
+    })
+    .filter(Boolean)
+    .join('\n')
+}

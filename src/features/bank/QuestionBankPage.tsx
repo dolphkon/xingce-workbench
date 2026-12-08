@@ -8,7 +8,7 @@ import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
-import { formatQuestionText } from '../../lib/utils'
+import { formatMaterialText, formatQuestionText } from '../../lib/utils'
 import { BANK_MODULES, type AnswerReview, type BankQuestion, type Paper } from '../../types'
 import { normalizeAnswer, resolveAnswerReview } from '../../lib/answerReconcile'
 import { normalizeBankImport } from '../../lib/bankImport'
@@ -66,6 +66,8 @@ export default function QuestionBankPage() {
   // 导出 PDF：把套卷题目渲染到独立打印区，调用浏览器打印（另存为 PDF）
   const [printSet, setPrintSet] = useState<BankSet | null>(null)
   const [page, setPage] = useState(1)
+  // 资料分析分栏：每组当前选中的题 id（题号 tab 切换），默认取组内首题
+  const [activeGroupStem, setActiveGroupStem] = useState<Record<string, string>>({})
   const pageSize = 20
 
   // JSON 导入弹窗
@@ -169,14 +171,25 @@ export default function QuestionBankPage() {
         out.push({ kind: 'guide', module: item.module, count: moduleCountMap.get(item.module) ?? 0 })
         lastModule = item.module
       }
+      // 资料分析共用材料分组：优先显式 materialGroupId；种子题无该字段时，
+      // 按「连续资料分析 + 每 5 题一组」聚合（云南卷资料分析均为 5 题共用一则材料），
+      // 与前台套卷的分组口径一致，让题库详情也能左侧材料 / 右侧题干分栏。
+      const isData = item.module === '资料分析'
       const gid = item.materialGroupId
+      const last = out[out.length - 1]
       if (gid) {
-        const last = out[out.length - 1]
         if (last && last.kind === 'group' && last.groupId === gid) {
           last.items.push(item)
           continue
         }
         out.push({ kind: 'group', groupId: gid, material: item.material, materialHtml: item.materialHtml, items: [item] })
+      } else if (isData) {
+        const prev = last && last.kind === 'group' ? last : null
+        if (prev && prev.items.length < 5) {
+          prev.items.push(item)
+          continue
+        }
+        out.push({ kind: 'group', groupId: `auto-${item.id}`, material: item.material, materialHtml: item.materialHtml, items: [item] })
       } else {
         out.push({ kind: 'single', item })
       }
@@ -198,11 +211,16 @@ export default function QuestionBankPage() {
         />
       )
     }
-    return item.material ? <div className="bank-item-material">{formatQuestionText(item.material)}</div> : null
+    // 资料分析材料的换行是真实自然段，逐段渲染为 <p>（首行缩进 2 字），
+    // 不能用 formatQuestionText 合并软换行，否则多段材料会挤成一段。
+    if (!item.material) return null
+    const paragraphs = formatMaterialText(item.material).split('\n').filter(Boolean)
+    return <div className="bank-item-material">{paragraphs.map((p, i) => <p key={i}>{p}</p>)}</div>
   }
 
-  // 单题主体：题头 +（材料）+ 原图 + 题干 + 选项 + 解析 + 操作。hideMaterial 用于共用材料组的题干子卡。
-  const renderQuestionBody = (item: BankQuestion, hideMaterial = false) => (
+  // 单题主体：题头 +（材料）+ 原图 + 题干 + 选项 + 解析 + 操作。
+  // hideMaterial 用于共用材料组的题干子卡；hideImages 用于分栏时材料图已在左栏展示、题干卡不再重复。
+  const renderQuestionBody = (item: BankQuestion, hideMaterial = false, hideImages = false) => (
     <>
       <div className="bank-item-head">
         {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
@@ -217,7 +235,7 @@ export default function QuestionBankPage() {
         <span className="spacer" />
       </div>
       {!hideMaterial && renderMaterial(item)}
-      {item.images.length > 0 && (
+      {!hideImages && item.images.length > 0 && (
         <QuestionImages images={item.images} altPrefix={`第 ${item.no ?? ''} 题`} variant="thumb" className="bank-item-images" />
       )}
       <div className="bank-item-stem">{formatQuestionText(item.stem)}</div>
@@ -727,14 +745,39 @@ export default function QuestionBankPage() {
                   <div className="bank-item" key={row.item.id}>{renderQuestionBody(row.item)}</div>
                 ) : (
                   <div className="bank-shared-group" key={row.groupId}>
-                    <div className="bank-shared-material">
+                    {/* 左栏：共用材料（文字按自然段分段 + 图表），与前台套卷一致固定高度、自身滚动 */}
+                    <aside className="bank-shared-material">
                       <div className="bank-shared-material-label"><Icon name="layers" size={13} /> 共同材料（{row.items.length} 道题干共用）</div>
                       {renderMaterial(row.items[0])}
-                    </div>
+                      {row.items[0].images.length > 0 && (
+                        <QuestionImages images={row.items[0].images} altPrefix="共用材料" variant="thumb" className="bank-shared-material-images" />
+                      )}
+                    </aside>
+                    {/* 右栏：题号 tab + 题干列表（自身滚动），显示答案与解析、选项只读 */}
                     <div className="bank-shared-stems">
-                      {row.items.map((q) => (
-                        <div className="bank-shared-stem" key={q.id}>{renderQuestionBody(q, true)}</div>
-                      ))}
+                      <div className="bank-shared-tabs">
+                        <div className="bank-shared-tab-list">
+                          {row.items.map((q) => (
+                            <button
+                              key={q.id}
+                              className={`bank-shared-tab${(activeGroupStem[row.groupId] ?? row.items[0].id) === q.id ? ' active' : ''}`}
+                              onClick={() => {
+                                setActiveGroupStem((prev) => ({ ...prev, [row.groupId]: q.id }))
+                                const el = document.getElementById(`bank-stem-${q.id}`)
+                                el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                              }}
+                              title={`第 ${q.no ?? ''} 题`}
+                            >{q.no ?? ''}题</button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="bank-shared-questions">
+                        {row.items.map((q) => (
+                          <div className="bank-shared-stem" id={`bank-stem-${q.id}`} key={q.id}>
+                            {renderQuestionBody(q, true, true)}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 ))}

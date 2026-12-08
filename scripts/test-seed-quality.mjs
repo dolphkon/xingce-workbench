@@ -9,15 +9,15 @@ const errors = []
 const opt = (q) => Array.isArray(q.options) ? q.options : Object.values(q.options || {})
 
 for (const q of bank) {
-  const y23 = String(q.id || '').includes('2023yn')
-  const y24 = String(q.id || '').includes('2024yn')
   const stem = q.stem || ''
   const opts = opt(q)
 
-  // 1) 23/24 逻辑填空横线必须是 ____ 且不含 NBSP
-  if ((y23 || y24) && /填入画横线/.test(stem)) {
+  // 1) 全部已上架卷的逻辑填空横线必须是 ____、不含 NBSP、无 OCR 断行横线残留
+  // （2022/2026 历史卷曾整批缺横线或断成 `_\n—`，2023/2024 曾漏横线）
+  if (/填入画横线|填入文中画横线/.test(stem)) {
     if (stem.includes('\u00a0')) errors.push(`${q.id}: 逻辑填空含 NBSP`)
     if (!stem.includes('____')) errors.push(`${q.id}: 逻辑填空缺 ____ 横线`)
+    if (/_\s*\n\s*[—一－]/.test(stem)) errors.push(`${q.id}: 逻辑填空横线 OCR 断行残留`)
   }
   // 2) 图片内链空/不存在由 sync 保证，此处查 base64 图完整性
   for (const img of q.images || []) {
