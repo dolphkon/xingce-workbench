@@ -749,8 +749,8 @@ export default function QuestionBankPage() {
                     <aside className="bank-shared-material">
                       <div className="bank-shared-material-label"><Icon name="layers" size={13} /> 共同材料（{row.items.length} 道题干共用）</div>
                       {renderMaterial(row.items[0])}
-                      {row.items[0].images.length > 0 && (
-                        <QuestionImages images={row.items[0].images} altPrefix="共用材料" variant="thumb" className="bank-shared-material-images" />
+                      {row.items[0].images.filter(Boolean).length > 0 && (
+                        <QuestionImages images={row.items[0].images.filter(Boolean)} altPrefix="共用材料" variant="detail" className="bank-shared-material-images" />
                       )}
                     </aside>
                     {/* 右栏：题号 tab + 题干列表（自身滚动），显示答案与解析、选项只读 */}

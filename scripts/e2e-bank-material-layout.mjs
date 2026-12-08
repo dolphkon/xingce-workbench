@@ -75,6 +75,21 @@ r.materialParagraphs = await page.evaluate(() => {
   const ps = Array.from(document.querySelectorAll('.bank-shared-material .bank-item-material p'))
   return ps.length
 })
+// 3b. 材料图放大：图片实际宽度应接近左栏内容宽度（不再缩成 220px 小图）；无裂图 alt 残留
+r.materialImage = await page.evaluate(() => {
+  const pane = document.querySelector('.bank-shared-material')
+  const img = pane?.querySelector('.bank-shared-material-images img')
+  if (!img) return { present: false }
+  const pb = pane.getBoundingClientRect()
+  const ib = img.getBoundingClientRect()
+  return {
+    present: true,
+    ok: img.complete && img.naturalWidth > 0,
+    ratio: ib.width / Math.max(1, pb.width - 32), // 扣除左栏左右 padding 16px
+    brokenAlt: img.alt.includes('共用材料') && ib.width === 0,
+    failed: Boolean(img.parentElement?.classList.contains('image-load-failed')),
+  }
+})
 // 4. 题号 tab
 r.tabs = await page.locator('.bank-shared-tab').count()
 // 5. 答案与解析显示
@@ -95,6 +110,7 @@ r.errors = errors
 console.log(JSON.stringify(r, null, 2))
 const pass = r.groupCount > 0 && r.leftRight && r.tabs > 1 && r.answerChips > 0
   && r.analysisCount > 0 && r.optionsReadOnly && errors.length === 0
+  && r.materialImage?.present && r.materialImage.ok && r.materialImage.ratio > 0.6 && !r.materialImage.brokenAlt
 console.log(pass ? 'E2E PASS' : 'E2E FAIL')
 await browser.close()
 process.exit(pass ? 0 : 1)

@@ -1,4 +1,4 @@
-// 校验官方种子题库不含本次修复的 6 类已知坑（数据层回归）
+// 校验官方种子题库不含 8 类已知坑（数据层回归）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,6 +42,20 @@ for (const q of bank) {
   if (/[A-D]\s*[.．]\s*[A-D]\s*[.．]\s*\d{2,3}\s*[.．]/.test(q.material || '')) {
     errors.push(`${q.id}: 材料含邻题题号粘连`)
   }
+  // 7) 逻辑填空多空：横线数 = 选项第一项词数；选项各空以空格分隔
+  if (/填入画横线|填入文中画横线/.test(stem) && opts.length >= 4) {
+    const nblank = (stem.match(/____/g) || []).length
+    const nword = String(opts[0] || '').trim().split(/\s+/).filter(Boolean).length
+    if (nword >= 2 && nblank !== nword) errors.push(`${q.id}: 逻辑填空横线${nblank}条≠选项${nword}词`)
+    if (nword >= 2 && opts.some((o) => {
+      const s = String(o).trim()
+      return s && !/\s/.test(s) && s.replace(/[^\u4e00-\u9fa5]/g, '').length >= 6
+    })) errors.push(`${q.id}: 多空选项无空格分隔（答案挤在一起）`)
+  }
+  // 8) 选项串入模块大标题
+  if (opts.some((o) => /[一二三四五六]\s*[.．、]\s*(数量关系|言语理解|判断推理|资料分析|常识判断|政治理论)[：:]|本部分包括(表达与理解|图形推理|四类)|在这部分试题中，每道题呈现一段表述数字关系的文字/.test(String(o)))) {
+    errors.push(`${q.id}: 选项串入模块大标题`)
+  }
 }
 
 if (errors.length) {
@@ -49,4 +63,4 @@ if (errors.length) {
   for (const e of errors.slice(0, 30)) console.error(' ', e)
   process.exit(1)
 }
-console.log(`✅ 种子题库质量检查通过（${bank.length} 题，6 类坑均无）`)
+console.log(`✅ 种子题库质量检查通过（${bank.length} 题，8 类坑均无）`)

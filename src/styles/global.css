@@ -360,6 +360,14 @@ a { color: inherit; text-decoration: none; }
 .question-images-thumb .question-image-view img { max-height: 320px; }
 .question-image-zoom { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 6px; background: rgba(15, 23, 42, .72); color: #fff; font-size: calc(11px * var(--font-scale)); line-height: 1.5; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .question-image-view:hover .question-image-zoom { opacity: 1; }
+/* 图片加载失败（缓存降级/图片数据损坏）：显示友好提示，不显示裂图 alt 文本 */
+.question-image-view.image-load-failed::before {
+  content: '图片加载中，若长时间未显示请刷新页面';
+  display: block; width: 100%; min-height: 80px; padding: 16px;
+  color: var(--text-muted, #94a3b8); font-size: calc(12px * var(--font-scale)); line-height: 1.6;
+  text-align: center; background: var(--surface-soft, #f8fafc); border-radius: 6px;
+}
+.question-image-view.image-load-failed { cursor: default; }
 .question-image-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--border); background: var(--surface); }
 
 .upload-zone { border: 2px dashed var(--border-strong); border-radius: var(--radius); padding: 26px; text-align: center; color: var(--text-muted); background: var(--surface-muted); cursor: pointer; transition: all .15s; }
@@ -3114,8 +3122,12 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .bank-item-material p { margin: 0 0 8px; text-indent: 2em; }
 .bank-item-material p:last-child { margin-bottom: 0; }
 .bank-shared-material .bank-item-material { line-height: 2; }
-.bank-shared-material-images { margin-top: 12px; }
-.bank-shared-material-images img { max-width: 100%; height: auto; border-radius: 6px; }
+/* 左栏共用材料图：按原比例放大到撑满左栏宽度（不再受 thumb 的 220px 网格/320px 高度限制） */
+.bank-shared-material-images { margin-top: 12px; display: block; }
+.bank-shared-material-images .question-image-item { max-width: 100%; margin-bottom: 10px; box-shadow: 0 1px 6px rgba(15, 40, 90, .08); }
+.bank-shared-material-images .question-image-view { width: 100%; display: block; }
+.bank-shared-material-images .question-image-view img { width: 100%; max-width: 100%; height: auto; max-height: none; object-fit: contain; border-radius: 6px; }
+.bank-shared-material-images .question-image-zoom { opacity: 0; }
 /* 右栏：题号 tab 固定在顶部，题干列表自身滚动 */
 .bank-shared-stems { min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .bank-shared-tabs { flex: 0 0 auto; padding: 9px 14px 7px; border-bottom: 1px solid #e6ecf7; background: #fff; }

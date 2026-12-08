@@ -30,7 +30,14 @@ export default function QuestionImages({
           return (
             <div className="question-image-item" key={`${image.slice(0, 40)}-${index}`}>
               <button type="button" className="question-image-view" onClick={() => setViewing(index)} title="点击查看大图">
-                <img src={image} alt={alt} />
+                <img src={image} alt={alt} onError={(e) => {
+                  // 缓存降级（localStorage lite）导致图片为空串或无效数据时，
+                  // 隐藏裂图与 alt 文本，避免出现「共用材料 1」等占位字样。
+                  // DB 完整图会在 useCollection 异步返回后替换本组件。
+                  const el = e.currentTarget
+                  el.style.visibility = 'hidden'
+                  el.parentElement?.classList.add('image-load-failed')
+                }} />
                 <span className="question-image-zoom">查看大图</span>
               </button>
               {renderActions && <div className="question-image-actions">{renderActions(index)}</div>}
