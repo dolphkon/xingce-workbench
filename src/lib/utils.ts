@@ -115,11 +115,30 @@ export function parseTags(input: string): string[] {
  * 软换行合并为连续文本，由容器按自身宽度自动折行，避免右侧参差留白。
  * - 全角空格、制表符统一为普通空格
  * - 去除汉字之间、汉字与标点之间的多余空格（保留英文／数字内部空格）
+ * - 类比推理的「对于／相当于／之于」两侧为语义空格，予以保留
  * - 单换行若非结构性分行（选项、序号、段落）则接到上一行；空行保留为段落
  */
 export function formatQuestionText(input: string): string {
   if (!input) return ''
-  const withWideSpaces = input
+  // 类比推理结构助词两侧的空格是语义分隔（如「提纲挈领 对于 （ ） 相当于 德才兼备 对于 （ ）」），
+  // 用零宽占位符锁住助词本身，使其后的空格不被 CJK 空格清理正则吞掉，末尾还原。
+  const GUARD = '\u200b'
+  // 收集所有受保护的空格片段，用「零宽字符 + 索引」占位，清理后按索引还原原空格
+  const guarded: string[] = []
+  const guard = (space: string) => {
+    guarded.push(space)
+    return GUARD + (guarded.length - 1) + GUARD
+  }
+  const guardAnalogy = (s: string) => s
+    // 全角括号内的填空空格（ ）锁住
+    .replace(/（(\s+)）/g, (_, sp: string) => `（${guard(sp)}）`)
+    // 结构助词两侧的空格锁住
+    .replace(/(\s+)(对于|相当于|之于)(\s+)/g, (_, a: string, word: string, b: string) => `${guard(a)}${word}${guard(b)}`)
+    .replace(/(\s+)(对于|相当于|之于)/g, (_, sp: string, word: string) => `${guard(sp)}${word}`)
+    .replace(/(对于|相当于|之于)(\s+)/g, (_, word: string, sp: string) => `${word}${guard(sp)}`)
+  const restoreAnalogy = (s: string) => s
+    .replace(new RegExp(`${GUARD}(\\d+)${GUARD}`, 'g'), (_, idx: string) => guarded[Number(idx)] ?? '')
+  const withWideSpaces = guardAnalogy(input)
     .replace(/\r\n?/g, '\n')
     .replace(/[\u3000\t]+/g, ' ')
 
@@ -172,9 +191,9 @@ export function formatQuestionText(input: string): string {
     }
   }
 
-  return merged
+  return restoreAnalogy(merged
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\n+$/g, '')
-    .trim()
+    .trim())
 }
