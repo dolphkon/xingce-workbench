@@ -1201,6 +1201,7 @@ PORT=5173 npm run dev
 ### 16.3 最近提交历史
 
 ```
+5eb52ba feat: Obsidian 题库目录按公考做题顺序排列（frontmatter module 保持纯名）
 41e8f16 sync: Obsidian 题库增量同步（300 题，云南 2022/2023/2024 三套卷）
 3d61393 feat: 回车按 Word 逻辑替换选区并恢复斜杠有序列表
 81400a2 feat: 正文支持跨块 Shift 自由选区
