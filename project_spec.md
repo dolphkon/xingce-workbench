@@ -1630,3 +1630,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **接入全部选项渲染点**：PaperExamRunner（答题 visibleOptions + 报告页 + 导出 Markdown）、QuestionBankPage（详情 + 打印视图，打印视图原用会吞空格的 `formatQuestionText`，改用 sanitize）、PaperQuestionCard、PracticePage（答题 + 报告 + 导出）、MistakeDetail。
 - **数据层迁移加固**：`planOptionTextRepair` 从「所有选项都污染才修」(`every`) 改为逐选项粒度合并——只替换确证污染的选项，用户主动编辑项保留（修好「仅单个选项串标题」整题被跳过的问题）；`OPTION_REPAIR_VERSION` v2→v3 强制重跑一次。
 - **验证**：单测 `test:seed` 19/19（+2 个 v3 用例）、`test-option-sanitize` 7/7；E2E `e2e-option-render-sanitize.mjs` 直接污染 Papers 快照并写 v3 标记（模拟用户状态），答题界面 DOM 显示干净选项 25/45 题均 PASS；test:refine 全绿、typecheck、build 通过。
+
+**本轮（2026-12-09 · 根治「修复不生效」——线上跑 dev server 读 src，必须同步 src 而非只 dist）**：用户第三次反馈第45题串模块标题、第25/24题选项吞空格仍未修复。排查发现前几轮所有修复（v2/v3迁移、渲染层清洗）**从未上线**。
+
+- **真正根因**：线上 WorkBuddy 分享链接跑的是 **Vite dev server**（线上实测加载 `/src/main.tsx`、`/@vite/client`，非 dist 产物），读的是发布副本 `/Users/kondolph/WorkBuddy/xingce-workbench-ai/src/`。而前几轮发布只同步了 `dist/`，发布副本的 `src/` 一直停留在旧版——`optionSanitize.ts`/`optionTextMap.json`/`githubNet.ts` 全部缺失，多个文件 differ。所以源码层的修复从未被线上加载。
+- **修复**：
+  - 发布副本 `src/` 完整同步主项目（`rsync -a --delete src/`，确认无独有文件）；`dist/` 同步；同步 package.json scripts（build/test:refine/test:github/test:option-sanitize）与新增脚本。
+  - 补漏：校对弹窗 `QuestionReviewModal` 的 options 输入框初始化接入 `sanitizeOptionText`（用户点「校对」看到的输入框此前仍是脏数据，且保存会写回脏数据）。
+- **验证**：新增 E2E `e2e-option-render-bank.mjs`——污染 bank 里 24/25/45 题（吞空格/串标题，写 v3 标记模拟数据层不再重跑），题库管理界面按题干搜索定位卡片，断言 DOM 显示干净：24题「时刻 可移植性」、25题「努力 束手无策」、45题D「⑥②①④③⑤」均 PASS；已有 `e2e-option-render-sanitize.mjs`（答题界面）PASS。test:refine 全绿、typecheck、build 通过。
+- **提交** `3849bd6` 已推送。**关键工程约定（必须遵守）**：发布到 WorkBuddy 分享链接时，因线上跑 dev server，**必须同步 `src/` 到发布副本**（不能只同步 dist）；GitHub Pages 静态镜像才用 dist。以后每次发布 src + dist 都同步，避免"改了没上线"。
