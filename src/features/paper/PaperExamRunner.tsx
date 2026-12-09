@@ -10,7 +10,7 @@ import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../li
 import { computePaperReportStats, composePaperReview } from '../../lib/paperReportStats'
 import { useCollection } from '../../lib/hooks'
 import { extractImagesFromHtml, richHtmlForPreview } from '../../lib/richText'
-import { formatClock, formatQuestionText, questionCategory, splitQuizTitle } from '../../lib/utils'
+import { formatClock, formatMaterialText, formatQuestionText, questionCategory, splitQuizTitle } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import type { QuizQuestion } from '../../types'
 
@@ -64,8 +64,10 @@ const questionParts = (item: QuizQuestion) => {
  * 题库管理会渲染这类图片，刷题页也必须显示；已在 images 里的图不重复渲染。
  */
 const questionImages = (item: QuizQuestion, exclude: string[] = []): string[] => {
-  const images = item.images ?? []
-  const shown = [...images, ...exclude]
+  const all = item.images ?? []
+  // 已在左侧材料卡展示的共用图不再在题干卡重复；本题独有图（折线/饼图/柱状图选项图）保留。
+  const images = all.filter((src) => !exclude.includes(src))
+  const shown = [...all, ...exclude]
   const embedded = extractImagesFromHtml(item.materialHtml ?? '')
   return [...images, ...embedded.filter((src) => !shown.includes(src))]
 }
@@ -418,7 +420,11 @@ export default function PaperExamRunner({
           {block.materialHtml ? (
             <div className="pe-material-rich bank-item-material-rich" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(block.materialHtml) }} />
           ) : (
-            <div className="pe-material-text">{formatQuestionText(block.material)}</div>
+            <div className="pe-material-text">
+              {formatMaterialText(block.material).split('\n').filter(Boolean).map((paragraph, i) => (
+                <p key={i}>{paragraph}</p>
+              ))}
+            </div>
           )}
           {block.images.length > 0 && (
             <QuestionImages images={block.images} altPrefix="材料图片" className="pe-material-images" />

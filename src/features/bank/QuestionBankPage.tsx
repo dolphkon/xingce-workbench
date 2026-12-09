@@ -220,8 +220,12 @@ export default function QuestionBankPage() {
   }
 
   // 单题主体：题头 +（材料）+ 原图 + 题干 + 选项 + 解析 + 操作。
-  // hideMaterial 用于共用材料组的题干子卡；hideImages 用于分栏时材料图已在左栏展示、题干卡不再重复。
-  const renderQuestionBody = (item: BankQuestion, hideMaterial = false, hideImages = false) => (
+  // hideMaterial 用于共用材料组的题干子卡。
+  // imagesOverride 用于分栏题干卡：左栏已展示共用材料图，这里只画本题**独有**的图
+  // （如折线/饼图选项图），不能把全部 images 都隐藏——否则第 100/104/110 题的题干图全丢。
+  const renderQuestionBody = (item: BankQuestion, hideMaterial = false, imagesOverride?: string[]) => {
+    const shownImages = imagesOverride ?? item.images
+    return (
     <>
       <div className="bank-item-head">
         {typeof item.no === 'number' && <span className="chip chip-no">第 {item.no} 题</span>}
@@ -236,8 +240,8 @@ export default function QuestionBankPage() {
         <span className="spacer" />
       </div>
       {!hideMaterial && renderMaterial(item)}
-      {!hideImages && item.images.length > 0 && (
-        <QuestionImages images={item.images} altPrefix={`第 ${item.no ?? ''} 题`} variant="thumb" className="bank-item-images" />
+      {shownImages.length > 0 && (
+        <QuestionImages images={shownImages} altPrefix={`第 ${item.no ?? ''} 题`} variant={imagesOverride ? 'detail' : 'thumb'} className={imagesOverride ? 'bank-stem-images' : 'bank-item-images'} />
       )}
       <div className="bank-item-stem">{formatQuestionText(item.stem)}</div>
       <div className="bank-item-options">
@@ -268,7 +272,8 @@ export default function QuestionBankPage() {
         <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
       </div>
     </>
-  )
+    )
+  }
 
   // 模块分布统计（基于当前套卷，不受筛选影响）
   const moduleStats = useMemo(() => {
@@ -754,7 +759,12 @@ export default function QuestionBankPage() {
                         <QuestionImages images={row.items[0].images.filter(Boolean)} altPrefix="共用材料" variant="detail" className="bank-shared-material-images" />
                       )}
                     </aside>
-                    {/* 右栏：题号 tab + 题干列表（自身滚动），显示答案与解析、选项只读 */}
+                    {(() => {
+                      // 共用材料图 = 组首题的图；题干卡只显示本题**独有**的图
+                      // （折线/饼图/柱状图选项图、题干附属图），避免题干引用图表却看不到图。
+                      const shared = new Set(row.items[0].images.filter(Boolean))
+                      return (
+                    /* 右栏：题号 tab + 题干列表（自身滚动），显示答案与解析、选项只读 */
                     <div className="bank-shared-stems">
                       <div className="bank-shared-tabs">
                         <div className="bank-shared-tab-list">
@@ -773,13 +783,18 @@ export default function QuestionBankPage() {
                         </div>
                       </div>
                       <div className="bank-shared-questions">
-                        {row.items.map((q) => (
-                          <div className="bank-shared-stem" id={`bank-stem-${q.id}`} key={q.id}>
-                            {renderQuestionBody(q, true, true)}
-                          </div>
-                        ))}
+                        {row.items.map((q) => {
+                          const ownImages = q.images.filter((src) => Boolean(src) && !shared.has(src))
+                          return (
+                            <div className="bank-shared-stem" id={`bank-stem-${q.id}`} key={q.id}>
+                              {renderQuestionBody(q, true, ownImages)}
+                            </div>
+                          )
+                        })}
                       </div>
                     </div>
+                      )
+                    })()}
                   </div>
                 ))}
               </div>

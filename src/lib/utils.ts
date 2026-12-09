@@ -218,20 +218,54 @@ export function formatOptionText(input: string): string {
 }
 
 /**
+ * 资料分析材料自然段的起始标志。历史题库（2022/2023/2024 云南卷等）大量材料被 OCR
+ * 写成一整行，但原文其实是多段；渲染时按这些成段标志自动断段，避免「一大坨文字」。
+ * 只认段首句式，不会拆开同一段内的分句（如“其中山东…”不会误拆）。
+ */
+const MATERIAL_PARAGRAPH_START_RE = /^(?:分[^，。；]{1,8}看[，,]|(?:20|19)\d{2}年(?:\d{1,2}[-~～至]\d{1,2}月|\d{1,2}月份?|[，,])|(?:其中|另外|此外|同时|与此同时|其次|再次|最后|从[^，。；]{1,12}(?:看|来看|方面|情况)|截至|截止)[，,]|[一二三四五六七八九十]+[、.]|(?:图|表)\s*\d)/
+
+/**
+ * 把被 OCR 压成单行的超长材料按自然段标志断行；已有换行的材料原样保留（幂等）。
+ * 仅对足够长（>=140 字）且含句号的单行生效，短材料/选项绝不误伤。
+ */
+export function segmentMaterialParagraphs(input: string): string {
+  const lines = String(input ?? '').replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean)
+  const out: string[] = []
+  for (const line of lines) {
+    if (line.length < 140 || !/[。！？]/.test(line)) {
+      out.push(line)
+      continue
+    }
+    const sentences = line.match(/[^。！？]+[。！？]+/g) || [line]
+    let buffer = ''
+    for (const raw of sentences) {
+      const sentence = raw.trim()
+      if (!sentence) continue
+      if (buffer && MATERIAL_PARAGRAPH_START_RE.test(sentence)) {
+        out.push(buffer)
+        buffer = sentence
+      } else {
+        buffer += sentence
+      }
+    }
+    if (buffer) out.push(buffer)
+  }
+  return out.join('\n')
+}
+
+/**
  * 资料分析「共用材料」专用排版：与 formatQuestionText 不同，
  * 材料的每一个换行都是真实段落（原文按自然段分行），必须保留分段，
- * 不能被当作 OCR 软换行合并掉。仅做全角空格归一与段内空格清理。
+ * 不能被当作 OCR 软换行合并掉。
+ * v2：历史材料被 OCR 压成单行时，先按自然段标志自动断段，再逐段清理；
+ * 已有换行的材料不会被再次拆分（幂等）。
  */
 export function formatMaterialText(input: string): string {
   if (!input) return ''
-  return input
-    .replace(/\r\n?/g, '\n')
+  return segmentMaterialParagraphs(input)
     .replace(/[\u3000\t]+/g, ' ')
     .split('\n')
-    .map((line) => {
-      const out = line.trim().replace(/[ ]{2,}/g, ' ')
-      return out
-    })
+    .map((line) => line.trim().replace(/[ ]{2,}/g, ' '))
     .filter(Boolean)
     .join('\n')
 }

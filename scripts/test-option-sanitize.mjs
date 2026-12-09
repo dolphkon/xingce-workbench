@@ -58,6 +58,18 @@ test('sanitizeOptions 无变化返回原数组引用', () => {
   assert.deepEqual(sanitizeOptions(dirty), ['努力 束手无策'])
 })
 
+test('AI 提示语尾部残留被截断（2024yn-045/020/055）', () => {
+  assert.equal(sanitizeOptionText('⑤②④③①⑥计算出答案。'), '⑤②④③①⑥')
+  assert.equal(sanitizeOptionText('82个选项中选出一个最恰当的答案。'), '82')
+  assert.equal(sanitizeOptionText('削了皮的苹果变色是一种化学反应，会影响苹果的口感选出一个最恰当的答案。'), '削了皮的苹果变色是一种化学反应，会影响苹果的口感')
+})
+
+test('选项内 Obsidian 图片内链收敛为「见上图」', () => {
+  assert.equal(sanitizeOptionText('![[yn2023/p25_1.png]]'), '见上图')
+  assert.equal(sanitizeOptionText('![[attachments/fig.png|300]]'), '见上图')
+  assert.equal(sanitizeOptionText('见上图A'), '见上图A') // 正常文本不误伤
+})
+
 console.log('\n渲染层选项清洗：')
 for (const [name, fn] of cases) run(name, fn)
 console.log(`\n选项清洗：${passed}/${cases.length} 通过`)

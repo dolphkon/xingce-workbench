@@ -1527,9 +1527,12 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   font-size: calc(12px * var(--font-scale)); font-weight: 700;
 }
 .pe-material-text {
-  white-space: pre-wrap; word-break: break-word; text-indent: 2em;
+  white-space: normal; word-break: break-word;
   font-size: calc(15px * var(--font-scale)); line-height: 2; color: var(--text);
 }
+/* 材料按自然段分段渲染：每段首行缩进 2 字、段间留白，便于阅读 */
+.pe-material-text p { margin: 0 0 8px; text-indent: 2em; }
+.pe-material-text p:last-child { margin-bottom: 0; }
 .pe-material-rich { font-size: calc(15px * var(--font-scale)); line-height: 2; color: var(--text); }
 .pe-material-rich p { margin: 0 0 10px; text-indent: 2em; }
 .pe-material-rich img { max-width: 100%; height: auto; border-radius: 6px; }
@@ -3132,6 +3135,13 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .bank-shared-material-images .question-image-view { width: 100%; display: block; }
 .bank-shared-material-images .question-image-view img { width: 100%; max-width: 100%; height: auto; max-height: none; object-fit: contain; border-radius: 6px; }
 .bank-shared-material-images .question-image-zoom { opacity: 0; }
+/* 共用材料组题干卡里的本题专属图（折线/饼图/柱状图选项图）：撑满题干栏宽度显示，
+   避免缩成缩略图看不清；点击仍可开灯箱看原图。 */
+.bank-stem-images { margin: 8px 0 12px; display: block; }
+.bank-stem-images .question-image-item { max-width: 100%; margin-bottom: 8px; box-shadow: 0 1px 6px rgba(15, 40, 90, .08); }
+.bank-stem-images .question-image-view { width: 100%; display: block; }
+.bank-stem-images .question-image-view img { width: 100%; max-width: 100%; height: auto; max-height: none; object-fit: contain; border-radius: 6px; }
+.bank-stem-images .question-image-zoom { opacity: 0; }
 /* 右栏：题号 tab 固定在顶部，题干列表自身滚动 */
 .bank-shared-stems { min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .bank-shared-tabs { flex: 0 0 auto; padding: 9px 14px 7px; border-bottom: 1px solid #e6ecf7; background: #fff; }
