@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon, Modal } from '../../components/ui'
 import type { QuizQuestion } from '../../types'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 
 /** 题干规整：去每行题号前缀、合并被拆碎的短行 */
 function formatStem(stem: string): string {
@@ -48,7 +49,7 @@ export default function QuestionReviewModal({
   onClose: () => void
 }) {
   const [title, setTitle] = useState(question.title)
-  const [options, setOptions] = useState<string[]>(() => [0, 1, 2, 3].map((i) => question.options[i] ?? ''))
+  const [options, setOptions] = useState<string[]>(() => [0, 1, 2, 3].map((i) => sanitizeOptionText(question.options[i] ?? '')))
   const [answer, setAnswer] = useState(question.answer)
   const [analysis, setAnalysis] = useState(question.analysis)
   const [type, setType] = useState(question.type)
