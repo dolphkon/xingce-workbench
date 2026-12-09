@@ -1611,3 +1611,14 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **题库详情分栏 UI**：`QuestionBankPage.tsx` 的 `rows` 分组增加容错——种子题无 `materialGroupId` 时按「连续资料分析 + 每 5 题一组」聚合（与前台套卷口径一致），使资料分析在题库详情也成组。分组渲染改为左右 grid：左栏共用材料（文字按自然段逐段 `<p>` 首行缩进 + 图表，固定高度自身滚动），右栏题号 tab + 题干列表（自身滚动、显示答案 chip 与解析、选项 `pointer-events:none` 只读）。新增 `formatMaterialText()`（保留材料换行分段，区别于合并软换行的 `formatQuestionText`）。
 - **数据与验证**：vault build 540 题、sync 种子签名 → `fa68405e3b073dbe`；`test-seed-quality.mjs` 横线检查扩展到全部年份（含 `_\n—` 断行检测）；`check-split.py` 同步扩展、当前自检全绿；新增 `scripts/e2e-bank-material-layout.mjs` 并注册 E2E（验证 3 组分栏、左 425px/右 499px、材料分段、15 个题号 tab、答案与解析各 15、选项只读、tab 切换生效）；`e2e-bank-cache-quota.mjs` 断言随 UI 更新（资料分析题卡由 `.bank-item` 改为 `.bank-shared-stem`、共用图改在 `.bank-shared-material`）。typecheck / test:refine / build 全绿；重启 dev server 后单跑 bank-sets / bank-material-layout / answer-review / cache-quota 全通过（全量批量 E2E 因 dev server 长跑连接重置出现环境性假失败，与改动无关）。
 - **模板沉淀**：`99-模板/题目模板.md` C6 增「横线来源优先级」（PDF 空格 / docx `<w:t>` 连续空格定位，禁止拿 OCR 文本当依据）、新增 C6-2 资料分析材料分段规范；`拆题提示词.md` 坑表第 1 条与自检说明同步扩展。
+
+**本轮（2026-12-09 · 按 Obsidian 拆题模板全量复核题库，修复四海卷 11 类问题）**：用户要求读取拆题模板、检查已上传题库是否仍有问题、存在即修复并发布。以 `99-模板/拆题提示词.md`（9 类坑）+ `题目模板.md`（frontmatter/四段规范）+ `check-split.py` 为准，对 540 篇笔记做了九类自检脚本 + 独立深度复核。
+
+- **九类自检结果**：脚本全绿（540 篇、50 张图；3 道原卷缺失占位题已打标，前端刷题池自动过滤）。
+- **深度复核发现的 3 类新问题（脚本未覆盖）**：
+  1. **frontmatter tags 畸形（130 篇四海卷）**：写成 `tags: []` 后跟孤立 `  - 标签`，build.js 解析成字符串 `"[]"`，导致模块名 / 「图形题待补图」/「OCR残缺待核对」等标签全部丢失 → 批量改为合法 YAML `tags:` + `  - 标签`，并补齐模块名。
+  2. **category 错误（129 篇）**：`category: 多选题` → 统一 `单选题`（本库只收单选）。
+  3. **题干串入下一组材料（4 篇：110/115/120/125）**：设问句后被 OCR 串入「X、根据所给材料，回答 A~B 题」及整段表格，刷题时题干显示大段无关材料 → 按设问句/判断项边界精确截断（删 487~906 字符/篇）。
+- **图片路径规范化**：q-076/077 的 `![[Pasted image xxx.png]]`（图在 vault 根目录、不在 attachments）移入 `01-题库/attachments/` 并改内链，避免后续重建丢图。
+- **模板沉淀（新增第 10、11 类规则）**：`check-split.py` 从 9 类扩到 **11 类**，新增⑩ frontmatter 健壮性（tags 畸形 / 多选题 / tags 缺模块名）、⑪题干串入下一组材料；已用反向样本验证两条规则均能报警、修复后归零。`拆题提示词.md` 踩坑表与自检说明同步 9→11 类。
+- **数据与验证**：vault build 540 题（模块分布不变）；sync 更新 4 题（110/115/120/125 题干）、图片 102 张、签名 `c1f4ad8266237d83` → `e6c483a8d8914784`，metaChanged=true；`test:refine`（含种子质量/网络层）、typecheck、build 全绿。注意：tags/category 修复属 vault 源数据层，同步脚本按设计保留主站已清洗字段而不传播，故签名变化仅来自 4 篇题干截断。
