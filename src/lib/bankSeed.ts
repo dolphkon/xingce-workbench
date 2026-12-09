@@ -16,7 +16,7 @@ export const BANK_SEED_VERSION_KEY = 'xingce-bank-seed-version'
 const OPTION_REPAIR_KEY = 'xingce-option-text-repair-version'
 // v2：v1 只按 ob- 前缀匹配，旧格式 ID（q-/uid()）用户被漏修却被标记完成；
 // v2 改为内容指纹匹配（source+no+module），并强制这批用户重跑一次。
-const OPTION_REPAIR_VERSION = 'v2-fingerprint-multiblank-20261208'
+const OPTION_REPAIR_VERSION = 'v3-partial-pollution-rerender-20261209'
 
 export interface BankSeedSyncResult {
   /** 种子题总数 */

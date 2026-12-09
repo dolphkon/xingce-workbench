@@ -11,6 +11,7 @@ import { computePaperReportStats, composePaperReview } from '../../lib/paperRepo
 import { useCollection } from '../../lib/hooks'
 import { extractImagesFromHtml, richHtmlForPreview } from '../../lib/richText'
 import { formatClock, formatQuestionText, questionCategory, splitQuizTitle } from '../../lib/utils'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 import type { QuizQuestion } from '../../types'
 
 interface ExamResult {
@@ -305,7 +306,7 @@ export default function PaperExamRunner({
   const markedCount = pool.filter((item) => marks[item.id]).length
 
   const visibleOptions = useMemo(() => (item: QuizQuestion) => (item.options ?? [])
-    .map((text, i) => ({ text, letter: String.fromCharCode(65 + i) }))
+    .map((text, i) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + i) }))
     .filter((option) => option.text.trim()), [])
 
   const choose = (item: QuizQuestion, letter: string) => {
@@ -519,7 +520,7 @@ export default function PaperExamRunner({
     source.forEach((result, index) => {
       const item = pool[index]
       lines.push(`### ${index + 1}. ${formatQuestionText(result.title)}`)
-      lines.push('', ...(item?.options ?? []).map((text, i) => `${String.fromCharCode(65 + i)}. ${text}`))
+      lines.push('', ...(item?.options ?? []).map((text, i) => `${String.fromCharCode(65 + i)}. ${sanitizeOptionText(text)}`))
       lines.push('', `你的答案：${result.chosen || '未作答'}`, `正确答案：${result.answer || '—'}`, result.correct ? '结果：正确' : '结果：错误或未答', '')
     })
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
@@ -692,7 +693,7 @@ export default function PaperExamRunner({
             <div className="pr-list">
               {results.map((result, index) => {
                 const item = pool[index]
-                const options = (item?.options ?? []).map((text, i) => ({ text, letter: String.fromCharCode(65 + i) })).filter((o) => o.text.trim())
+                const options = (item?.options ?? []).map((text, i) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + i) })).filter((o) => o.text.trim())
                 const answer = (result.answer || '').toUpperCase()
                 const chosen = result.chosen.toUpperCase()
                 const showGuide = index === 0 || (item?.type || '') !== (pool[index - 1]?.type || '')

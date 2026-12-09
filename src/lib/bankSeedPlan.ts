@@ -146,11 +146,17 @@ export function planOptionTextRepair(
     const cleanOpts = clean.options ?? []
     if (localOpts.length !== cleanOpts.length) continue
     if (JSON.stringify(localOpts) === JSON.stringify(cleanOpts)) continue
-    const allPolluted = localOpts.every((o, i) =>
-      isPollutedOption(String(o ?? ''), String(cleanOpts[i] ?? '')),
-    )
-    if (!allPolluted) continue
-    toWrite.push({ ...local, options: cleanOpts.slice(), updatedAt: now })
+    // 逐选项粒度合并：只替换确证被污染的选项（吞空格/串模块标题），
+    // 用户主动编辑过的选项原样保留。避免老逻辑要求「所有选项都污染」导致
+    // 仅单个选项串标题（如第45题只有 D 串入模块大标题）整题被跳过。
+    const merged = localOpts.map((o, i) => {
+      const localText = String(o ?? '')
+      const cleanText = String(cleanOpts[i] ?? '')
+      if (localText === cleanText) return localText
+      return isPollutedOption(localText, cleanText) ? cleanText : localText
+    })
+    if (JSON.stringify(merged) === JSON.stringify(localOpts)) continue
+    toWrite.push({ ...local, options: merged, updatedAt: now })
   }
   return { toWrite, repaired: toWrite.length }
 }

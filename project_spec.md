@@ -1622,3 +1622,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **图片路径规范化**：q-076/077 的 `![[Pasted image xxx.png]]`（图在 vault 根目录、不在 attachments）移入 `01-题库/attachments/` 并改内链，避免后续重建丢图。
 - **模板沉淀（新增第 10、11 类规则）**：`check-split.py` 从 9 类扩到 **11 类**，新增⑩ frontmatter 健壮性（tags 畸形 / 多选题 / tags 缺模块名）、⑪题干串入下一组材料；已用反向样本验证两条规则均能报警、修复后归零。`拆题提示词.md` 踩坑表与自检说明同步 9→11 类。
 - **数据与验证**：vault build 540 题（模块分布不变）；sync 更新 4 题（110/115/120/125 题干）、图片 102 张、签名 `c1f4ad8266237d83` → `e6c483a8d8914784`，metaChanged=true；`test:refine`（含种子质量/网络层）、typecheck、build 全绿。注意：tags/category 修复属 vault 源数据层，同步脚本按设计保留主站已清洗字段而不传播，故签名变化仅来自 4 篇题干截断。
+
+**本轮（2026-12-09 · 渲染层选项清洗兜底，彻底根治「强刷后仍粘连/串标题」）**：用户反馈第25题选项仍吞空格、第45题D选项串入模块大标题，且强刷无效。根因：数据层一次性迁移（bankSeedPlan）只改 bank 记录并重建「题库推送」的 Paper 快照，但 ①QuizQuestion 没有 source/module 字段、②迁移标记一旦写「完成」就不再重跑、③用户旧快照/非题库推送套卷 —— 都导致答题界面读的 Paper 快照脏数据永远修不到。种子本身是干净的（两题均正确），问题纯在本地存储层。
+
+- **治本方案：渲染层实时清洗**（不依赖迁移是否执行）：新增 `src/lib/optionSanitize.ts` 的 `sanitizeOptionText()`，做两件事——①截断选项尾部串入的模块大标题（「…三.数量关系：在这部分试题中，每道题呈现…」，正则要求成句说明文字，正常选项不误伤）；②去空白后查种子映射表恢复被吞空格（「努力束手无策」→「努力 束手无策」）。幂等、无副作用、不写回数据。
+- **映射表**：新增 `scripts/gen-option-text-map.mjs`，从干净种子提取所有含空白选项，以「去空白文本」为 key 生成 `src/data/optionTextMap.json`（540 题→247 条，冲突 0），已挂到 `build` 与 `test:refine` 开头自动刷新。
+- **接入全部选项渲染点**：PaperExamRunner（答题 visibleOptions + 报告页 + 导出 Markdown）、QuestionBankPage（详情 + 打印视图，打印视图原用会吞空格的 `formatQuestionText`，改用 sanitize）、PaperQuestionCard、PracticePage（答题 + 报告 + 导出）、MistakeDetail。
+- **数据层迁移加固**：`planOptionTextRepair` 从「所有选项都污染才修」(`every`) 改为逐选项粒度合并——只替换确证污染的选项，用户主动编辑项保留（修好「仅单个选项串标题」整题被跳过的问题）；`OPTION_REPAIR_VERSION` v2→v3 强制重跑一次。
+- **验证**：单测 `test:seed` 19/19（+2 个 v3 用例）、`test-option-sanitize` 7/7；E2E `e2e-option-render-sanitize.mjs` 直接污染 Papers 快照并写 v3 标记（模拟用户状态），答题界面 DOM 显示干净选项 25/45 题均 PASS；test:refine 全绿、typecheck、build 通过。

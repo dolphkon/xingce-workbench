@@ -221,4 +221,36 @@ test('不同套卷/题号 → 指纹不同，不误修', () => {
   assert.equal(plan.repaired, 0)
 })
 
+test('v3: 仅单个选项串模块标题（第45题）→ 修该项，其余干净项不变', () => {
+  const heading = '三.数量关系：在这部分试题中，每道题呈现一段表述数字关系的文字，要求你迅速、准确地计算出答案。'
+  const clean = q('ob-q-2022yn-045', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 45, module: '言语理解',
+    stem: '①科学技术发展也呈现出明显的大科学、定量化特点',
+    options: ['②④①⑥⑤③', '②⑥④①⑤③', '⑥④①⑤③②', '⑥②①④③⑤'],
+  })
+  const polluted = q('q-2022yn-045', {
+    source: clean.source, no: 45, module: '言语理解', stem: clean.stem,
+    options: [clean.options[0], clean.options[1], clean.options[2], clean.options[3] + heading],
+  })
+  const plan = planOptionTextRepair([clean], [polluted], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.deepEqual(plan.toWrite[0].options, clean.options)
+})
+
+test('v3: 部分污染 + 用户编辑项 → 只修污染项，保留用户编辑', () => {
+  const clean = q('ob-q-2022yn-025', {
+    source: '2022年云南公务员录用考试《行测》题（网友回忆版）', no: 25, module: '言语理解',
+    options: ['努力 束手无策', '追求 心猿意马', '实践 郁郁寡欢', '钻研 索然无味'],
+  })
+  const mixed = q('q-2022yn-025', {
+    source: clean.source, no: 25, module: '言语理解',
+    // A 吞空格（污染）、B 用户主动改过（非污染形态）、C/D 与种子相同
+    options: ['努力束手无策', '我自己改的选项', clean.options[2], clean.options[3]],
+  })
+  const plan = planOptionTextRepair([clean], [mixed], [], NOW)
+  assert.equal(plan.repaired, 1)
+  assert.equal(plan.toWrite[0].options[0], '努力 束手无策')
+  assert.equal(plan.toWrite[0].options[1], '我自己改的选项') // 用户编辑保留
+})
+
 console.log(`\n题库种子自动合并：${passed}/${cases.length} 通过`)

@@ -7,6 +7,7 @@ import { getById, put, readCachedById, remove } from '../../lib/db'
 import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
 
@@ -95,7 +96,7 @@ export default function MistakeDetail() {
 
   const relatedMothersList = relatedMothers(item, mothers.items)
   const visibleOptions = item.options
-    .map((text, index) => ({ text, letter: String.fromCharCode(65 + index) }))
+    .map((text, index) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + index) }))
     .filter((option) => option.text.trim())
   const normalizeAnswer = (value: string) => value.trim().toUpperCase().replace(/\s+/g, '')
   const correctAnswer = normalizeAnswer(item.answer)

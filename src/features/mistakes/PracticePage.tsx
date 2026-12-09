@@ -13,6 +13,7 @@ import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../li
 import { useCollection } from '../../lib/hooks'
 import { readCategories } from '../../lib/categories'
 import { dateKey, formatClock, formatQuestionText } from '../../lib/utils'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, type Mistake, type QuestionType } from '../../types'
 
 interface PracticeResult {
@@ -302,7 +303,7 @@ export default function PracticePage() {
       if (bookmarks[item.id]) lines.push('- 收藏：是')
       if (notes[item.id]) lines.push(`- 笔记：${notes[item.id]}`)
       lines.push('')
-      item.options.map((text, i) => ({ text, letter: String.fromCharCode(65 + i) }))
+      item.options.map((text, i) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + i) }))
         .filter((option) => option.text.trim())
         .forEach((option) => lines.push(`${option.letter}. ${option.text}`))
       item.images.forEach((image, i) => lines.push(`![题目图片 ${i + 1}](${image})`))
@@ -326,7 +327,7 @@ export default function PracticePage() {
   }
 
   const visibleOptions = (item: Mistake) => item.options
-    .map((text, i) => ({ text, letter: String.fromCharCode(65 + i) }))
+    .map((text, i) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + i) }))
     .filter((option) => option.text.trim())
 
   if (!started) {
@@ -565,7 +566,7 @@ export default function PracticePage() {
               {results.map((result, index) => {
                 const item = pool[index]
                 const options = (item?.options ?? [])
-                  .map((text, i) => ({ text, letter: String.fromCharCode(65 + i) }))
+                  .map((text, i) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + i) }))
                   .filter((option) => option.text.trim())
                 const answer = (result.answer || '').toUpperCase()
                 const chosen = result.chosen.toUpperCase()

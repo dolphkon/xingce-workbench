@@ -1,6 +1,7 @@
 import QuestionImages from '../../components/QuestionImages'
 import { Icon } from '../../components/ui'
 import { formatQuestionText, questionCategory, splitQuizTitle, stripImagePlaceholder } from '../../lib/utils'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 import type { QuizQuestion } from '../../types'
 
 interface Props {
@@ -21,7 +22,7 @@ export default function PaperQuestionCard({
 }: Props) {
   const { material, stem } = splitQuizTitle(question.title)
   const category = questionCategory(question.answer)
-  const filled = question.options.map((option, i) => ({ option, i })).filter((item) => item.option.trim())
+  const filled = question.options.map((option, i) => ({ option: sanitizeOptionText(option), i })).filter((item) => item.option.trim())
   const images = question.images ?? []
 
   return (

@@ -9,6 +9,7 @@ import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatMaterialText, formatQuestionText } from '../../lib/utils'
+import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { BANK_MODULES, type AnswerReview, type BankQuestion, type Paper } from '../../types'
 import { normalizeAnswer, resolveAnswerReview } from '../../lib/answerReconcile'
 import { normalizeBankImport } from '../../lib/bankImport'
@@ -247,7 +248,7 @@ export default function QuestionBankPage() {
           return (
             <div key={i} className="bank-option-row">
               <span className={`bank-option-key${correct ? ' correct' : ''}`}>{letter}</span>
-              <span className="bank-option-text">{opt}</span>
+              <span className="bank-option-text">{sanitizeOptionText(opt)}</span>
             </div>
           )
         })}
@@ -1066,7 +1067,7 @@ export default function QuestionBankPage() {
                     )}
                     <div className="qb-print-stem">{formatQuestionText(q.stem)}</div>
                     <div className="qb-print-options">
-                      {q.options.map((opt, oi) => opt ? <div key={oi}>{String.fromCharCode(65 + oi)}. {formatQuestionText(opt)}</div> : null)}
+                      {q.options.map((opt, oi) => opt ? <div key={oi}>{String.fromCharCode(65 + oi)}. {sanitizeOptionText(opt)}</div> : null)}
                     </div>
                   </div>
                 ))}
