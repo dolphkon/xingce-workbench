@@ -81,7 +81,7 @@ export async function pickVault(): Promise<FileSystemDirectoryHandle> {
   } catch {
     try {
       const bank = await handle.getDirectoryHandle('01-题库', { create: true })
-      await bank.getDirectoryHandle('常识判断', { create: true })
+      await bank.getDirectoryHandle('02-常识判断', { create: true })
     } catch {
       throw new Error('所选目录不是有效的 Obsidian 题库库（缺少 01-题库）')
     }
@@ -90,9 +90,25 @@ export async function pickVault(): Promise<FileSystemDirectoryHandle> {
   return handle
 }
 
-/** 主站模块 → Obsidian 题库目录名（主站用「常识」，vault 用「常识判断」） */
+/** 主站模块 → Obsidian frontmatter 的 module 值（纯模块名，build.js 靠它归类，勿带顺序前缀） */
 export function toVaultModule(module: string): string {
   return module === '常识' ? '常识判断' : module
+}
+
+/** 模块目录按公考做题顺序加数字前缀，使 Obsidian 左侧文件树从上到下为：政治→常识→言语→数量→判断→资料。
+ *  Obsidian 原生只按名称排序，数字前缀是唯一可靠的自定义顺序方式（无需第三方插件）。 */
+const MODULE_DIR_ORDER: Record<string, string> = {
+  政治理论: '01-政治理论',
+  常识判断: '02-常识判断',
+  言语理解: '03-言语理解',
+  数量关系: '04-数量关系',
+  判断推理: '05-判断推理',
+  资料分析: '06-资料分析',
+}
+
+/** 主站模块 → Obsidian 题库目录名（带做题顺序前缀；未知模块保留原样兼容历史数据） */
+export function toVaultDir(module: string): string {
+  return MODULE_DIR_ORDER[toVaultModule(module)] ?? toVaultModule(module)
 }
 
 /** 主站题目 ID → Obsidian 文件名：ob-q-20261129-021 → q-20261129-021.md */
@@ -193,7 +209,7 @@ export async function syncQuestionToVault(q: BankQuestion, handle?: FileSystemDi
       }
       if (!granted) throw new Error('目录写权限未授予')
       const bankDir = await root.getDirectoryHandle('01-题库')
-      const moduleDir = await bankDir.getDirectoryHandle(toVaultModule(q.module), { create: true })
+      const moduleDir = await bankDir.getDirectoryHandle(toVaultDir(q.module), { create: true })
       const fileHandle = await moduleDir.getFileHandle(fileName, { create: true })
       let meta: VaultMeta = {}
       try {
@@ -203,17 +219,17 @@ export async function syncQuestionToVault(q: BankQuestion, handle?: FileSystemDi
       const writable = await fileHandle.createWritable()
       await writable.write(buildVaultMarkdown(q, meta))
       await writable.close()
-      return { ok: true, message: `已同步到 Obsidian：01-题库/${toVaultModule(q.module)}/${fileName}`, fileName }
+      return { ok: true, message: `已同步到 Obsidian：01-题库/${toVaultDir(q.module)}/${fileName}`, fileName }
     } catch (err) {
       // 授权失效/目录被移动时降级为下载，不让用户丢失编辑结果
       await clearVaultHandle()
       const message = err instanceof Error ? err.message : '写入 Obsidian 失败'
       downloadVaultMarkdown(q, fileName)
-      return { ok: false, message: `Obsidian 同步失败（${message}），已下载 .md 文件，请手动放入 01-题库/${toVaultModule(q.module)}/`, fileName, downloaded: true }
+      return { ok: false, message: `Obsidian 同步失败（${message}），已下载 .md 文件，请手动放入 01-题库/${toVaultDir(q.module)}/`, fileName, downloaded: true }
     }
   }
   downloadVaultMarkdown(q, fileName)
-  return { ok: false, message: `已下载 ${fileName}，请手动放入 Obsidian 的 01-题库/${toVaultModule(q.module)}/ 目录`, fileName, downloaded: true }
+  return { ok: false, message: `已下载 ${fileName}，请手动放入 Obsidian 的 01-题库/${toVaultDir(q.module)}/ 目录`, fileName, downloaded: true }
 }
 
 /** 下载 Obsidian 格式的 .md（兜底通道，也是「导出校对结果」的通用入口） */

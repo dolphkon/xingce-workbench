@@ -124,7 +124,8 @@ result.firstGroup = await page.evaluate(() => {
     leftRight: left && right ? Math.round(right.left - left.right) : null,
     splitterWidth: splitter ? Math.round(splitter.width) : null,
     collapseBtn: group?.querySelectorAll('.pe-material-collapse-btn').length ?? 0,
-    materialIndent: textEl ? getComputedStyle(textEl).textIndent : '',
+    // text-indent 设在 .pe-material-text p 上（容器本身为 0px），必须读段落元素
+    materialIndent: textEl?.querySelector('p') ? getComputedStyle(textEl.querySelector('p')).textIndent : (textEl ? getComputedStyle(textEl).textIndent : ''),
     materialShadow: card ? getComputedStyle(card).boxShadow : '',
     materialImageCount: group?.querySelectorAll('.pe-material-images img').length ?? 0,
     stemImageCount: group?.querySelectorAll('.pe-group-question .stem-images img').length ?? 0,
