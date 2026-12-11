@@ -886,7 +886,17 @@ font-family: -apple-system, "PingFang SC", ...
 - `syncNow()`：select 云端 → 组装 remote Map → `collectLocal()` → `mergeStores()` → `applyLocal(applies)`（pauseSync 期间）→ 分块 40 条 upsert → `emitSyncApplied()`。
 - `queuePush`/`flushPushes`：单条写入 700ms 防抖批量 upsert，失败放回队列。
 
-### 12.2 GitHub 私有仓库同步（lib/github.ts + useGitHubSync.ts）
+### 12.2 iPad 端并入 Web 域名，共用同一份错题库云数据（2026-12-11）
+
+- **背景**：iPad 静态原型（工作区 `2026-12-08-20-13-24`，三份 HTML 同步）原为独立 WorkBuddy 应用/独立域名，错题库是写死的内置 20 道真题，与 Web 端真实错题无法互通。云数据按应用隔离，两个 appId 不共享。用户确认接受链接变更，将 iPad 页并入 Web 应用域名以共用同一份云数据库。
+- **落地**：`ipad-app.html` 放入 Web 应用 `public/ipad-app.html`（Vite build 自动带到 `dist/` 根），访问 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html`，与 Web 主站同源同 `publishableKey` → 共享云会话与 `workbench_items` 表。旧 `xingce-ipad` 域名链接不再作为同步入口。
+- **云端表**：在 `wbapp_6G3nteaUKurmlxHnjcgVk3` 云端补建 `workbench_items`（`store/item_id/payload/updated_at/deleted/owner_id`），开启 RLS + 4 条 owner 隔离策略（select/insert/update/delete）。原云端此前无表，Web 端 6 道真实错题仅在本机 IndexedDB，需 Web 端登录一次触发上云后 iPad 才能拉到。
+- **iPad 同步模块**（注入三份 HTML 主 IIFE）：SDK 本地化 `public/workbuddy-cloud-sdk.global.js`（与 Web 端 node_modules 同版本 `0.1.4-dev.71e5d1e`，避免 CDN 浮动 `@dev` 标签）；`xcBoot` 幂等 + script onload 双触发，修复 async 加载竞态导致的已登录会话刷新后不自动拉取；`xcInitCloud()` 恢复会话/处理微信回调（redirectTo 用 `origin+pathname` 保证回到 iPad 页）；`xcPullMistakes()` 读 `store=mistakes` 映射字段替换 `eb.qs`；`xcPushOne()` 先读原 payload 再只覆盖 `reviewStatus/updatedAt`，避免覆盖 Web 端题干/解析；掌握度三态 ↔ iPad `stage/archived` 映射；未登录/空云端回退内置题，离线可用。
+- **前端入口**：错题库页顶部 `.xc-sync-bar` 显示「微信登录开启云同步」/同步状态与「立即同步」按钮。
+- **验证**：三份 HTML `node --check` + CSS 括号平衡通过；映射函数单测通过；headless 无登录降级正常（保留内置题、显示登录条、无白屏）；Web 主站 `npm run build` 通过；两目录 `src` 完全一致，发布副本 test:refine 的 2 个失败为既有 questionRefine 规则三用例与实现不匹配（源码目录同套测试全通过），与本次改动无关。
+- **待用户真机配合**：Web 端先登录一次让本机 6 道错题上云；iPad 端打开新链接后微信登录同一账号（真实 OAuth 回调需在发布域名真机验证）。
+
+### 12.3 GitHub 私有仓库同步（lib/github.ts + useGitHubSync.ts）
 
 - 任何域名可用；Fine-grained PAT 存本机 `xingce-github-config-v1`。
 - 默认仓库 `xingce-workbench-data`、`data` 分支、`workbench-snapshot.json`。
