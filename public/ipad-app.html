@@ -2413,6 +2413,11 @@
   var xcUser = null             // 当前登录用户 {id,name}
   var xcSyncing = false
   var xcCloudReady = false      // 是否已成功从云端加载过错题
+  var xcLocalUpdated = {}       // webId -> 本地最近变更时间戳（仲裁用）
+  var xcLocalPending = {}       // webId -> 待推送（推送失败时保留，供自动同步重试）
+  var xcAutoTimer = null        // 自动同步定时器
+  var xcLastSyncAt = 0          // 上次成功同步时间
+  var xcAutoBound = false       // 生命周期监听是否已绑定
   var XC_SYNC_KEY = 'xingce-cloud-sync-on'   // 用户是否开启云同步（登录后自动开）
 
   function xcGetCloud() {
@@ -2497,10 +2502,26 @@
         })
         if (!items.length) return false // 云端暂无错题 -> 保留内置数据，避免空库
         items.sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) })
+        // 时间戳仲裁：若本地对该 webId 有更新的变更，用本地状态覆盖云端 payload，避免自动拉取冲掉未同步修改
+        items = items.map(function (p) {
+          var key = String(p.id || '')
+          var lu = xcLocalUpdated[key] || 0
+          if (lu > Number(p.updatedAt || 0)) {
+            var lq = (eb.qs || []).filter(function (x) { return String(x.webId) === key })[0]
+            if (lq) {
+              var merged = Object.assign({}, p, {
+                reviewStatus: xcStageToMastery(lq), updatedAt: lu
+              })
+              return merged
+            }
+          }
+          return p
+        })
         var qs = items.map(function (p, i) {
           var q = xcMistakeToEB(p); q.id = i + 1; return q
         })
         eb.qs = qs
+        xcLastSyncAt = Date.now()
         eb.pass = 0; eb.fail = 0
         eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
         eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
@@ -2521,6 +2542,8 @@
     var webId = String(q.webId)
     var mastery = xcStageToMastery(q)
     var now = Date.now()
+    xcLocalUpdated[webId] = now   // 标记本地变更，供拉取仲裁/挂起判断
+    xcLocalPending[webId] = now   // 标记待推送，失败后由自动同步重试
     // 先读原 payload，只覆盖掌握度字段，保留 Web 端题干/选项/解析/标签等，避免数据丢失
     cloud.database.from('workbench_items')
       .select('item_id, payload, updated_at')
@@ -2535,6 +2558,8 @@
           .update({ payload: merged, updated_at: now })
           .eq('store', 'mistakes')
           .eq('item_id', webId)
+          .then(function (r) { if (!r || !r.error) { delete xcLocalUpdated[webId]; delete xcLocalPending[webId] } return r })
+      // 推送失败时保留标记，下次自动同步重试（带超时兜底）
       })
       .catch(function () {})
   }
@@ -2564,7 +2589,10 @@
       }
       try { localStorage.setItem(XC_SYNC_KEY, '1') } catch (e) {}
       xcSyncing = true; xcUpdateSyncBar()
-      return xcPullMistakes().then(function () { xcSyncing = false; xcUpdateSyncBar() })
+      return xcPullMistakes().then(function () {
+        xcSyncing = false; xcLastSyncAt = Date.now(); xcUpdateSyncBar()
+        xcStartAutoSync()
+      })
     }).catch(function () { xcSyncing = false; xcUpdateSyncBar() })
   }
 
@@ -2581,17 +2609,67 @@
   }
 
   /* 顶部同步状态条：未登录显示「登录同步」，已登录显示同步状态 */
+  /* ===== 自动双向同步：轮询 + 切回前台 + 本地变更即时推送 ===== */
+  /* 是否存在「新鲜」的本地待推送变更（>60s 视为失效，避免失败后永久跳过拉取） */
+  function xcHasPendingLocal() {
+    var now = Date.now(), keys = Object.keys(xcLocalPending)
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], ts = xcLocalPending[k] || xcLocalUpdated[k] || 0
+      if (now - ts < 60000) return true
+      delete xcLocalPending[k]
+    }
+    return false
+  }
+  /* 重试推送所有挂起的本地变更 */
+  function xcRetryPending() {
+    if (!xcCloudReady || !xcUser) return
+    (eb.qs || []).forEach(function (q) {
+      if (q && q.webId && xcLocalPending[String(q.webId)]) xcPushOne(q)
+    })
+  }
+  function xcAutoSync() {
+    if (!xcUser || xcSyncing || !xcGetCloud()) return
+    xcRetryPending()  // 拉取前先重试推送挂起的本地变更
+    xcSyncing = true; xcUpdateSyncBar()
+    xcPullMistakes().then(function () {
+      xcSyncing = false; xcUpdateSyncBar()
+    }).catch(function () { xcSyncing = false; xcUpdateSyncBar() })
+  }
+
+  function xcStartAutoSync() {
+    if (!xcUser) return
+    if (xcAutoTimer) clearInterval(xcAutoTimer)
+    xcAutoTimer = setInterval(function () {
+      // 有本地未推送变更时先不拉取（避免覆盖），等推送完成
+      var pending = xcHasPendingLocal()
+      if (!pending && document.visibilityState === 'visible') xcAutoSync()
+    }, 30000)
+    if (!xcAutoBound) {
+      xcAutoBound = true
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && xcUser && !xcSyncing) {
+          var pending = xcHasPendingLocal()
+          if (!pending) xcAutoSync()
+        }
+      })
+      window.addEventListener('online', function () { if (xcUser) xcAutoSync() })
+    }
+  }
+
   function xcUpdateSyncBar() {
     var bar = document.getElementById('xcSyncBar')
     if (!bar) return
     var importBtn = ' <button id="xcImport" class="xc-sync-btn xc-import-btn">导入 Web 错题</button>'
     if (xcSyncing) { bar.innerHTML = '<span class="xc-dot xc-busy"></span>正在同步云端错题…'; bar.className = 'xc-sync-bar show'; return }
     if (xcUser) {
-      bar.innerHTML = '<span class="xc-dot xc-ok"></span>云同步已开启 · ' + (xcCloudReady ? '错题库已与 Web 端同步' : '已登录') +
+      var syncDesc = xcCloudReady
+        ? ('已与 Web 端同步' + (xcLastSyncAt ? ' · ' + new Date(xcLastSyncAt).toTimeString().slice(0, 5) : ''))
+        : '已登录'
+      bar.innerHTML = '<span class="xc-dot xc-ok"></span>自动同步已开启 · ' + syncDesc +
         ' <button id="xcSyncNow" class="xc-sync-btn">立即同步</button>' + importBtn
       bar.className = 'xc-sync-bar show'
       var b = document.getElementById('xcSyncNow')
-      if (b) b.onclick = function () { xcSyncing = true; xcUpdateSyncBar(); xcPullMistakes().then(function () { xcSyncing = false; xcUpdateSyncBar(); say('同步完成') }) }
+      if (b) b.onclick = function () { xcSyncing = true; xcUpdateSyncBar(); xcPullMistakes().then(function () { xcSyncing = false; xcLastSyncAt = Date.now(); xcUpdateSyncBar(); say('同步完成') }) }
     } else {
       bar.innerHTML = '错题仅在本地 · <button id="xcLogin" class="xc-sync-btn">微信登录开启云同步</button>' + importBtn
       bar.className = 'xc-sync-bar show'
