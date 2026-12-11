@@ -893,6 +893,7 @@ font-family: -apple-system, "PingFang SC", ...
 - **云端表**：在 `wbapp_6G3nteaUKurmlxHnjcgVk3` 云端补建 `workbench_items`（`store/item_id/payload/updated_at/deleted/owner_id`），开启 RLS + 4 条 owner 隔离策略（select/insert/update/delete）。原云端此前无表，Web 端 6 道真实错题仅在本机 IndexedDB，需 Web 端登录一次触发上云后 iPad 才能拉到。
 - **iPad 同步模块**（注入三份 HTML 主 IIFE）：SDK 本地化 `public/workbuddy-cloud-sdk.global.js`（与 Web 端 node_modules 同版本 `0.1.4-dev.71e5d1e`，避免 CDN 浮动 `@dev` 标签）；`xcBoot` 幂等 + script onload 双触发，修复 async 加载竞态导致的已登录会话刷新后不自动拉取；`xcInitCloud()` 恢复会话/处理微信回调（redirectTo 用 `origin+pathname` 保证回到 iPad 页）；`xcPullMistakes()` 读 `store=mistakes` 映射字段替换 `eb.qs`；`xcPushOne()` 先读原 payload 再只覆盖 `reviewStatus/updatedAt`，避免覆盖 Web 端题干/解析；掌握度三态 ↔ iPad `stage/archived` 映射；未登录/空云端回退内置题，离线可用。
 - **前端入口**：错题库页顶部 `.xc-sync-bar` 显示「微信登录开启云同步」/同步状态与「立即同步」按钮。
+- **免登录导入通道（2026-12-11 补充）**：云端 0 行时（Web 端从未在发布域名登录、本机错题未上云），iPad 端拉不到数据仍显示内置 20 题。为此在同步条常驻「导入 Web 错题」按钮：`xcOpenImport()` 弹出文本框，粘贴 Web 端「设置 → 数据管理 → 导出备份」下载的 JSON，`xcApplyMistakes()` 解析 `mistakes`（兼容裸数组）→ 复用 `xcMistakeToEB` 映射替换 `eb.qs` → 刷新统计/列表 → 存 `xingce-web-mistakes-import` → 已登录则 `upsert` 顺带上云。无需登录即可让 iPad 显示 Web 真实错题。headless 验证 3 道真题映射正确（webId/掌握度三态/stage）。
 - **验证**：三份 HTML `node --check` + CSS 括号平衡通过；映射函数单测通过；headless 无登录降级正常（保留内置题、显示登录条、无白屏）；Web 主站 `npm run build` 通过；两目录 `src` 完全一致，发布副本 test:refine 的 2 个失败为既有 questionRefine 规则三用例与实现不匹配（源码目录同套测试全通过），与本次改动无关。
 - **待用户真机配合**：Web 端先登录一次让本机 6 道错题上云；iPad 端打开新链接后微信登录同一账号（真实 OAuth 回调需在发布域名真机验证）。
 

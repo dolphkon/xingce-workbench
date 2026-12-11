@@ -892,6 +892,14 @@
   .xc-dot.xc-ok{background:#42bf91}
   @keyframes xcpulse{0%{opacity:.4}50%{opacity:1}100%{opacity:.4}}
   .xc-sync-btn{border:0;background:#3f7cfa;color:#fff;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;margin-left:4px}
+  .xc-import-btn{background:#fff;color:#3f7cfa;border:1px solid #3f7cfa}
+  .xc-import-mask{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24px}
+  .xc-import-box{width:min(560px,92vw);max-height:86vh;overflow:auto;background:#fff;border-radius:14px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.2)}
+  .xc-import-title{font-size:17px;font-weight:600;color:#333;margin-bottom:8px}
+  .xc-import-tip{font-size:13px;color:#8b95a5;line-height:1.6;margin-bottom:12px}
+  .xc-import-text{width:100%;height:210px;box-sizing:border-box;border:1px solid #e8ecf2;border-radius:8px;padding:10px;font-size:13px;font-family:monospace;resize:vertical;color:#333}
+  .xc-import-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+  .xc-btn-ghost{background:#f5f7fa;color:#5a6b82;border:1px solid #e8ecf2}
 </style>
   <script async id="xcSdk" src="./workbuddy-cloud-sdk.global.js" onload="if(window.__xcOnSdkReady)window.__xcOnSdkReady()"></script>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
@@ -2563,18 +2571,77 @@
   function xcUpdateSyncBar() {
     var bar = document.getElementById('xcSyncBar')
     if (!bar) return
+    var importBtn = ' <button id="xcImport" class="xc-sync-btn xc-import-btn">导入 Web 错题</button>'
     if (xcSyncing) { bar.innerHTML = '<span class="xc-dot xc-busy"></span>正在同步云端错题…'; bar.className = 'xc-sync-bar show'; return }
     if (xcUser) {
       bar.innerHTML = '<span class="xc-dot xc-ok"></span>云同步已开启 · ' + (xcCloudReady ? '错题库已与 Web 端同步' : '已登录') +
-        ' <button id="xcSyncNow" class="xc-sync-btn">立即同步</button>'
+        ' <button id="xcSyncNow" class="xc-sync-btn">立即同步</button>' + importBtn
       bar.className = 'xc-sync-bar show'
       var b = document.getElementById('xcSyncNow')
       if (b) b.onclick = function () { xcSyncing = true; xcUpdateSyncBar(); xcPullMistakes().then(function () { xcSyncing = false; xcUpdateSyncBar(); say('同步完成') }) }
     } else {
-      bar.innerHTML = '错题仅在本地 · <button id="xcLogin" class="xc-sync-btn">微信登录开启云同步</button>'
+      bar.innerHTML = '错题仅在本地 · <button id="xcLogin" class="xc-sync-btn">微信登录开启云同步</button>' + importBtn
       bar.className = 'xc-sync-bar show'
       var l = document.getElementById('xcLogin')
       if (l) l.onclick = xcSignIn
+    }
+    var ib = document.getElementById('xcImport')
+    if (ib) ib.onclick = xcOpenImport
+  }
+
+  /* 导入 Web 导出的备份 JSON -> 替换 eb.qs（无需登录），已登录则顺带上云 */
+  function xcApplyMistakes(items) {
+    var qs = items.map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
+    eb.qs = qs
+    eb.pass = 0; eb.fail = 0
+    eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
+    eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
+    xcCloudReady = true
+    ebRender()
+    if (typeof refreshOverviewStats === 'function') refreshOverviewStats()
+    try { localStorage.setItem('xingce-web-mistakes-import', JSON.stringify(items)) } catch (e) {}
+    // 已登录则把导入的错题推上云，完成双向一致
+    if (xcUser) {
+      var cloud = xcGetCloud()
+      if (cloud && qs.length) {
+        var rows = qs.map(function (q) { return {
+          store: 'mistakes', item_id: String(q.webId || q.id),
+          payload: items[q.id - 1] || {}, updated_at: Date.now(), deleted: false
+        } })
+        cloud.database.from('workbench_items').upsert(rows).then(function (r) {
+          say(r && r.error ? ('导入成功，但上云失败：' + (r.error.message || '请登录重试')) : ('已导入 ' + qs.length + ' 道 Web 错题并同步上云'))
+        }).catch(function () { say('已导入 ' + qs.length + ' 道 Web 错题（上云失败，可稍后登录重试）') })
+      } else {
+        say('已导入 ' + qs.length + ' 道 Web 错题')
+      }
+    } else {
+      say('已导入 ' + qs.length + ' 道 Web 错题（未登录，仅本机显示）')
+    }
+  }
+
+  function xcOpenImport() {
+    var wrap = document.createElement('div')
+    wrap.className = 'xc-import-mask'
+    wrap.innerHTML = '<div class="xc-import-box">' +
+      '<div class="xc-import-title">导入 Web 端错题</div>' +
+      '<div class="xc-import-tip">在 Web 端「设置 → 数据管理 → 导出备份」下载 JSON，用文本编辑器打开，把全部内容粘贴到下方，点「开始导入」。</div>' +
+      '<textarea id="xcImportText" class="xc-import-text" placeholder="粘贴备份 JSON…"></textarea>' +
+      '<div class="xc-import-actions"><button id="xcImportCancel" class="xc-sync-btn xc-btn-ghost">取消</button>' +
+      '<button id="xcImportGo" class="xc-sync-btn">开始导入</button></div></div>'
+    document.body.appendChild(wrap)
+    document.getElementById('xcImportCancel').onclick = function () { wrap.remove() }
+    wrap.onclick = function (e) { if (e.target === wrap) wrap.remove() }
+    document.getElementById('xcImportGo').onclick = function () {
+      var txt = (document.getElementById('xcImportText').value || '').trim()
+      if (!txt) { say('请先粘贴 JSON 内容'); return }
+      var data
+      try { data = JSON.parse(txt) } catch (e) { say('JSON 解析失败，请确认复制了完整内容'); return }
+      var items = Array.isArray(data) ? data : (data && Array.isArray(data.mistakes) ? data.mistakes : null)
+      if (!items || !items.length) { say('未找到错题数据（mistakes 为空）'); return }
+      var valid = items.filter(function (p) { return p && (p.title || p.stem) })
+      if (!valid.length) { say('错题数据格式不匹配'); return }
+      wrap.remove()
+      xcApplyMistakes(valid)
     }
   }
 
