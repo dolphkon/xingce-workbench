@@ -603,7 +603,8 @@
   .exam-material-group .exam-q { margin: 0; border: 0; border-radius: 0; }
   .exam-material-group .exam-q + .exam-q { border-top: 1px solid var(--border); }
   .ms-material { white-space: pre-wrap; }
-  .mat-images img, .q-images img, .pr-material img, .pr-q-text img { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; }
+  .mat-images img, .q-images img, .pr-material img, .pr-q-text img, .eb-q-images img { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; }
+  .eb-q-images img { border: 1px solid var(--border, #e8ecf2); }
   .mat-images img, .pr-material img { background: #fff; padding: 8px; border: 1px solid #eceff3; }
   .q-images img { max-width: 76%; }
   /* 资料分析：弹出材料分栏页（粉笔 iPad 同款） */
@@ -2459,7 +2460,8 @@
       opt: Array.isArray(p.options) ? p.options.slice() : [],
       ans: p.answer || '',
       my: p.userAnswer || '',
-      embed: '',
+      embed: (p.material || ''),
+      imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
       tag: tag || '',
       wrong: '知识点盲区',
@@ -2490,6 +2492,7 @@
           if (row.deleted) return
           var p = row.payload || {}
           if (!p || typeof p !== 'object' || !p.title) return
+          if (p.reviewStatus === 'mastered') return // 已掌握不进错题库，与 Web 一致
           items.push(p)
         })
         if (!items.length) return false // 云端暂无错题 -> 保留内置数据，避免空库
@@ -2601,6 +2604,8 @@
 
   /* 导入 Web 导出的备份 JSON -> 替换 eb.qs（无需登录），已登录则顺带上云 */
   function xcApplyMistakes(items) {
+    // 与 Web 错题库口径一致：已掌握(mastered)题不进错题库
+    items = items.filter(function (p) { return p && p.reviewStatus !== 'mastered' })
     var qs = items.map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
     eb.qs = qs
     eb.pass = 0; eb.fail = 0
@@ -2919,6 +2924,7 @@
       '<div class="eb-rowbody">' +
         (q.embed ? '<span class="embed">材料　' + q.embed + '</span>' : '') +
         '<span class="q">' + q.stem + '</span>' +
+        (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         '<div class="eb-opts-plain">' +
           q.opt.map(function (o, i) { return '<div class="eb-optline"><span class="l">' + 'ABCD'[i] + '</span><span>' + o + '</span></div>' }).join('') +
         '</div>' +
@@ -3051,6 +3057,7 @@
       '<div class="eb-modalbody">' +
         '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + ebModBadge(q.module, true) + '<span class="eb-chip">' + q.tag + '</span><span class="eb-chip warn">' + q.wrong + '</span><span class="eb-chip blue">' + EB_LABELS[q.stage] + '</span>' + ebDots(q) + '</div>' +
         '<p style="font-size:.95em;font-weight:600;line-height:1.6;margin:12px 0">' + q.stem + '</p>' +
+        (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + q.embed + '</div>' : '') +
         opts +
         '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">用时 ' + q.sec + 's / 目标 ' + q.sec_target + 's' + (slow ? ' · 超时' : '') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
