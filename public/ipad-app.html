@@ -898,6 +898,16 @@
   .xc-import-title{font-size:17px;font-weight:600;color:#333;margin-bottom:8px}
   .xc-import-tip{font-size:13px;color:#8b95a5;line-height:1.6;margin-bottom:12px}
   .xc-import-text{width:100%;height:210px;box-sizing:border-box;border:1px solid #e8ecf2;border-radius:8px;padding:10px;font-size:13px;font-family:monospace;resize:vertical;color:#333}
+  .xc-drop-zone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;border:2px dashed #c7d6f5;border-radius:10px;background:#f7faff;cursor:pointer;transition:.15s;position:relative}
+  .xc-drop-zone.dragover{border-color:#3f7cfa;background:#eaf1ff}
+  .xc-drop-icon{width:38px;height:38px;border-radius:50%;background:#3f7cfa;color:#fff;font-size:22px;line-height:38px;text-align:center;font-weight:700}
+  .xc-drop-main{font-size:15px;color:#3f7cfa;font-weight:600}
+  .xc-drop-sub{font-size:12px;color:#8b95a5}
+  .xc-file-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+  .xc-file-name{font-size:12px;color:#42bf91;margin-top:8px;min-height:16px}
+  .xc-link-btn{border:0;background:none;color:#8b95a5;font-size:12px;cursor:pointer;text-decoration:underline;margin-right:auto;padding:0}
+  .xc-paste-area{margin-top:10px}
+  .xc-paste-area .xc-sync-btn{margin-top:8px}
   .xc-import-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
   .xc-btn-ghost{background:#f5f7fa;color:#5a6b82;border:1px solid #e8ecf2}
 </style>
@@ -2619,29 +2629,66 @@
     }
   }
 
+  /* 解析备份文本并导入（文件/粘贴共用） */
+  function xcParseAndApply(txt, wrap) {
+    txt = (txt || '').trim()
+    if (!txt) { say('文件内容为空'); return }
+    var data
+    try { data = JSON.parse(txt) } catch (e) { say('JSON 解析失败，请确认选择的是完整备份文件'); return }
+    var items = Array.isArray(data) ? data : (data && Array.isArray(data.mistakes) ? data.mistakes : null)
+    if (!items || !items.length) { say('未找到错题数据（mistakes 为空）'); return }
+    var valid = items.filter(function (p) { return p && (p.title || p.stem) })
+    if (!valid.length) { say('错题数据格式不匹配'); return }
+    if (wrap) wrap.remove()
+    xcApplyMistakes(valid)
+  }
+
   function xcOpenImport() {
     var wrap = document.createElement('div')
     wrap.className = 'xc-import-mask'
     wrap.innerHTML = '<div class="xc-import-box">' +
       '<div class="xc-import-title">导入 Web 端错题</div>' +
-      '<div class="xc-import-tip">在 Web 端「设置 → 数据管理 → 导出备份」下载 JSON，用文本编辑器打开，把全部内容粘贴到下方，点「开始导入」。</div>' +
+      '<div class="xc-import-tip">在 Web 端「设置 → 数据管理 → 导出备份」下载 JSON 文件，选择或拖到下方即可导入。</div>' +
+      '<label id="xcDropZone" class="xc-drop-zone" for="xcImportFile">' +
+      '<span class="xc-drop-icon">↑</span>' +
+      '<span class="xc-drop-main">点击选择 .json 文件</span>' +
+      '<span class="xc-drop-sub">或将文件拖到此处</span>' +
+      '<input type="file" id="xcImportFile" accept=".json,application/json" class="xc-file-input"></label>' +
+      '<div id="xcImportFileName" class="xc-file-name"></div>' +
+      '<div class="xc-import-actions">' +
+      '<button id="xcPasteToggle" class="xc-link-btn">没有文件？手动粘贴</button>' +
+      '<button id="xcImportCancel" class="xc-sync-btn xc-btn-ghost">取消</button></div>' +
+      '<div id="xcPasteArea" class="xc-paste-area" style="display:none">' +
       '<textarea id="xcImportText" class="xc-import-text" placeholder="粘贴备份 JSON…"></textarea>' +
-      '<div class="xc-import-actions"><button id="xcImportCancel" class="xc-sync-btn xc-btn-ghost">取消</button>' +
       '<button id="xcImportGo" class="xc-sync-btn">开始导入</button></div></div>'
     document.body.appendChild(wrap)
+    var fileInput = document.getElementById('xcImportFile')
+    var dropZone = document.getElementById('xcDropZone')
+    var nameEl = document.getElementById('xcImportFileName')
+
+    function readFile(file) {
+      if (!file) return
+      if (nameEl) nameEl.textContent = '已选择：' + file.name
+      var reader = new FileReader()
+      reader.onload = function (e) { xcParseAndApply(e.target.result, wrap) }
+      reader.onerror = function () { say('文件读取失败，请重试') }
+      reader.readAsText(file)
+    }
+    fileInput.onchange = function (e) { readFile(e.target.files && e.target.files[0]) }
+    dropZone.ondragover = function (e) { e.preventDefault(); dropZone.classList.add('dragover') }
+    dropZone.ondragleave = function () { dropZone.classList.remove('dragover') }
+    dropZone.ondrop = function (e) {
+      e.preventDefault(); dropZone.classList.remove('dragover')
+      readFile(e.dataTransfer.files && e.dataTransfer.files[0])
+    }
     document.getElementById('xcImportCancel').onclick = function () { wrap.remove() }
     wrap.onclick = function (e) { if (e.target === wrap) wrap.remove() }
+    document.getElementById('xcPasteToggle').onclick = function () {
+      var area = document.getElementById('xcPasteArea')
+      area.style.display = area.style.display === 'none' ? 'block' : 'none'
+    }
     document.getElementById('xcImportGo').onclick = function () {
-      var txt = (document.getElementById('xcImportText').value || '').trim()
-      if (!txt) { say('请先粘贴 JSON 内容'); return }
-      var data
-      try { data = JSON.parse(txt) } catch (e) { say('JSON 解析失败，请确认复制了完整内容'); return }
-      var items = Array.isArray(data) ? data : (data && Array.isArray(data.mistakes) ? data.mistakes : null)
-      if (!items || !items.length) { say('未找到错题数据（mistakes 为空）'); return }
-      var valid = items.filter(function (p) { return p && (p.title || p.stem) })
-      if (!valid.length) { say('错题数据格式不匹配'); return }
-      wrap.remove()
-      xcApplyMistakes(valid)
+      xcParseAndApply(document.getElementById('xcImportText').value, wrap)
     }
   }
 
