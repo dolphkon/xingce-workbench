@@ -5,7 +5,7 @@ import { useCollection } from '../../lib/hooks'
 import { loadPlans, readCachedPlans } from '../../lib/plans'
 import { SYNC_EVENT } from '../../lib/sync'
 import { pluralDays } from '../../lib/utils'
-import type { StudyPlan } from '../../types'
+import { masteryOf, type StudyPlan } from '../../types'
 
 export default function Dashboard() {
   const mistakes = useCollection('mistakes')
@@ -21,11 +21,13 @@ export default function Dashboard() {
     return () => window.removeEventListener(SYNC_EVENT, onApplied)
   }, [])
 
-  const recent = [...mistakes.items].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5)
-  const weekCount = mistakes.items.filter((item) => Date.now() - item.createdAt < 7 * 86_400_000).length
+  // 统计口径与错题库列表一致：只计未掌握（已归档/已掌握不计入错题总数）
+  const activeMistakes = mistakes.items.filter((item) => masteryOf(item) !== 'mastered')
+  const recent = [...activeMistakes].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5)
+  const weekCount = activeMistakes.filter((item) => Date.now() - item.createdAt < 7 * 86_400_000).length
 
   const stats = [
-    { label: '错题总数', value: mistakes.items.length, icon: 'target', bg: '#eef2ff', color: '#4f46e5' },
+    { label: '错题总数', value: activeMistakes.length, icon: 'target', bg: '#eef2ff', color: '#4f46e5' },
     { label: '近 7 天新增', value: weekCount, icon: 'bolt', bg: '#fef3c7', color: '#d97706' },
     { label: '知识文档', value: docs.items.length, icon: 'book', bg: '#dcfce7', color: '#16a34a' },
     { label: '母题条目', value: mothers.items.length, icon: 'layers', bg: '#e0f2fe', color: '#0284c7' },

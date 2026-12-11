@@ -794,6 +794,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **categories/**：CategoryManager（Modal 内管理模块/题型/考点，含「题型对应考点」配置）；CategoryFields（linkMother 开关控制是否按题型选考点）。
 - **plans/**：PlansPage（周历 + 4 概览 tile + 5 视图 + 任务卡 + FAB）；PlanForm（模式/7 模块彩色选择/子任务/预计时长/日期/优先级）；PlanTimer（SVG 圆环进度 + 开始/暂停/完成 + ±5 分钟 + 补录 + 子任务状态）；PlanStats（6 统计卡 + 近 7 天柱状图 + 模块投入条 + 模式分布）。
 - **dashboard/Dashboard.tsx**：5 统计卡 + 4 模块入口 + 最近 5 错题；原数据管理区 2026-12-02 晚移入设置面板 `DataManagement.tsx`，操作后广播 `SYNC_EVENT` 让总览统计即时刷新。备份导出 `行测工作台备份-YYYY-MM-DD.json`（version:3）、导入、清空（二次确认）能力不变。
+  - **2026-12-11 错题统计口径统一**：「错题总数 / 近 7 天新增 / 最近错题」改为只统计未掌握错题（`masteryOf(item) !== 'mastered'`），与错题库列表页 `activeItems` 口径一致，避免列表 6 道但总数显示含已归档的 9。导入 `masteryOf` from types.ts。
 
 ### 9.5 公共组件
 
