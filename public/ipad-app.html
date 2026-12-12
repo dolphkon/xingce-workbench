@@ -513,7 +513,7 @@
   .rec-check.checked { background: var(--primary); border-color: var(--primary); }
   .rec-check.checked::after { content: ''; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
   .record-card.selected { border-color: var(--primary); background: var(--primary-soft); }
-  .device.rec-editing .record-card .rec-tools { display: none; }
+  .device.rec-editing .record-card .rec-tool:not([data-record-edit]):not([data-record-del]) { display: none; }
   .device.rec-editing .record-card .play { display: none; }
   .rec-batch-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 28; display: none; align-items: center; justify-content: space-between; height: calc(56px + env(safe-area-inset-bottom)); padding: 0 24px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0,0,0,.05); }
   .device.rec-editing .rec-batch-bar { display: flex; }
@@ -1488,9 +1488,12 @@
   var recordDelId = null
   var recordSelected = {}   // 学习记录批量选择： id -> true
   var recordDelBatch = false // 当前删除确认是否批量
+  var PR_DEL_KEY = 'xingce-practice-deleted'
+  var practiceDeleted = []
   function fmtDate(d) { return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0') }
   function loadPracticeRecords() {
     try { practiceRecords = JSON.parse(localStorage.getItem('xingce-practice-records') || '[]') } catch (e) { practiceRecords = [] }
+    try { practiceDeleted = JSON.parse(localStorage.getItem(PR_DEL_KEY) || '[]') } catch (e) { practiceDeleted = [] }
     var today = new Date(); today.setHours(12, 0, 0, 0)
     var yesterday = new Date(today); yesterday.setDate(today.getDate() - 1)
     var prev = new Date(today); prev.setDate(today.getDate() - 12)
@@ -1500,6 +1503,7 @@
       { id: 'seed-3', title: '专项智能练习（图形推理）', sub: 'special', status: '已完成', date: fmtDate(prev), recent: 0, difficulty: '5.0' }
     ]
     seed.forEach(function (r) {
+      if (practiceDeleted.indexOf(r.id) >= 0) return // 已删除的内置记录不再复活
       var ex = practiceRecords.find(function (p) { return p.id === r.id })
       if (ex) { ex.date = r.date } else { practiceRecords.push(r) }
     })
@@ -1507,10 +1511,15 @@
     renderPracticeRecords()
   }
   function savePracticeRecords() { try { localStorage.setItem('xingce-practice-records', JSON.stringify(practiceRecords)) } catch (e) {} }
+  function saveDeletedRecords() { try { localStorage.setItem(PR_DEL_KEY, JSON.stringify(practiceDeleted)) } catch (e) {} }
+  function markPracticeDeleted(id) { if (practiceDeleted.indexOf(id) < 0) { practiceDeleted.push(id); saveDeletedRecords() } }
   function pushPracticeRecord(set, c) {
     var now = new Date()
     var date = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0')
-    practiceRecords.unshift({ id: 'pr-' + now.getTime(), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds })
+    var rec = { id: 'pr-' + now.getTime(), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
+    if (runnerState.todayDrill && eb.drillIds && eb.drillIds.length) { rec.pendingReview = true; rec.reviewIds = eb.drillIds.slice() }
+    runnerState.todayDrill = false
+    practiceRecords.unshift(rec)
     savePracticeRecords()
     renderPracticeRecords()
   }
@@ -1523,7 +1532,7 @@
         '<span class="rec-check' + (recordSelected[r.id] ? ' checked' : '') + '" data-rec-pick="' + r.id + '"></span>' +
         '<span class="play"><svg class="icon sm"><use href="#i-play"/></svg></span>' +
         '<div class="body"><b>' + escHtml(r.title) + '</b><div class="meta">' + escHtml(meta) + ' <span>·</span> ' + escHtml(r.date) + '</div></div>' +
-        '<div class="rec-tools">' + (r.results ? '<button class="rec-tool" data-record-view="' + r.id + '">查看报告</button>' : '') + '<button class="rec-tool review" data-record-review="' + r.id + '">复盘</button>' + (recordEditMode ? '<button class="rec-tool" data-record-edit="' + r.id + '">编辑</button><button class="rec-tool del" data-record-del="' + r.id + '">删除</button>' : '') + '</div>' +
+        '<div class="rec-tools">' + (r.results ? '<button class="rec-tool" data-record-view="' + r.id + '">查看报告</button>' : '') + ((r.pendingReview) ? '<button class="rec-tool review" data-record-review="' + r.id + '">复盘</button>' : '') + (recordEditMode ? '<button class="rec-tool" data-record-edit="' + r.id + '">编辑</button><button class="rec-tool del" data-record-del="' + r.id + '">删除</button>' : '') + '</div>' +
         '<span class="status ' + (r.status === '已完成' ? 'done' : '') + '">' + r.status + '</span></div>'
     }).join('')
     applyRecordFilters()
@@ -1562,13 +1571,14 @@
     show('s-runner')
     renderReportView('report')
   }
-  function openRecordReview() {
-    var due = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
-    eb.drillIds = null
-    if (!due.length) { say('今日没有待复盘题目'); return }
+  function openRecordReview(id) {
+    var r = practiceRecords.find(function (x) { return x.id === id })
+    if (!r || !r.pendingReview) { say('该记录无需复盘'); return }
+    var due = (r.reviewIds && r.reviewIds.length) ? r.reviewIds.slice() : (eb.drillIds ? eb.drillIds.slice() : [])
+    if (!due.length) { say('本批没有待复盘题目'); return }
     show('s-mistakes')
     ebRender()
-    ebOpen(due, '今日复盘')
+    ebOpen(due, '今日复盘', 'eb', r.id)
   }
   function openRecordEdit(id) {
     var r = practiceRecords.find(function (x) { return x.id === id })
@@ -1590,6 +1600,7 @@
     say('记录已更新')
   }
   function deleteRecord(id) {
+    markPracticeDeleted(id)
     practiceRecords = practiceRecords.filter(function (x) { return x.id !== id })
     savePracticeRecords(); renderPracticeRecords(); say('记录已删除')
   }
@@ -1715,7 +1726,7 @@
   var BANK_REGIONS = ['推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江', '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省', '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省', '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警']
   var BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
   var setFilter = { region: '推荐', year: '推荐' }
-  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, fontIndex: 1, materialGroup: -1 }
+  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, fontIndex: 1, materialGroup: -1 }
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -1974,6 +1985,7 @@
     var f = document.getElementById('reportFixed'); if (f) f.classList.remove('show')
   }
   function openRunner(index) {
+    runnerState.todayDrill = false
     runnerState.setIndex = index
     runnerState.qIndex = 0
     runnerState.picked = {}
@@ -3032,6 +3044,7 @@
     ebRedrillClose()
     openRunner(REAL_SETS.length - 1)
     runnerState.entryFrom = 'mistakes'
+    runnerState.todayDrill = isToday
     show('s-runner')
   }
   function ebRenderOverview() {
@@ -3136,10 +3149,10 @@
     el.innerHTML = bar + '<div class="eb-list">' + rows + '</div>' + pager + drillFoot
   }
   function ebRender() { ebRenderOverview(); ebTabs(); ebRenderView() }
-  function ebOpen(ids, label, mode) {
+  function ebOpen(ids, label, mode, recordId) {
     if (!ids.length) { say('当前没有可复盘的题目'); return }
     // mode='memory'：仅作针对性记忆，不推进/不回退艾宾浩斯档位、不写云端
-    eb.modal = { ids: ids, idx: 0, label: label, pass: 0, fail: 0, feedback: null, done: false, mode: mode || 'eb' }
+    eb.modal = { ids: ids, idx: 0, label: label, pass: 0, fail: 0, feedback: null, done: false, mode: mode || 'eb', recordId: recordId || null }
     document.getElementById('ebModal').classList.add('show')
     lockAppScroll(true)
     ebRenderModal()
@@ -3149,6 +3162,16 @@
     document.getElementById('ebModal').classList.remove('show')
     lockAppScroll(false)
     ebRender()
+  }
+  function ebFinishRecordReview(ids, recordId) {
+    var changed = false
+    practiceRecords.forEach(function (r) {
+      if (!r.pendingReview) return
+      var same = recordId ? r.id === recordId : (r.reviewIds && r.reviewIds.join('|') === ids.join('|'))
+      if (!same) return
+      r.pendingReview = false; delete r.reviewIds; changed = true
+    })
+    if (changed) { savePracticeRecords(); renderPracticeRecords() }
   }
   function ebAnswer(kind) {
     var m = eb.modal
@@ -3187,7 +3210,10 @@
     eb.timer = setTimeout(function () {
       if (!eb.modal) return
       eb.modal.feedback = null; eb.modal.idx++
-      if (eb.modal.idx >= eb.modal.ids.length) eb.modal.done = true
+      if (eb.modal.idx >= eb.modal.ids.length) {
+        eb.modal.done = true
+        if (eb.modal.mode !== 'memory') ebFinishRecordReview(eb.modal.ids, eb.modal.recordId)
+      }
       ebRenderModal(); ebRenderView()
     }, 900)
   }
@@ -3375,7 +3401,8 @@
       eb.drillIds = null
       show('s-mistakes'); ebRender()
       if (!revIds.length) { say('今日没有待复盘题目'); return }
-      ebOpen(revIds, '今日复盘')
+      var rec = practiceRecords.find(function (x) { return x.pendingReview && x.reviewIds && x.reviewIds.join('|') === revIds.join('|') })
+      ebOpen(revIds, '今日复盘', 'eb', rec ? rec.id : null)
       return
     }
     if (e.target.closest('#reportBackToReport')) { renderReportView('report'); return }
@@ -3486,8 +3513,8 @@
       renderPracticeRecords()
       return
     }
-    // 编辑模式：点击练习卡片任意位置也能切换选中
-    if (recordEditMode) {
+    // 编辑模式：点击练习卡片空白处也能切换选中，卡片内按钮交给各自处理器
+    if (recordEditMode && !e.target.closest('button')) {
       var rc = e.target.closest('#recordPracticeList .record-card')
       if (rc) {
         var cid = rc.dataset.recordId
@@ -3519,6 +3546,7 @@
       if (recordDelBatch) {
         var ids = Object.keys(recordSelected).filter(function (k) { return recordSelected[k] })
         practiceRecords = practiceRecords.filter(function (x) { return ids.indexOf(x.id) < 0 })
+        ids.forEach(markPracticeDeleted)
         recordSelected = {}
         savePracticeRecords(); renderPracticeRecords(); say('已删除 ' + ids.length + ' 条记录')
         recordDelBatch = false
