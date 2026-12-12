@@ -6,6 +6,7 @@ import {
 } from './snapshot'
 import type { StoreName } from './db'
 import type { BackupData } from '../types'
+import { reconcileImageSync } from './syncSource'
 
 /** 注册写入钩子：任何本地增改删都会排队推送到云端 */
 addSyncHook((store, id, payload, updatedAt) => queuePush(store, id, payload, updatedAt))
@@ -112,7 +113,14 @@ export async function syncNow(): Promise<{ ok: boolean; message: string; pushed:
     })
 
     const local = await collectLocal()
-    const { pushes, applies, pulled } = mergeStores(local, remote)
+    const merged = mergeStores(local, remote)
+    const appliesBefore = merged.applies.length
+    // 图片优先：本地有真实图片而云端是无图精简版时，强制重推并挡掉云端覆盖。
+    // 修复历史遗留的「题库图片上云时被剥离」存量数据，跨设备自动补齐图片。
+    const reconciled = reconcileImageSync(local, remote, merged.pushes, merged.applies)
+    const pushes = reconciled.pushes
+    const applies = reconciled.applies
+    const pulled = merged.pulled - (appliesBefore - applies.length)
 
     // 先应用云端较新的数据到本地（暂停推送，避免把刚拉下来的数据又推回去）
     if (applies.length) {

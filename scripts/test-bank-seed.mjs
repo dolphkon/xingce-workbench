@@ -13,6 +13,7 @@
 import assert from 'node:assert/strict'
 
 const { planBankSeedMerge, planOptionTextRepair, planImageBackfill } = await import('../node_modules/.cache/bank-seed-plan.mjs')
+const { buildSyncEntries, hasRealImage, reconcileImageSync } = await import('../node_modules/.cache/sync-source.mjs')
 
 const NOW = 1_800_000_000_000
 
@@ -324,6 +325,100 @@ test('图片回填幂等：补过一次后不再重复写', () => {
   })
   const plan = planImageBackfill([clean], [filled], [], NOW)
   assert.equal(plan.filled, 0)
+})
+
+/* ===== 云同步数据源：完整数据优先，避免无图精简版覆盖真源 ===== */
+test('同步源优先用 IndexedDB 完整数据（大图不丢）', () => {
+  const full = [{ id: 'q1', images: ['data:image/png;base64,AAA'], updatedAt: 100 }]
+  const lite = [{ id: 'q1', images: [''], cacheLite: true, updatedAt: 100 }]
+  const map = buildSyncEntries(full, lite, [])
+  assert.deepEqual(map.get('q1').payload.images, ['data:image/png;base64,AAA'])
+  assert.equal('cacheLite' in map.get('q1').payload, false)
+})
+
+test('IndexedDB 缺失的 id 用缓存兜底', () => {
+  const cached = [{ id: 'q2', images: [''], cacheLite: true, updatedAt: 90 }]
+  const map = buildSyncEntries([], cached, [])
+  assert.equal(map.get('q2').payload.updatedAt, 90)
+  // 兜底条目同样剔除 cacheLite
+  assert.equal('cacheLite' in map.get('q2').payload, false)
+})
+
+test('同一 id 同时出现在 full 与 fallback 时 full 覆盖（即使 fallback 更新时间更大）', () => {
+  const full = [{ id: 'q3', images: ['data:FULL'], updatedAt: 50 }]
+  const lite = [{ id: 'q3', images: [''], cacheLite: true, updatedAt: 999 }]
+  const map = buildSyncEntries(full, lite, [])
+  assert.deepEqual(map.get('q3').payload.images, ['data:FULL'])
+})
+
+test('墓碑以空 payload 标记，供删除传播', () => {
+  const map = buildSyncEntries([], [], ['gone-id'])
+  assert.deepEqual(map.get('gone-id').payload, {})
+  assert.equal(map.get('gone-id').updatedAt, 0)
+})
+
+test('墓碑优先级最高：即使 full 仍有该 id 也标记为空', () => {
+  const full = [{ id: 'q4', images: ['data:X'], updatedAt: 100 }]
+  const map = buildSyncEntries(full, [], ['q4'])
+  assert.deepEqual(map.get('q4').payload, {})
+})
+
+/* ===== 存量修复：真实图片优先于无图精简版 ===== */
+test('hasRealImage 只认 dataURL 真图', () => {
+  assert.equal(hasRealImage({ images: ['data:image/png;base64,AAA'] }), true)
+  assert.equal(hasRealImage({ images: [''] }), false)
+  assert.equal(hasRealImage({ images: [] }), false)
+  assert.equal(hasRealImage({ materialHtml: '<img src="data:image/png;base64,X">' }), true)
+  assert.equal(hasRealImage(undefined), false)
+})
+
+test('本地有图云端无图：强制加入推送', () => {
+  const local = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: ['data:X'] }, updatedAt: 100 },
+  ]])]])
+  const remote = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: [''] }, updatedAt: 100 },
+  ]])]])
+  const r = reconcileImageSync(local, remote, [], [])
+  assert.equal(r.promoted, 1)
+  assert.equal(r.pushes.length, 1)
+  assert.deepEqual(r.pushes[0].payload.images, ['data:X'])
+})
+
+test('本地有图云端也有图：不重复推送', () => {
+  const local = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: ['data:X'] }, updatedAt: 100 },
+  ]])]])
+  const remote = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: ['data:Y'] }, updatedAt: 100 },
+  ]])]])
+  const r = reconcileImageSync(local, remote, [], [])
+  assert.equal(r.promoted, 0)
+  assert.equal(r.pushes.length, 0)
+})
+
+test('挡掉用云端无图版覆盖本地有图版的 applies', () => {
+  const local = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: ['data:X'] }, updatedAt: 100 },
+  ]])]])
+  const remote = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: [''] }, updatedAt: 200 }, // 云端更新但无图
+  ]])]])
+  const applies = [{ store: 'bank', item: { id: 'q1', images: [''] }, deleteId: null }]
+  const r = reconcileImageSync(local, remote, [], applies)
+  assert.equal(r.applies.length, 0) // 无图覆盖被挡掉
+  assert.equal(r.pushes.length, 1) // 本地真图被推送
+})
+
+test('已在 pushes 中的条目不重复提升', () => {
+  const local = new Map([['bank', new Map([[
+    'q1', { payload: { id: 'q1', images: ['data:X'] }, updatedAt: 100 },
+  ]])]])
+  const remote = new Map([['bank', new Map()]])
+  const pushes = [{ store: 'bank', item_id: 'q1', payload: { id: 'q1', images: ['data:X'] }, updatedAt: 100, deleted: false }]
+  const r = reconcileImageSync(local, remote, pushes, [])
+  assert.equal(r.promoted, 0)
+  assert.equal(r.pushes.length, 1)
 })
 
 console.log(`\n题库种子自动合并：${passed}/${cases.length} 通过`)

@@ -1664,3 +1664,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **治本方案**：新增 `planImageBackfill()`（`bankSeedPlan.ts`）——按内容指纹（`source+no+module`，兼容 ob-/q-/uid() 旧 ID）匹配官方题，对「本地无图、种子有图」的题**只写 images/hasImage**，答案/解析/选项/answerReview 等用户产物一律保留；本地已有图（含用户手动补的）绝不覆盖；尊重本地墓碑；非官方题不参与。
 - **迁移入口**：`bankSeed.ts` 加独立版本号 `IMAGE_BACKFILL_KEY`/`v1-official-images-20261212`，与种子合并/选项修复三者任一未完成都触发加载 seed；`backfillOfficialImagesOnce()` 写入后重建已发布套卷快照 + `emitSyncApplied()` 通知刷新；空库不标记、导入官方题后仍会补。回填的图通过写入钩子同步上云，其它设备拉取后一致。
 - **验证**：`test:seed` 24/24（+5 个回填用例：无图补图并保留校对字段、已有图不覆盖、旧 ID 指纹匹配、种子无图/墓碑/自建不填、幂等）；`test:refine` 全绿（题库种子 24/24、种子质量 540 题 8 类坑归零）、`npm run build`（tsc 严格）通过。
+- **提交** `6154306` 已推送；发布副本同步 src + dist 重新发布。
+
+**本轮（2026-12-12 · 跨设备云同步根治「图片/大字段永远不同步」）**：用户要求「保持所有 web 端和 ipad 端设备数据能同步」。云端实测 `bank` 424 行 `images` 字段全为 `[]`/`[""]`（0 行含 data:image），而 `docs` 有 1.37MB 单行大图能同步——确认题库图片在同步链路上被系统性剥离。
+
+- **根因**：`db.ts` 的 `persistCache()` 在 localStorage 超配额时降级写「无图精简版」（`images`→`['']`、`cacheLite:true`），IndexedDB 才是完整真源；但 `snapshot.ts` 的 `collectLocal()` 用 `readCachedAll()` 读的是 localStorage 精简版，`syncNow()` 把无图版推上云 → 其它设备 pull 到无图版 → 所有设备题库图片丢失。
+- **治本（两层）**：
+  1. **同步源改用完整真源**：`collectLocal()` 改读 `listAll()`（IndexedDB 完整数据，内部已做「真源+缓存」合并、大图不丢）。抽出纯函数 `buildSyncEntries(full, fallback, deleted)`（`src/lib/syncSource.ts`，零浏览器依赖可测）——full 优先、仅缺失 id 用 fallback 兜底、剔除 `cacheLite` 标记防污染、墓碑空 payload 标记。
+  2. **存量数据修复**：云端已有的无图版与本地有图版 updatedAt 相同，`mergeStores` 不会重推。新增纯函数 `reconcileImageSync()`——本地含真实图片（dataURL）而云端是无图精简版时，**图片优先于时间戳**：强制推本地真图、挡掉「用云端无图版覆盖本地」的 applies。`syncNow()` 在 `mergeStores` 后接入，pulled 计数相应扣减被挡掉的 applies。
+- **验证**：`test:seed` 34/34（+10 用例：完整数据优先/缓存兜底/同 id full 覆盖/墓碑/图片优先校正/挡无图覆盖/不重复提升）、`test:refine` 全绿、`npm run build`（tsc 严格）通过。
+- **关键点**：图片等大字段的同步真源必须是 IndexedDB，localStorage 精简缓存只可作兜底；时间戳合并遇到「真图 vs 精简无图」时以真图优先，否则存量无图版会永久卡住跨设备同步。

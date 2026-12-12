@@ -1,11 +1,16 @@
 import {
-  listAll, put as dbPut, remove as dbRemove, readCachedAll,
+  listAll, put as dbPut, remove as dbRemove,
   type EntityMap, type StoreName,
 } from './db'
 import {
   cachePlan, deletePlan, loadPlans, normalizePlan, readTombstones as plansTombstones,
 } from './plans'
 import type { BackupData, StudyPlan } from '../types'
+import { buildSyncEntries } from './syncSource'
+
+export { buildSyncEntries } from './syncSource'
+export type { LocalEntry } from './syncSource'
+import type { LocalEntry } from './syncSource'
 
 export const STORES: StoreName[] = ['mistakes', 'docs', 'mothers', 'plans', 'categories', 'folders', 'papers', 'practiceRecords', 'bank']
 
@@ -24,34 +29,28 @@ export function readDeleted(store: StoreName): Set<string> {
   }
 }
 
-export interface LocalEntry { payload: Record<string, unknown>; updatedAt: number }
-
-/** 从各 store 的本地缓存 + 学习计划的独立存储收集条目 */
+/**
+ * 从各 store 的本地数据收集同步条目。
+ *
+ * 同步源必须是 IndexedDB 完整数据（listAll 内部已做「IndexedDB 真源 + localStorage 精简缓存」
+ * 合并，大图不丢），不能再直接读 readCachedAll——后者在题库含图超 localStorage 配额时会被
+ * 降级成 images:[''] 的无图版，导致题库图片上云丢失、多设备间图片不一致。
+ */
 export async function collectLocal(): Promise<Map<StoreName, Map<string, LocalEntry>>> {
   const result = new Map<StoreName, Map<string, LocalEntry>>()
   const [plans, plansDeleted] = await Promise.all([loadPlans(), Promise.resolve(plansTombstones())])
-  const snapshots: Record<StoreName, { items: unknown[]; deleted: Set<string> }> = {
-    mistakes: { items: readCachedAll('mistakes'), deleted: readDeleted('mistakes') },
-    docs: { items: readCachedAll('docs'), deleted: readDeleted('docs') },
-    mothers: { items: readCachedAll('mothers'), deleted: readDeleted('mothers') },
-    plans: { items: plans, deleted: new Set(plansDeleted) },
-    categories: { items: readCachedAll('categories'), deleted: readDeleted('categories') },
-    folders: { items: readCachedAll('folders'), deleted: readDeleted('folders') },
-    papers: { items: readCachedAll('papers'), deleted: readDeleted('papers') },
-    practiceRecords: { items: readCachedAll('practiceRecords'), deleted: readDeleted('practiceRecords') },
-    bank: { items: readCachedAll('bank'), deleted: readDeleted('bank') },
-  }
-  STORES.forEach((store) => {
-    const map = new Map<string, LocalEntry>()
-    const { items, deleted } = snapshots[store]
-    items.forEach((item) => {
-      const payload = item as Record<string, unknown>
-      const id = String(payload.id ?? '')
-      if (id) map.set(id, { payload, updatedAt: Number(payload.updatedAt ?? 0) })
-    })
-    deleted.forEach((id) => { map.set(id, { payload: {}, updatedAt: 0 }) })
-    result.set(store, map)
+
+  // 一次性并发读取所有 store 的完整数据（IndexedDB 真源，含大图）
+  const dataStores = STORES.filter((s) => s !== 'plans') as StoreName[]
+  const fullLists = await Promise.all(dataStores.map((store) => listAll(store)))
+
+  dataStores.forEach((store, i) => {
+    // readDeleted 读的是删除墓碑；缓存兜底仅在 IndexedDB 完全不可用时由 listAll 内部处理，
+    // 这里 fallback 传空数组——listAll 返回值本身已包含缓存兜底，避免无图精简版二次混入。
+    result.set(store, buildSyncEntries(fullLists[i], [], readDeleted(store)))
   })
+  // 学习计划走独立存储（localStorage），无 IndexedDB 镜像
+  result.set('plans', buildSyncEntries(plans, [], new Set(plansDeleted)))
   return result
 }
 
