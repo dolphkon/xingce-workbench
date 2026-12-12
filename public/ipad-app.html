@@ -2085,8 +2085,70 @@
     }
     img.src = next
   }
-  function toggleFav(i) { runnerState.fav[i] = !runnerState.fav[i]; renderRunner() }
-  function toggleDispute(i) { runnerState.disputed[i] = !runnerState.disputed[i]; renderRunner() }
+  /* ===== 收藏 / 争议题：落库 + 列表渲染（三 Tab 闭环） ===== */
+  var MARK_FAV_KEY = 'xingce-fav-items'
+  var MARK_DIS_KEY = 'xingce-dispute-items'
+  function loadMarked(kind) {
+    try { return JSON.parse(localStorage.getItem(kind === 'fav' ? MARK_FAV_KEY : MARK_DIS_KEY) || '[]') } catch (e) { return [] }
+  }
+  function saveMarked(kind, arr) { try { localStorage.setItem(kind === 'fav' ? MARK_FAV_KEY : MARK_DIS_KEY, JSON.stringify(arr)) } catch (e) {} }
+  function markedKey(si, qi, no) { return si + '-' + qi + '-' + no }
+  function toggleMarked(kind, i, on) {
+    var set = REAL_SETS[runnerState.setIndex]
+    var q = set && set.questions ? set.questions[i] : null
+    if (!q) return
+    var items = loadMarked(kind)
+    var key = markedKey(runnerState.setIndex, i, q.no || (i + 1))
+    items = items.filter(function (x) { return x.key !== key })
+    if (on) {
+      var imgs = (IMAGE_BANK.q[runnerState.setIndex + '-' + q.no] || []).slice()
+      if (!imgs.length && q.imgs) imgs = q.imgs.slice()
+      items.push({ key: key, setIndex: runnerState.setIndex, qIndex: i, no: q.no || (i + 1),
+        module: q.module || '', category: q.category || '单选题', subModule: q.subModule || '',
+        stem: q.stem || '', material: q.material || '', options: (q.options || []).slice(),
+        answer: q.answer || 'A', analysis: q.analysis || '', imgs: imgs, ts: Date.now() })
+    }
+    saveMarked(kind, items)
+  }
+  function removeMarked(kind, idx) {
+    var items = loadMarked(kind)
+    if (idx >= 0 && idx < items.length) { items.splice(idx, 1); saveMarked(kind, items) }
+  }
+  function restoreMarkedForSet(index) {
+    var set = REAL_SETS[index]
+    if (!set || !set.questions) return
+    ;['fav', 'dispute'].forEach(function (kind) {
+      loadMarked(kind).forEach(function (it) {
+        if (it.setIndex !== index) return
+        if (kind === 'fav') runnerState.fav[it.qIndex] = true
+        else runnerState.disputed[it.qIndex] = true
+      })
+    })
+  }
+  function renderMarkedList(kind) {
+    var box = document.querySelector('[data-rview="' + kind + '"] .record-list')
+    if (!box) return
+    var items = loadMarked(kind)
+    if (!items.length) {
+      box.innerHTML = '<div class="card card-sub">暂无' + (kind === 'fav' ? '收藏' : '争议') +
+        '题目。做题时点击题卡右上角的' + (kind === 'fav' ? '收藏' : '争议题') + '按钮即可添加。</div>'
+      return
+    }
+    box.innerHTML = items.map(function (it, idx) {
+      var stem = String(it.stem || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').slice(0, 80)
+      return '<div class="mistake-item marked-item">' +
+        '<span class="num">' + (idx + 1) + '</span>' +
+        '<div class="body" data-marked-open="' + kind + '|' + idx + '">' +
+          '<b>' + escHtml(it.module || '题目') + ' · 第' + escHtml(it.no) + '题</b>' +
+          '<div class="meta">' + escHtml(stem) + '</div></div>' +
+        '<div class="rec-tools">' +
+          '<button class="rec-tool" data-marked-open="' + kind + '|' + idx + '">重做</button>' +
+          '<button class="rec-tool del" data-marked-remove="' + kind + '|' + idx + '">移除</button>' +
+        '</div></div>'
+    }).join('')
+  }
+  function toggleFav(i) { runnerState.fav[i] = !runnerState.fav[i]; toggleMarked('fav', i, !!runnerState.fav[i]); renderRunner() }
+  function toggleDispute(i) { runnerState.disputed[i] = !runnerState.disputed[i]; toggleMarked('dispute', i, !!runnerState.disputed[i]); renderRunner() }
   function applyFontSize() {
     var sizes = ['92%', '100%', '112%']
     var body = document.getElementById('examBody')
@@ -2149,6 +2211,7 @@
     runnerState.disputed = {}
     runnerState.excluded = {}
     runnerState.fav = {}
+    restoreMarkedForSet(index)
     runnerState.sketchId = null
     runnerState.sketchHistory = {}
     runnerState.sketchRedo = {}
@@ -3765,6 +3828,28 @@
       recordState.tab = rt.dataset.rtab
       document.querySelectorAll('#recordTabs button').forEach(function (b) { b.classList.toggle('active', b === rt) })
       document.querySelectorAll('#s-record .record-view').forEach(function (v) { v.hidden = v.dataset.rview !== recordState.tab })
+      if (recordState.tab === 'fav') renderMarkedList('fav')
+      else if (recordState.tab === 'dispute') renderMarkedList('dispute')
+      return
+    }
+    var mkOpen = e.target.closest('[data-marked-open]')
+    if (mkOpen) {
+      var mp = mkOpen.getAttribute('data-marked-open').split('|')
+      var mitems = loadMarked(mp[0])
+      var mit = mitems[parseInt(mp[1], 10)]
+      if (mit) {
+        startCustomSet([{ q: { module: mit.module, category: mit.category, subModule: mit.subModule,
+          stem: mit.stem, material: mit.material, options: mit.options, answer: mit.answer, analysis: mit.analysis },
+          imgs: mit.imgs || [] }], (mp[0] === 'fav' ? '收藏题' : '争议题') + ' · 第' + mit.no + '题')
+      }
+      return
+    }
+    var mkRemove = e.target.closest('[data-marked-remove]')
+    if (mkRemove) {
+      var rp = mkRemove.getAttribute('data-marked-remove').split('|')
+      removeMarked(rp[0], parseInt(rp[1], 10))
+      renderMarkedList(rp[0])
+      say('已移除' + (rp[0] === 'fav' ? '收藏' : '争议题'))
       return
     }
     var rs = e.target.closest('[data-rsub]')

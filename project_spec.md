@@ -1327,6 +1327,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.5 iPad 端代码全面审查 + 收藏/争议题 Tab 闭环修复（2026-12-12 21:4x）
+- **审查方式**：提取 ipad-app.html 主 JS（2463 行/168 函数），headless 探索性覆盖——顶部 5 tab、真题筛选（48 chip）、set4 130 题答题/交卷/报告/解析、组卷 4 模式、材料分栏、草稿画布、字体/暂停/答题卡跳转、打卡/主题、报告返回链、刷新持久化。结论：除收藏/争议外全部正常、零 pageerror（错题重练空态、字体等几处「疑似 bug」经修正选择器后均属误报）。
+- **确认 bug**：学习记录「收藏」「争议题」两个 Tab 是空壳——`data-rview=fav/dispute` 的 `.record-list` 从未被任何渲染函数填充；`toggleFav/toggleDispute` 仅改 `runnerState`，退出练习即丢失、切换 Tab 永远空白；localStorage 无任何收藏键。
+- **修复**（`/tmp/fix_fav_dispute.py` 三份 HTML 同步）：① 新增 `loadMarked/saveMarked/toggleMarked/removeMarked`，收藏/争议连同题目快照（module/stem/options/answer/analysis/imgs/no）落 `xingce-fav-items`/`xingce-dispute-items`；② `renderMarkedList(kind)` 在切到 fav/dispute Tab 时渲染列表（空态提示卡片）；③ 列表项「重做」用 `startCustomSet` 构造单题套卷进入答题、「移除」同步删库；④ `restoreMarkedForSet(index)` 在 `openRunner` 里按 setIndex/qIndex 回填收藏/争议标记。备份 `.backup/before-fav-dispute-fix`。
+- **验证**：headless 8 项断言全 PASS——收藏/争议各落库 1 条、Tab 各显示 1 条、刷新后仍在、点击重做进入单题答题、移除后列表与存储归零、练习 Tab 回归正常，零 pageerror；三份库存段 SHA1 `46c1db5c49b8521e` 一致、JS 语法通过。
+- **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `cefd06bce0273a6f` 一致、收藏/争议逻辑关键字齐全；线上实测收藏落库 + Tab 显示 PASS、零报错。
+
 ## 17. 已知限制与坑
 
 复现/维护时必须注意：
