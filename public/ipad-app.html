@@ -1080,7 +1080,7 @@
           <div class="notice-bar" id="catNotice" hidden data-page-node-id="XRUHVigKTkXK0p76wxm3PC">职测题库沿用 Web 端占位：Tab 可切换，内容开发中，可一键回到行测。</div>
 
           <div class="four-col" style="margin:16px 0" data-page-node-id="rX7QAjo1UIIwe7jGvTxiTp">
-            <div class="quick-card" data-go="s-sets" data-page-node-id="qyD5m4RzQsKRBO1a6pF5AW"><span class="ic" data-page-node-id="IztNAGRIFfGR6gge8BYpk2"><svg class="icon" data-page-node-id="zgr3LUMTgssaf9nparMGW2"><use href="#i-book" data-page-node-id="u66foFKd74vz5cCUVQ8uOS"/></svg></span><b data-page-node-id="YlxyfiOQzVhZqjK5B5ToOf">历年真题</b><small data-page-node-id="fxyojUllYIvehbqMujCRA2">12 套真题 · 按年份与地区筛选</small></div>
+            <div class="quick-card" data-go="s-sets" data-page-node-id="qyD5m4RzQsKRBO1a6pF5AW"><span class="ic" data-page-node-id="IztNAGRIFfGR6gge8BYpk2"><svg class="icon" data-page-node-id="zgr3LUMTgssaf9nparMGW2"><use href="#i-book" data-page-node-id="u66foFKd74vz5cCUVQ8uOS"/></svg></span><b data-page-node-id="YlxyfiOQzVhZqjK5B5ToOf">历年真题</b><small data-page-node-id="fxyojUllYIvehbqMujCRA2"><span id="bankSetCount">—</span> 套真题 · 按年份与地区筛选</small></div>
             <div class="quick-card orange" data-todo="智能组卷（开发中）" data-page-node-id="UEY18sj8uAsuHGt9EsnhRO"><span class="ic" data-page-node-id="mHFM5zxhoHrEZNJpzyigtS"><svg class="icon" data-page-node-id="hcbpmUeQYl1qUtliD9PTzE"><use href="#i-plus" data-page-node-id="YFSPfx82cqiIUfeCpa5gRp"/></svg></span><b data-page-node-id="wsu2CiQprGOgzr6xy8AucW">智能组卷</b><small data-page-node-id="VGQb2G8jpnkXZv3jbBQSWi">开发中</small></div>
             <div class="quick-card green" data-todo="百日刷题" data-page-node-id="bx4VvmF0dymzo4eTIvmqLn"><span class="ic" data-page-node-id="SZhoxC8DVdz0zAmQjqOQhx"><svg class="icon" data-page-node-id="YzE1ilYUa5F8oJkhwxrDjB"><use href="#i-calendar" data-page-node-id="agdsY4Cd4JHsnIH96cyqzn"/></svg></span><b data-page-node-id="0aQvrQ5GaWHUOjRz0gaX5j">百日刷题</b><small data-page-node-id="HmKwu9MgcsPgNxerENOg99">每日打卡挑战</small></div>
             <div class="quick-card" data-todo="时政快学" data-page-node-id="FI1fMvdwQJCODVCj2tmTgM"><span class="ic" data-page-node-id="67Mqy1cXAQf6Oxa5h3BIsc"><svg class="icon" data-page-node-id="igzwADwvw06eL9cxxbB2N0"><use href="#i-star" data-page-node-id="O5E9lP2OJS1hX642aVAvfG"/></svg></span><b data-page-node-id="E3ZgN7nYKjRLWmNkEbWkQc">时政快学</b><small data-page-node-id="vAGn6VLN0FIP46qvjismGM">热点速记</small></div>
@@ -1326,21 +1326,6 @@
             <button class="pr-all" id="reportAll">全部解析</button>
             <button class="pr-wrong" id="reportWrong">错题解析</button>
           </div>
-          <div class="record-edit-modal" id="recordEditModal" role="dialog" aria-label="编辑练习记录">
-            <div class="record-edit-card">
-              <h3>编辑练习记录</h3>
-              <label>记录名称</label><input id="recordEditTitle" type="text" />
-              <label>练习日期</label><input id="recordEditDate" type="date" />
-              <div class="row"><button class="btn" id="recordEditCancel">取消</button><button class="btn primary" id="recordEditSave">保存</button></div>
-            </div>
-          </div>
-          <div class="record-edit-modal" id="recordDelModal" role="dialog" aria-label="删除练习记录">
-            <div class="record-edit-card">
-              <h3>删除练习记录</h3>
-              <p id="recordDelHint" style="margin:0;color:var(--muted);font-size:14px">确定删除该条练习记录吗？删除后不可恢复。</p>
-              <div class="row"><button class="btn" id="recordDelCancel">取消</button><button class="btn primary" id="recordDelConfirm" style="background:var(--red);border-color:var(--red)">删除</button></div>
-            </div>
-          </div>
         </section>
 
         <!-- 智能组卷 -->
@@ -1408,6 +1393,22 @@
             </div>
           </div>
         </section>
+
+          <div class="record-edit-modal" id="recordEditModal" role="dialog" aria-label="编辑练习记录">
+            <div class="record-edit-card">
+              <h3>编辑练习记录</h3>
+              <label>记录名称</label><input id="recordEditTitle" type="text" />
+              <label>练习日期</label><input id="recordEditDate" type="date" />
+              <div class="row"><button class="btn" id="recordEditCancel">取消</button><button class="btn primary" id="recordEditSave">保存</button></div>
+            </div>
+          </div>
+          <div class="record-edit-modal" id="recordDelModal" role="dialog" aria-label="删除练习记录">
+            <div class="record-edit-card">
+              <h3>删除练习记录</h3>
+              <p id="recordDelHint" style="margin:0;color:var(--muted);font-size:14px">确定删除该条练习记录吗？删除后不可恢复。</p>
+              <div class="row"><button class="btn" id="recordDelCancel">取消</button><button class="btn primary" id="recordDelConfirm" style="background:var(--red);border-color:var(--red)">删除</button></div>
+            </div>
+          </div>
 
       </div>
 
@@ -1733,6 +1734,8 @@
         (setFilter.year === '推荐' || set.year === setFilter.year) && set.category === '行测'
     })
     document.getElementById('setCount').textContent = '共 ' + list.length + ' 套'
+    var bankCountEl = document.getElementById('bankSetCount')
+    if (bankCountEl) bankCountEl.textContent = REAL_SETS.length
     document.getElementById('setList').innerHTML = list.length ? list.map(function (set) {
       var i = REAL_SETS.indexOf(set)
       return '<div class="set-item" data-go="s-runner" data-set-index="' + i + '" role="button" tabindex="0"><span class="play"><svg class="icon"><use href="#i-play"/></svg></span>' +
