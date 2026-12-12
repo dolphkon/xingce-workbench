@@ -1,6 +1,6 @@
 import { listAll, put, readCachedAll } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
-import { planBankSeedMerge, planOptionTextRepair } from './bankSeedPlan'
+import { planBankSeedMerge, planImageBackfill, planOptionTextRepair } from './bankSeedPlan'
 import { rebuildPublishedPapers } from './bankSets'
 import { resolveSeedSig } from './bankIndex'
 import type { BankQuestion } from '../types'
@@ -17,6 +17,14 @@ const OPTION_REPAIR_KEY = 'xingce-option-text-repair-version'
 // v2：v1 只按 ob- 前缀匹配，旧格式 ID（q-/uid()）用户被漏修却被标记完成；
 // v2 改为内容指纹匹配（source+no+module），并强制这批用户重跑一次。
 const OPTION_REPAIR_VERSION = 'v3-partial-pollution-rerender-20261209'
+
+/**
+ * 图片回填一次性版本。官方题库图片在某个版本后才补进种子，老用户本地副本仍是
+ * 无图旧版；种子合并按 sig 判断，sig 未变时不会重跑。用独立版本号触发一次
+ * 「只补 images/hasImage、保留校对字段」的迁移（2026-12-12 图形题没图）。
+ */
+const IMAGE_BACKFILL_KEY = 'xingce-image-backfill-version'
+const IMAGE_BACKFILL_VERSION = 'v1-official-images-20261212'
 
 export interface BankSeedSyncResult {
   /** 种子题总数 */
@@ -53,13 +61,15 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   // 两者任一未完成都要加载 seed（8MB chunk），但只加载一次、各自幂等。
   let seedSynced = false
   let optionRepaired = false
+  let imageBackfilled = false
   try {
     seedSynced = window.localStorage.getItem(BANK_SEED_VERSION_KEY) === sig
     optionRepaired = window.localStorage.getItem(OPTION_REPAIR_KEY) === OPTION_REPAIR_VERSION
+    imageBackfilled = window.localStorage.getItem(IMAGE_BACKFILL_KEY) === IMAGE_BACKFILL_VERSION
   } catch {
     // localStorage 不可用时按未处理，保证修复逻辑仍执行
   }
-  if (seedSynced && optionRepaired) return null
+  if (seedSynced && optionRepaired && imageBackfilled) return null
 
   const seedModule = await import('../data/officialBank.json')
   const seed = (Array.isArray(seedModule.default) ? seedModule.default : []) as BankQuestion[]
@@ -68,6 +78,10 @@ export async function autoSyncOfficialBank(): Promise<BankSeedSyncResult | null>
   // 一次性选项文本迁移：独立于种子签名。老用户本地被吞空格/串标题的选项，
   // 靠 sig 相同的种子合并永远修不回来，必须从干净种子「只换 options」恢复。
   if (!optionRepaired) await repairOptionTextOnce(seed)
+
+  // 一次性图片回填：独立于种子签名。老用户本地官方题是补图前的无图旧版，
+  // 种子合并 sig 未变不会重跑；只补 images/hasImage，保留用户校对过的答案。
+  if (!imageBackfilled) await backfillOfficialImagesOnce(seed)
 
   if (seedSynced) return null
 
@@ -122,6 +136,30 @@ async function repairOptionTextOnce(seed: BankQuestion[]): Promise<void> {
   // 标记完成：迁移幂等且只针对历史污染，无需反复执行；写失败则下次启动重跑
   try {
     window.localStorage.setItem(OPTION_REPAIR_KEY, OPTION_REPAIR_VERSION)
+  } catch {
+    // localStorage 不可用时下次启动重跑，幂等安全
+  }
+}
+
+/**
+ * 一次性图片回填：给本地官方题里「无图旧版」补回种子里的官方图片。
+ * 用独立版本号控制只跑一次；只写 images/hasImage，答案/解析/审核状态等用户产物原样保留。
+ */
+async function backfillOfficialImagesOnce(seed: BankQuestion[]): Promise<void> {
+  const local = await listAll('bank')
+  // 空库（新用户尚未导入官方题库）不标记完成：将来导入后仍应执行一次迁移
+  if (!local.length) return
+  const plan = planImageBackfill(seed, local, readDeleted('bank'))
+  for (let i = 0; i < plan.toWrite.length; i += 20) {
+    await Promise.all(plan.toWrite.slice(i, i + 20).map((item) => put('bank', item)))
+  }
+  if (plan.toWrite.length) {
+    await rebuildPublishedPapers()
+    emitSyncApplied()
+  }
+  // 标记完成：迁移幂等且只针对缺图官方题，无需反复执行；写失败则下次启动重跑
+  try {
+    window.localStorage.setItem(IMAGE_BACKFILL_KEY, IMAGE_BACKFILL_VERSION)
   } catch {
     // localStorage 不可用时下次启动重跑，幂等安全
   }

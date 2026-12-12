@@ -160,3 +160,53 @@ export function planOptionTextRepair(
   }
   return { toWrite, repaired: toWrite.length }
 }
+
+export interface ImageBackfillPlan {
+  /** 需要写入的记录（只含补齐的图片字段，其余保留本地值） */
+  toWrite: BankQuestion[]
+  /** 补齐条数 */
+  filled: number
+}
+
+/**
+ * 一次性迁移：给「本地官方题缺图」的题目补回种子里的官方图片。
+ *
+ * 背景：题库是本地优先的，图片在某个历史版本后才补进 officialBank.json；
+ * 老用户本地 IndexedDB 里的题仍是「无图旧版」。而 planBankSeedMerge 用种子整条
+ * 覆盖会冲掉用户校对过的答案/解析/审核状态，不能靠它补图。本函数只针对缺图题，
+ * 按内容指纹匹配（兼容 ob-/q-/uid() 任意 ID），**只写 images / hasImage**，
+ * 答案、解析、选项、answerReview 等用户产物一律原样保留。
+ *
+ * 边界：
+ *   - 只补「本地无图且种子有图」的题；本地已有图（含用户自己补的）一律不动，
+ *     避免覆盖用户手动修正的图；
+ *   - 尊重本地墓碑，用户删掉的题不复活；
+ *   - 非官方题（指纹匹配不到种子）不参与。
+ */
+export function planImageBackfill(
+  seed: BankQuestion[],
+  existing: BankQuestion[],
+  deleted: Iterable<string> = [],
+  now: number = Date.now(),
+): ImageBackfillPlan {
+  const tombstoned = new Set(deleted)
+  const seedByFingerprint = new Map<string, BankQuestion>()
+  for (const s of seed) {
+    if (!s || !String(s.id).startsWith('ob-')) continue
+    const key = repairFingerprint(s)
+    if (key && !seedByFingerprint.has(key)) seedByFingerprint.set(key, s)
+  }
+  const toWrite: BankQuestion[] = []
+  for (const local of existing) {
+    if (!local) continue
+    if (tombstoned.has(local.id)) continue
+    const clean = seedByFingerprint.get(repairFingerprint(local))
+    if (!clean) continue
+    const cleanImages = (clean.images ?? []).filter((src) => typeof src === 'string' && src.length > 0)
+    if (!cleanImages.length) continue
+    const localImages = (local.images ?? []).filter((src) => typeof src === 'string' && src.length > 0)
+    if (localImages.length) continue // 本地已有图，绝不覆盖
+    toWrite.push({ ...local, images: [...cleanImages], hasImage: true, updatedAt: now })
+  }
+  return { toWrite, filled: toWrite.length }
+}

@@ -1658,3 +1658,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
   - 补漏：校对弹窗 `QuestionReviewModal` 的 options 输入框初始化接入 `sanitizeOptionText`（用户点「校对」看到的输入框此前仍是脏数据，且保存会写回脏数据）。
 - **验证**：新增 E2E `e2e-option-render-bank.mjs`——污染 bank 里 24/25/45 题（吞空格/串标题，写 v3 标记模拟数据层不再重跑），题库管理界面按题干搜索定位卡片，断言 DOM 显示干净：24题「时刻 可移植性」、25题「努力 束手无策」、45题D「⑥②①④③⑤」均 PASS；已有 `e2e-option-render-sanitize.mjs`（答题界面）PASS。test:refine 全绿、typecheck、build 通过。
 - **提交** `3849bd6` 已推送。**关键工程约定（必须遵守）**：发布到 WorkBuddy 分享链接时，因线上跑 dev server，**必须同步 `src/` 到发布副本**（不能只同步 dist）；GitHub Pages 静态镜像才用 dist。以后每次发布 src + dist 都同步，避免"改了没上线"。
+
+**本轮（2026-12-12 · Web 题库图形题/材料图/选项图标缺失 — 一次性图片回填）**：用户反馈 Web 题库后台多题看不到图（气象预警图标、资料分析材料图表、图形推理题干+选项图）。诊断：种子 `officialBank.json` 里这些题**都有图**（共 540 题/80 题带图/102 张），但用户本地 IndexedDB 副本是「补图前的无图旧版」；种子增量合并 `planBankSeedMerge` 按 sig（`c83df55d9553b7cf`）判断，sig 未变就不重跑，且它用种子整条覆盖会冲掉用户校对过的答案/解析，不能靠它补图。
+
+- **治本方案**：新增 `planImageBackfill()`（`bankSeedPlan.ts`）——按内容指纹（`source+no+module`，兼容 ob-/q-/uid() 旧 ID）匹配官方题，对「本地无图、种子有图」的题**只写 images/hasImage**，答案/解析/选项/answerReview 等用户产物一律保留；本地已有图（含用户手动补的）绝不覆盖；尊重本地墓碑；非官方题不参与。
+- **迁移入口**：`bankSeed.ts` 加独立版本号 `IMAGE_BACKFILL_KEY`/`v1-official-images-20261212`，与种子合并/选项修复三者任一未完成都触发加载 seed；`backfillOfficialImagesOnce()` 写入后重建已发布套卷快照 + `emitSyncApplied()` 通知刷新；空库不标记、导入官方题后仍会补。回填的图通过写入钩子同步上云，其它设备拉取后一致。
+- **验证**：`test:seed` 24/24（+5 个回填用例：无图补图并保留校对字段、已有图不覆盖、旧 ID 指纹匹配、种子无图/墓碑/自建不填、幂等）；`test:refine` 全绿（题库种子 24/24、种子质量 540 题 8 类坑归零）、`npm run build`（tsc 严格）通过。

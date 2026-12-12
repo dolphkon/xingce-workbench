@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 
-const { planBankSeedMerge, planOptionTextRepair } = await import('../node_modules/.cache/bank-seed-plan.mjs')
+const { planBankSeedMerge, planOptionTextRepair, planImageBackfill } = await import('../node_modules/.cache/bank-seed-plan.mjs')
 
 const NOW = 1_800_000_000_000
 
@@ -251,6 +251,79 @@ test('v3: 部分污染 + 用户编辑项 → 只修污染项，保留用户编�
   assert.equal(plan.repaired, 1)
   assert.equal(plan.toWrite[0].options[0], '努力 束手无策')
   assert.equal(plan.toWrite[0].options[1], '我自己改的选项') // 用户编辑保留
+})
+
+// ============ 图片一次性回填（老用户本地无图旧版）============
+
+test('本地无图 → 从种子补图，且保留本地校对答案/解析/审核状态', () => {
+  const clean = q('ob-q-2022yn-019', {
+    source: '2022云南行测', no: 19, module: '常识',
+    images: ['data:image/png;base64,WEATHER'], hasImage: true,
+  })
+  const localOld = q('ob-q-2022yn-019', {
+    source: clean.source, no: 19, module: '常识',
+    images: [], hasImage: false,
+    answer: 'D', analysis: '用户校对过的解析', answerReview: { status: 'resolved' },
+  })
+  const plan = planImageBackfill([clean], [localOld], [], NOW)
+  assert.equal(plan.filled, 1)
+  assert.deepEqual(plan.toWrite[0].images, clean.images)
+  assert.equal(plan.toWrite[0].hasImage, true)
+  assert.equal(plan.toWrite[0].answer, 'D')
+  assert.equal(plan.toWrite[0].analysis, '用户校对过的解析')
+  assert.equal(plan.toWrite[0].answerReview.status, 'resolved')
+  assert.equal(plan.toWrite[0].updatedAt, NOW)
+})
+
+test('本地已有图 → 不覆盖（含用户手动补的图）', () => {
+  const clean = q('ob-q-2025yn-061', {
+    source: '2025云南行测', no: 61, module: '判断推理',
+    images: ['data:image/png;base64,OFFICIAL'], hasImage: true,
+  })
+  const localWithImg = q('q-2025yn-061', {
+    source: clean.source, no: 61, module: '判断推理',
+    images: ['data:image/png;base64,USER'], hasImage: true,
+  })
+  const plan = planImageBackfill([clean], [localWithImg], [], NOW)
+  assert.equal(plan.filled, 0)
+  assert.equal(plan.toWrite.length, 0)
+})
+
+test('旧格式 ID（q-/uid）→ 按内容指纹补图', () => {
+  const clean = q('ob-q-2025yn-096', {
+    source: '2025云南行测', no: 96, module: '资料分析',
+    images: ['data:image/png;base64,CHART'], hasImage: true,
+  })
+  const oldId = q('m3x7k9', {
+    source: clean.source, no: 96, module: '资料分析', images: [],
+  })
+  const plan = planImageBackfill([clean], [oldId], [], NOW)
+  assert.equal(plan.filled, 1)
+  assert.equal(plan.toWrite[0].id, 'm3x7k9') // 保留本地 ID
+  assert.deepEqual(plan.toWrite[0].images, clean.images)
+})
+
+test('种子无图 / 墓碑题 / 用户自建题 → 不填', () => {
+  const cleanNoImg = q('ob-q-1', { source: 'S', no: 1, module: '常识', images: [] })
+  const cleanWithImg = q('ob-q-2', { source: 'S', no: 2, module: '常识', images: ['data:x'], hasImage: true })
+  const noImgLocal = q('ob-q-1', { source: 'S', no: 1, module: '常识', images: [] })
+  const tombLocal = q('ob-q-2', { source: 'S', no: 2, module: '常识', images: [] })
+  const custom = q('custom-x', { source: '自建', no: 3, module: '常识', images: [] })
+  const plan = planImageBackfill([cleanNoImg, cleanWithImg], [noImgLocal, tombLocal, custom], [tombLocal.id], NOW)
+  assert.equal(plan.filled, 0)
+  assert.equal(plan.toWrite.length, 0)
+})
+
+test('图片回填幂等：补过一次后不再重复写', () => {
+  const clean = q('ob-q-2022yn-019', {
+    source: '2022云南行测', no: 19, module: '常识',
+    images: ['data:image/png;base64,WEATHER'], hasImage: true,
+  })
+  const filled = q('ob-q-2022yn-019', {
+    source: clean.source, no: 19, module: '常识', images: [...clean.images], hasImage: true,
+  })
+  const plan = planImageBackfill([clean], [filled], [], NOW)
+  assert.equal(plan.filled, 0)
 })
 
 console.log(`\n题库种子自动合并：${passed}/${cases.length} 通过`)
