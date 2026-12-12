@@ -1563,7 +1563,8 @@
     renderReportView('report')
   }
   function openRecordReview() {
-    var due = ebDue().map(function (q) { return q.id })
+    var due = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
+    eb.drillIds = null
     if (!due.length) { say('今日没有待复盘题目'); return }
     show('s-mistakes')
     ebRender()
@@ -1608,6 +1609,8 @@
   setInterval(paintStatusBarClock, 30000)
   function show(id) {
     if (!document.getElementById(id)) return
+    // 离开答题页时退出草稿模式，避免残留 sketchId 让全局 touchstart 拦截后续点击（iOS 点击无反应）
+    if (id !== 's-runner' && typeof runnerState !== 'undefined' && runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
     screens.forEach(function (s) { s.classList.toggle('active', s.id === id) })
     var parent = parentMap[id] || id
     tabs.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === parent) })
@@ -2000,7 +2003,10 @@
     var set = REAL_SETS[runnerState.setIndex]
     var q = set && set.questions ? set.questions[qi] : null
     if (!q) return []
-    return IMAGE_BANK.q[runnerState.setIndex + '-' + q.no] || []
+    var bankImgs = IMAGE_BANK.q[runnerState.setIndex + '-' + q.no]
+    if (bankImgs && bankImgs.length) return bankImgs
+    // 动态套卷（今日复盘重刷等）在 IMAGE_BANK.q 无对应 key，用题目自带的错题图兜底
+    return (q.imgs && q.imgs.length) ? q.imgs : []
   }
   function imageHtml(list, cls) {
     if (!list || !list.length) return ''
@@ -2202,7 +2208,7 @@
     if (view === 'report') {
       html += '<div class="pr-topbar"><button class="pr-icon-btn" id="reportBackTop" aria-label="返回"><svg class="icon"><use href="#i-back"/></svg></button><b>练习报告</b><span></span></div>'
       html += '<section class="pr-section"><div class="pr-section-head"><h2><span class="pr-section-icon">✎</span>考试情况</h2>'
-      if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:7px 20px;border-radius:18px;font-size:13px">复盘</button>'
+      if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
       html += '</div>'
       html += '<div class="pr-stat-strip">' +
         '<div class="pr-stat-cell"><span>一共</span><b class="blue">' + c.total + '题</b></div>' +
@@ -2298,6 +2304,7 @@
     runnerState.moduleSeconds = runnerState.moduleSeconds || {}
     pushPracticeRecord(set, reportCounts())
     renderReportView('report')
+    // 交卷后停留在报告页；是否进入艾宾浩斯复盘完全由用户点击「进入艾宾浩斯复盘」按钮决定（不自动进入）
   }
   var CHECKIN_KEY = 'xingce-checkins'
   var checkins = {}
@@ -2401,6 +2408,34 @@
     qs: [], pass: 0, fail: 0, goal: 0, view: 'today', exam: 'xingce', start: Date.now() - 12 * 86400000,
     fModule: 'all', fWrong: 'all', modal: null, timer: null, page: 1, rd: null
   }
+  // 当日复盘统计持久化：跨刷新/云同步不丢失，跨天自动隔离（key 含日期）
+  function ebDailyKey() {
+    var d = new Date(); d.setHours(12, 0, 0, 0)
+    return 'xingce-eb-daily-' + (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))
+  }
+  function ebLoadDaily(recalcGoal) {
+    var s = null
+    try { s = JSON.parse(localStorage.getItem(ebDailyKey()) || 'null') } catch (e) {}
+    eb.pass = s && typeof s.pass === 'number' ? s.pass : 0
+    eb.fail = s && typeof s.fail === 'number' ? s.fail : 0
+    if (recalcGoal) eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
+    if (s && typeof s.goal === 'number' && !recalcGoal) eb.goal = s.goal
+  }
+  function ebSaveDaily() {
+    try { localStorage.setItem(ebDailyKey(), JSON.stringify({ pass: eb.pass, fail: eb.fail, goal: eb.goal })) } catch (e) {}
+  }
+  // 今日通过/回退统计：以题目上的当日复盘标记为准，跨设备同步一致；兼容旧版本地计数
+  function ebTodayStats() {
+    var day = ebDailyKey().replace('xingce-eb-daily-', ''), pass = 0, fail = 0
+    ;(eb.qs || []).forEach(function (q) {
+      if (!q.ebLastReview || q.ebLastReview.d !== day) return
+      if (q.ebLastReview.k === 'fail') fail++; else pass++
+    })
+    var s = null
+    try { s = JSON.parse(localStorage.getItem(ebDailyKey()) || 'null') } catch (e) {}
+    if (s) { pass = Math.max(pass, s.pass || 0); fail = Math.max(fail, s.fail || 0) }
+    return { pass: pass, fail: fail }
+  }
 
 
   /* ======== WorkBuddy 云同步：iPad 与 Web 共用同一份错题库数据 ======== */
@@ -2434,6 +2469,23 @@
     if (status === 'mastered') return { stage: 6, archived: true }
     if (status === 'learning') return { stage: 3, archived: false }
     return { stage: 0, archived: false }
+  }
+  /* 把 iPad 复盘状态写入云端 payload 独立字段（不覆盖 Web 题干/解析等原字段） */
+  function xcApplyEBStateToPayload(p, q) {
+    if (!p || !q) return p
+    var day = ebDailyKey().replace('xingce-eb-daily-', '')
+    p.ebStage = typeof q.stage === 'number' ? q.stage : 0
+    p.ebArchived = !!q.archived
+    p.ebArchivedDate = q.date || ''
+    p.ebDueIn = (q.dueIn === null || typeof q.dueIn === 'number') ? q.dueIn : 0
+    p.ebStreak = q.streak || 0
+    p.ebRegressed = !!q.regressed
+    p.ebRegressFrom = (typeof q.regressFrom === 'number') ? q.regressFrom : null
+    p.ebRegressCount = q.regressCount || 0
+    // 今日最后一次复盘操作，跨设备统计用；只保留当天记录
+    if (q.ebLastReview && q.ebLastReview.d === day) p.ebLastReview = { d: q.ebLastReview.d, k: q.ebLastReview.k, t: q.ebLastReview.t }
+    else delete p.ebLastReview
+    return p
   }
   function xcStageToMastery(q) {
     if (q.archived || q.stage >= 6) return 'mastered'
@@ -2471,13 +2523,16 @@
       tag: tag || '',
       wrong: '知识点盲区',
       sec: 0, sec_target: 0, level: 1,
-      archived: ms.archived,
-      date: dateStr,
+      archived: typeof p.ebArchived === 'boolean' ? p.ebArchived : ms.archived,
+      date: p.ebArchivedDate || dateStr,
       times: p.reviewCount || 0,
-      stage: ms.stage,
-      dueIn: ms.archived ? null : (ms.stage ? 1 : 0),
-      streak: 0,
-      regressed: false, regressFrom: null, regressCount: 0,
+      stage: typeof p.ebStage === 'number' ? p.ebStage : ms.stage,
+      dueIn: typeof p.ebDueIn === 'number' ? p.ebDueIn : (ms.archived ? null : (ms.stage ? 1 : 0)),
+      streak: p.ebStreak || 0,
+      regressed: !!p.ebRegressed,
+      regressFrom: typeof p.ebRegressFrom === 'number' ? p.ebRegressFrom : null,
+      regressCount: p.ebRegressCount || 0,
+      ebLastReview: p.ebLastReview || null,
       source: p.source || ''
     }
   }
@@ -2501,6 +2556,8 @@
           items.push(p)
         })
         if (!items.length) return false // 云端暂无错题 -> 保留内置数据，避免空库
+        // 复盘弹窗进行中不替换题目列表，避免打断作答并丢失未推送的回退状态
+        if (eb.modal && !eb.modal.done) return false
         items.sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) })
         // 时间戳仲裁：若本地对该 webId 有更新的变更，用本地状态覆盖云端 payload，避免自动拉取冲掉未同步修改
         items = items.map(function (p) {
@@ -2512,6 +2569,7 @@
               var merged = Object.assign({}, p, {
                 reviewStatus: xcStageToMastery(lq), updatedAt: lu
               })
+              xcApplyEBStateToPayload(merged, lq)
               return merged
             }
           }
@@ -2522,8 +2580,7 @@
         })
         eb.qs = qs
         xcLastSyncAt = Date.now()
-        eb.pass = 0; eb.fail = 0
-        eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
+        ebLoadDaily(true)
         eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
         xcCloudReady = true
         ebRender()
@@ -2554,6 +2611,7 @@
         if (res && res.error) return
         var old = (res && res.data && res.data.payload) || {}
         var merged = Object.assign({}, old, { reviewStatus: mastery, updatedAt: now })
+        xcApplyEBStateToPayload(merged, q)
         return cloud.database.from('workbench_items')
           .update({ payload: merged, updated_at: now })
           .eq('store', 'mistakes')
@@ -2686,8 +2744,7 @@
     items = items.filter(function (p) { return p && p.reviewStatus !== 'mastered' })
     var qs = items.map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
     eb.qs = qs
-    eb.pass = 0; eb.fail = 0
-    eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
+    ebLoadDaily(true)
     eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
     xcCloudReady = true
     ebRender()
@@ -2805,8 +2862,7 @@
   function ebReset() {
     if (xcCloudReady) return // 已加载云端错题，重置不覆盖为内置种子
     eb.qs = EB_SEED.map(function (q) { return Object.assign({}, q, { opt: q.opt.slice() }) })
-    eb.pass = 0; eb.fail = 0
-    eb.goal = eb.qs.filter(function (q) { return !q.archived && q.dueIn <= 0 }).length
+    ebLoadDaily(true)
     eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
     document.getElementById('ebModal').classList.remove('show')
     lockAppScroll(false)
@@ -2932,29 +2988,45 @@
   }
   function ebDrillStart(ctx) {
     var isToday = ctx === 'today'
-    var key = isToday ? 'xingce-eb-redrill-today' : 'xingce-eb-redrill-archive'
-    var rd = eb.rd
-    if (!rd) {
-      try { rd = JSON.parse(localStorage.getItem(key) || 'null') } catch (e) {}
-      if (!rd || !rd.year) rd = { year: '近5年', count: 15, provs: [], min: 0, max: 100 }
+    var arr, label
+    if (isToday) {
+      // 今日待复盘：全部待复盘题直接重刷，不套用「自定义刷题」的年份/省份/正确率筛选
+      // （云端错题的解析里通常没有「真题来源：20xx」标记，近5年筛选会把题目全部过滤掉，导致「开始复盘」无反应）
+      arr = ebDue().slice()
+      label = '今日复盘 · 待复盘重刷'
+      var savedCnt = 15
+      try { var sc = JSON.parse(localStorage.getItem('xingce-eb-redrill-today') || 'null'); if (sc && sc.count) savedCnt = sc.count } catch (e) {}
+      if (arr.length > savedCnt) arr = arr.slice(0, savedCnt)
+      if (!arr.length) { say('今日没有待复盘题目'); return }
+      // 记录本次重刷的题目 id，供用户在报告页点击「进入艾宾浩斯复盘」时精确复用这一批
+      eb.drillIds = arr.map(function (q) { return q.id })
     } else {
-      try { localStorage.setItem(key, JSON.stringify(rd)) } catch (e) {}
+      // 已归档错题重刷：沿用自定义刷题筛选设置
+      var rd = eb.rd
+      if (!rd) {
+        try { rd = JSON.parse(localStorage.getItem('xingce-eb-redrill-archive') || 'null') } catch (e) {}
+        if (!rd || !rd.year) rd = { year: '近5年', count: 15, provs: [], min: 0, max: 100 }
+      } else {
+        try { localStorage.setItem('xingce-eb-redrill-archive', JSON.stringify(rd)) } catch (e) {}
+      }
+      eb.rd = null
+      var yearMin = rd.year === '不限' ? 0 : rd.year === '近3年' ? 2024 : rd.year === '近5年' ? 2022 : 2017
+      arr = ebArchived().filter(function (q) {
+        var y = ebYearOf(q)
+        if (yearMin && (!y || y < yearMin)) return false
+        if (rd.provs.length && rd.provs.indexOf(ebProvOf(q)) < 0) return false
+        var r = ebRateOf(q)
+        return r >= rd.min && r <= rd.max
+      })
+      if (arr.length > rd.count) arr = arr.slice(0, rd.count)
+      if (!arr.length) { say('当前设置下没有可重刷的已归档错题，请放宽设置'); return }
+      label = '错题重刷 · 已归档错题'
+      eb.drillIds = null
     }
-    eb.rd = null
-    var yearMin = rd.year === '不限' ? 0 : rd.year === '近3年' ? 2024 : rd.year === '近5年' ? 2022 : 2017
-    var arr = (isToday ? ebDue() : ebArchived()).filter(function (q) {
-      var y = ebYearOf(q)
-      if (yearMin && (!y || y < yearMin)) return false
-      if (rd.provs.length && rd.provs.indexOf(ebProvOf(q)) < 0) return false
-      var r = ebRateOf(q)
-      return r >= rd.min && r <= rd.max
-    })
-    if (arr.length > rd.count) arr = arr.slice(0, rd.count)
-    if (!arr.length) { say(isToday ? '当前设置下没有今日待复盘题目，请放宽设置' : '当前设置下没有可重刷的已归档错题，请放宽设置'); return }
     REAL_SETS.push({
-      title: isToday ? '今日复盘 · 待复盘重刷' : '错题重刷 · 已归档错题', category: '行测', region: '错题重刷', year: '2026', count: arr.length,
+      title: label, category: '行测', region: '错题重刷', year: '2026', count: arr.length,
       questions: arr.map(function (q, i) {
-        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem, material: q.embed || '', options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0 }
+        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem, material: q.embed || '', options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : [] }
       })
     })
     ebRedrillClose()
@@ -2974,6 +3046,8 @@
     document.getElementById('ebQueue').textContent = total - archived
     document.getElementById('ebDueChip').textContent = due.length
     document.getElementById('ebDueN').textContent = due.length
+    var ts = ebTodayStats()
+    eb.pass = ts.pass; eb.fail = ts.fail
     document.getElementById('ebDone').textContent = eb.pass + ' / ' + eb.goal
     document.getElementById('ebPassN').textContent = eb.pass
     document.getElementById('ebFailN').textContent = eb.fail
@@ -3080,6 +3154,8 @@
     if (!m || m.done || m.feedback) return
     var q = ebById(m.ids[m.idx])
     if (!q) return
+    // 标记本题今日最后一次复盘操作，随云端 payload 同步，供跨设备统计还原
+    q.ebLastReview = { d: ebDailyKey().replace('xingce-eb-daily-', ''), k: kind, t: Date.now() }
     if (kind === 'pass') {
       var r = ebAdvance(q); m.pass++; eb.pass++
       m.feedback = r === 'archived'
@@ -3090,6 +3166,7 @@
       m.feedback = { tone: 'warn', text: '已回退至 ' + EB_LABELS[q.stage] + ' · 次日优先推送，已加入需巩固清单' }
     }
     xcPushOne(q)
+    ebSaveDaily()
     ebRenderModal(); ebRenderOverview(); ebTabs()
     clearTimeout(eb.timer)
     eb.timer = setTimeout(function () {
@@ -3158,6 +3235,7 @@
     if (EB_VIEWS.indexOf(h) >= 0 && h !== eb.view) { eb.view = h; ebRender() }
   })
   ebReset()
+  ebLoadDaily(false); ebRenderOverview()
   if (EB_VIEWS.indexOf(location.hash.replace('#', '')) >= 0) { eb.view = location.hash.replace('#', ''); ebRender() }
   // SDK 异步加载：onload 与主流程双触发，幂等保证只初始化一次
   var xcBooted = false
@@ -3272,7 +3350,15 @@
     if (e.target.closest('#submitCancel')) { document.getElementById('submitBackdrop').classList.remove('show'); return }
     if (e.target.closest('#submitConfirm')) { submitExam(); return }
     if (e.target.closest('#reportBackTop') || e.target.closest('#reportBack')) { closeExamReport(); show(runnerState.reportFrom === 'record' ? 's-record' : (runnerState.entryFrom === 'mistakes' ? 's-mistakes' : 's-sets')); runnerState.entryFrom = 'sets'; renderPracticeRecords(); return }
-    if (e.target.closest('#reportReview')) { closeExamReport(); openRecordReview(); return }
+    if (e.target.closest('#reportReview')) {
+      closeExamReport()
+      var revIds = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
+      eb.drillIds = null
+      show('s-mistakes'); ebRender()
+      if (!revIds.length) { say('今日没有待复盘题目'); return }
+      ebOpen(revIds, '今日复盘')
+      return
+    }
     if (e.target.closest('#reportBackToReport')) { renderReportView('report'); return }
     if (e.target.closest('#reportAll')) { renderReportView('all'); return }
     if (e.target.closest('#reportWrong')) { renderReportView('wrong'); return }
