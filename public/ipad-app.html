@@ -508,6 +508,10 @@
   /* 学习记录 · 批量管理（粉笔风格） */
   .record-list.batch-mode { gap: 10px; }
   .record-card { position: relative; }
+  /* 筛选隐藏必须真正生效：display:flex 会覆盖 UA 的 [hidden]{display:none}，导致卡片可见但批量计数为 0 */
+  .record-card[hidden] { display: none !important; }
+  /* 筛选隐藏必须真正生效：display:flex 会覆盖 UA 的 [hidden]{display:none}，导致卡片可见但批量计数为 0 */
+  .record-card[hidden] { display: none !important; }
   .rec-check { width: 22px; height: 22px; border: 1.5px solid #c7cfdb; border-radius: 50%; background: var(--surface); flex: none; display: none; place-items: center; cursor: pointer; transition: background .15s, border-color .15s; }
   .device.rec-editing .rec-check { display: grid; }
   .rec-check.checked { background: var(--primary); border-color: var(--primary); }
@@ -1003,33 +1007,33 @@
               <p data-page-node-id="Is1yaAp6eRNaVlig4UPwn1">题库、错题、计划与知识沉淀，一台 iPad 全部搞定。</p>
               <div class="hero-btns" data-page-node-id="TtMsNuwfitbOAf5saZDFD1"><button class="btn primary" data-go="s-runner" data-page-node-id="8Wp3ozv80277kX2HUc3P5A"><svg class="icon sm" data-page-node-id="t7sta5xoKMmCQ0VT9YyMWH"><use href="#i-play" data-page-node-id="PDRrHX1XiXW9hYM0rZmL0V"/></svg>开始今日刷题</button><button class="btn light" data-go="s-plan" data-page-node-id="040XsJzcn5FmDMu3osy1J6">查看学习计划</button></div>
             </div>
-            <div class="hero-art" data-page-node-id="jkAEpftVh0Q3VAEOSEPQp0"><div class="ring r1" data-page-node-id="imFbTrd6kzZCC8q4e1Yzgy"></div><div class="ring r2" data-page-node-id="ynFlWAF3mCOl9ntQaj5WmG"></div><div class="ring r3" data-page-node-id="94PjAAkbns2BbZJVBXwLAE"></div><div class="hero-badge" data-page-node-id="ewx4csOC4aHDyZEnggTvuF">连续打卡<b id="heroStreak" data-page-node-id="MI6nljDkbvkwFI3YivFSev">11</b>天</div></div>
+            <div class="hero-art" data-page-node-id="jkAEpftVh0Q3VAEOSEPQp0"><div class="ring r1" data-page-node-id="imFbTrd6kzZCC8q4e1Yzgy"></div><div class="ring r2" data-page-node-id="ynFlWAF3mCOl9ntQaj5WmG"></div><div class="ring r3" data-page-node-id="94PjAAkbns2BbZJVBXwLAE"></div><div class="hero-badge" data-page-node-id="ewx4csOC4aHDyZEnggTvuF">连续打卡<b id="heroStreak" data-page-node-id="MI6nljDkbvkwFI3YivFSev">0</b>天</div></div>
           </div>
 
           <div class="three-col" data-page-node-id="fLcpLO6bN8d2nLXE1UuDcd">
-            <div class="stat-card" data-page-node-id="1dWp0KbXkK05VbaQKT7mSK"><div class="ic" data-page-node-id="hp3tgIyx9R7meC5PhYpiCO"><svg class="icon" data-page-node-id="RYSfsk0LCDjCNfXMCXCTXB"><use href="#i-layers" data-page-node-id="YvvZhyebxE1NAQVGJBNmgT"/></svg></div><div data-page-node-id="diwA3NCTLyJFBFY4mKXfW1"><b data-page-node-id="kDSFTWfsehg6JFyPrk8pVM">12</b><small data-page-node-id="ioluwIHR8zcP8k2JfQqkfE">题库套卷</small></div><div class="foot" data-page-node-id="BZS40aHPwde7ZOIlwfCyhB">历年 5 · 专项 8<em data-page-node-id="M6zIYUlb51ezkOtezQN4Bj"></em></div></div>
-            <div class="stat-card" data-page-node-id="Jp2CtF1D7cIkwBGgV3aI3R"><div class="ic orange" data-page-node-id="eCRLIhjoWLWvmSXwhQlutY"><svg class="icon" data-page-node-id="BB4sAC2nENej0bThlnIpLE"><use href="#i-book" data-page-node-id="vNSe5z9bntaEvU5lZF9xoG"/></svg></div><div data-page-node-id="00ZLrC9rgMFUzCCdme5ME3"><b data-page-node-id="et7TTYPJRqxh4Q6qiDYM8x">2,486</b><small data-page-node-id="jYmKH2DPJ3iA3P4V1fOu0Y">题目总数</small></div><div class="foot" data-page-node-id="lHYFTUFHEIAoBoicKIIyQ5">本周新增 <em data-page-node-id="RdYAoivcnkiegE9Karr7lJ">+42</em></div></div>
-            <div class="stat-card" data-page-node-id="KERhAq4J42wD7iQEPCytKw"><div class="ic green" data-page-node-id="X2wMySinhGucKTe2OsmVEA"><svg class="icon" data-page-node-id="7ZDrUtlPH90OT41L7V9xR4"><use href="#i-target" data-page-node-id="NJ3u3DWecjBHejHB9P0UpC"/></svg></div><div data-page-node-id="HQ6lQDnK5qmFoRoc6PBeMl"><b data-page-node- id="statWrongTotal">168</b><small data-page-node-id="DffIt0TV7qQ48MnNVDhf3g">错题数量</small></div><div class="foot" data-page-node-id="ndB1WAo22K2gdMxyWKSyRx">近 7 天 <em data-page-node- id="statWrongWeek">+9</em></div></div>
+            <div class="stat-card" data-page-node-id="1dWp0KbXkK05VbaQKT7mSK"><div class="ic" data-page-node-id="hp3tgIyx9R7meC5PhYpiCO"><svg class="icon" data-page-node-id="RYSfsk0LCDjCNfXMCXCTXB"><use href="#i-layers" data-page-node-id="YvvZhyebxE1NAQVGJBNmgT"/></svg></div><div data-page-node-id="diwA3NCTLyJFBFY4mKXfW1"><b id="statSetTotal">0</b><small data-page-node-id="ioluwIHR8zcP8k2JfQqkfE">题库套卷</small></div><div class="foot" data-page-node-id="BZS40aHPwde7ZOIlwfCyhB">历年 5 · 专项 8<em data-page-node-id="M6zIYUlb51ezkOtezQN4Bj"></em></div></div>
+            <div class="stat-card" data-page-node-id="Jp2CtF1D7cIkwBGgV3aI3R"><div class="ic orange" data-page-node-id="eCRLIhjoWLWvmSXwhQlutY"><svg class="icon" data-page-node-id="BB4sAC2nENej0bThlnIpLE"><use href="#i-book" data-page-node-id="vNSe5z9bntaEvU5lZF9xoG"/></svg></div><div data-page-node-id="00ZLrC9rgMFUzCCdme5ME3"><b id="statBankTotal">0</b><small data-page-node-id="jYmKH2DPJ3iA3P4V1fOu0Y">题目总数</small></div><div class="foot" data-page-node-id="lHYFTUFHEIAoBoicKIIyQ5">本周新增 <em id="statBankWeek">+0</em></div></div>
+            <div class="stat-card" data-page-node-id="KERhAq4J42wD7iQEPCytKw"><div class="ic green" data-page-node-id="X2wMySinhGucKTe2OsmVEA"><svg class="icon" data-page-node-id="7ZDrUtlPH90OT41L7V9xR4"><use href="#i-target" data-page-node-id="NJ3u3DWecjBHejHB9P0UpC"/></svg></div><div data-page-node-id="HQ6lQDnK5qmFoRoc6PBeMl"><b data-page-node- id="statWrongTotal">0</b><small data-page-node-id="DffIt0TV7qQ48MnNVDhf3g">错题数量</small></div><div class="foot" data-page-node-id="ndB1WAo22K2gdMxyWKSyRx">近 7 天 <em data-page-node- id="statWrongWeek">+9</em></div></div>
           </div>
 
           <div class="two-col" style="margin-bottom:16px" data-page-node-id="H59OaHf5SiO7RZsGIgTrej">
             <div class="card" data-page-node-id="zgBpEQxzcdDPkSjaJMO7EH">
               <div class="card-head" data-page-node-id="w7Rm1nWbvlRU05n7ojtFLa"><div data-page-node-id="NfoHM9Xl5CBwezpB9ACMlE"><h3 class="card-title" data-page-node-id="nS8eFL46vnDxV4cbH2YyDT">掌握度分布</h3><p class="card-sub" data-page-node-id="i9lP5j4SvJsmZECHLUDMHw">按错题库掌握度三态统计</p></div><span class="link" data-go="s-mistakes" data-page-node-id="iQpnDVr9sxJ7JhXKeAmMat">查看错题 →</span></div>
               <div class="donut-wrap" data-page-node-id="EI8wiKTtCRN5HRtYgCgoRm">
-                <div class="donut" data-page-node-id="mC0qhnMEABYxAsZdoPXRDC"><div class="donut-hole" data-page-node-id="oWkrjP6qBgcwGsQrLIGAQN"><div data-page-node-id="IXH2TlP42CEzceqTF2C29G"><b data-page-node- id="donutTotal">168</b><small data-page-node-id="BUdxX1omHNQzvEEd4ORICt">累计错题</small></div></div></div>
+                <div class="donut" data-page-node-id="mC0qhnMEABYxAsZdoPXRDC"><div class="donut-hole" data-page-node-id="oWkrjP6qBgcwGsQrLIGAQN"><div data-page-node-id="IXH2TlP42CEzceqTF2C29G"><b data-page-node- id="donutTotal">0</b><small data-page-node-id="BUdxX1omHNQzvEEd4ORICt">累计错题</small></div></div></div>
                 <div class="legend" data-page-node-id="EpyUxTlDfrRqqqsu4m2yEK">
-                  <div class="legend-row" data-page-node-id="iJoKSH743M0qHCAlr9pSc9"><span class="sw" style="background:#f59e0b" data-page-node-id="1ZyxNhPdKtL4LzjqbXb0Lc"></span><span class="name" data-page-node-id="NwkMtKeFz8HxEQ0QYSA3rc">未掌握</span><b data-page-node- id="donutUnmastered">70</b></div>
-                  <div class="legend-row" data-page-node-id="I8YTwrxUDr4reQL9XmeRpo"><span class="sw" style="background:#1c7cff" data-page-node-id="1ondw1P8R05kkyqon1gRpr"></span><span class="name" data-page-node-id="1LiRTEXAXSvlAML3gy9Zhj">掌握中</span><b data-page-node- id="donutLearning">47</b></div>
-                  <div class="legend-row" data-page-node-id="KYBR5AlaABO1LYIXzFbj1w"><span class="sw" style="background:#22c55e" data-page-node-id="4mDnSHptr1HQNklGrTa0Yz"></span><span class="name" data-page-node-id="ni6cnxB6LfGs0KXwVr7bJ8">已掌握</span><b data-page-node- id="donutMastered">51</b></div>
+                  <div class="legend-row" data-page-node-id="iJoKSH743M0qHCAlr9pSc9"><span class="sw" style="background:#f59e0b" data-page-node-id="1ZyxNhPdKtL4LzjqbXb0Lc"></span><span class="name" data-page-node-id="NwkMtKeFz8HxEQ0QYSA3rc">未掌握</span><b data-page-node- id="donutUnmastered">0</b></div>
+                  <div class="legend-row" data-page-node-id="I8YTwrxUDr4reQL9XmeRpo"><span class="sw" style="background:#1c7cff" data-page-node-id="1ondw1P8R05kkyqon1gRpr"></span><span class="name" data-page-node-id="1LiRTEXAXSvlAML3gy9Zhj">掌握中</span><b data-page-node- id="donutLearning">0</b></div>
+                  <div class="legend-row" data-page-node-id="KYBR5AlaABO1LYIXzFbj1w"><span class="sw" style="background:#22c55e" data-page-node-id="4mDnSHptr1HQNklGrTa0Yz"></span><span class="name" data-page-node-id="ni6cnxB6LfGs0KXwVr7bJ8">已掌握</span><b data-page-node- id="donutMastered">0</b></div>
                 </div>
               </div>
-              <div class="bar" data-page-node-id="8zIaTmRA0myxqAlHeK7RNH"><i id="barUnmastered" style="width:42%;background:#f59e0b" data-page-node-id="Z8FHtJipv6DiYwYse3lCpU"></i><i id="barLearning" style="width:28%;background:#1c7cff" data-page-node-id="aEONaADcUoBUJJPDEgR90E"></i><i id="barMastered" style="width:30%;background:#22c55e" data-page-node-id="r3XNK5ecfP3hi2iacl6d8D"></i></div>
+              <div class="bar" data-page-node-id="8zIaTmRA0myxqAlHeK7RNH"><i id="barUnmastered" style="width:0%;background:#f59e0b" data-page-node-id="Z8FHtJipv6DiYwYse3lCpU"></i><i id="barLearning" style="width:0%;background:#1c7cff" data-page-node-id="aEONaADcUoBUJJPDEgR90E"></i><i id="barMastered" style="width:0%;background:#22c55e" data-page-node-id="r3XNK5ecfP3hi2iacl6d8D"></i></div>
             </div>
             <div class="card" data-page-node-id="ZogK28NZLDoK8oQcckT6Js">
               <div class="card-head" data-page-node-id="pBV1cswpX00rs05n97rMvE">
                 <div data-page-node-id="kSkudzl0x5ln3tYuIyxSH8"><h3 class="card-title" data-page-node-id="JEyBB3XFB6iWhynIMGDrTB">学习打卡</h3><p class="card-sub" data-page-node-id="UIsYx2WBOWHUBEavYBOHKB">刷题自动点亮 · 支持今日一键打卡</p></div>
                 <div class="checkin-actions" data-page-node-id="CheTh1cK1n0nWa0Mmb3fMb">
-                  <span class="chip blue" data-page-node-id="SHrka4F5Wm6CqJexriEqgW"><svg class="icon sm" data-page-node-id="OrFbZ0zaSeBz7HxB2gGdRB"><use href="#i-flag" data-page-node-id="k7QwQ3dr65Sp0kfJZXQ1IO"/></svg> 连续 <b class="js-streak" data-page-node-id="VK5n1uhY4u7YBtrAdQaBTO">11</b> 天</span>
+                  <span class="chip blue" data-page-node-id="SHrka4F5Wm6CqJexriEqgW"><svg class="icon sm" data-page-node-id="OrFbZ0zaSeBz7HxB2gGdRB"><use href="#i-flag" data-page-node-id="k7QwQ3dr65Sp0kfJZXQ1IO"/></svg> 连续 <b class="js-streak" data-page-node-id="VK5n1uhY4u7YBtrAdQaBTO">0</b> 天</span>
                   <button class="btn primary checkin" id="checkinBtn" data-checkin aria-pressed="false" data-page-node-id="76mNaGAwiBDbbb5BZmh84P"><svg class="icon sm" data-page-node-id="PYNGKLgVoTtBXuudBHE5OM"><use href="#i-check" data-page-node-id="aionrZNDbIUkBRuhdtQ8oE"/></svg><span id="checkinBtnText" data-page-node-id="TAk6FhKyWZJFaqCvaxjjVM">一键打卡</span></button>
                 </div>
               </div>
@@ -1037,14 +1041,14 @@
               <div class="cal-week" data-page-node-id="HeLTWS6miNdhTX1rWwesY5"><span data-page-node-id="AOZHcSNOWiIc5CM7zEhd8t">日</span><span data-page-node-id="Pr060MiWUgZXkldYdqBFXX">一</span><span data-page-node-id="CMX0dBjstewLHVzh9uVVbh">二</span><span data-page-node-id="kUypbx9TzlFFDuQQKUsdA4">三</span><span data-page-node-id="sZtIWArgB2LljUHbaekDkE">四</span><span data-page-node-id="nNwVadaHzAAxgwMNCWqnWL">五</span><span data-page-node-id="gAXnm02a0h3r7C9qudYbIh">六</span></div>
               <div class="cal-grid" id="calGrid" data-page-node-id="DHMLQgFp7KHkLf79VNRqaw">
                 <span data-page-node-id="JSXnpdvuL4jCetTPYxLl89"></span><span data-page-node-id="DfkozfZ1ppEkSJNRl5lUxL"></span>
-                <span class="day done" data-page-node-id="Dt4Ka6R3DbBUy0mizftoMY">1</span><span class="day done" data-page-node-id="Qg5KRe8GlG40eMURYMzmb8">2</span><span class="day done" data-page-node-id="9i96PcC48C0YIRlJLqhs2D">3</span><span class="day done" data-page-node-id="qLpsHltJtFyyOnlYYxyozg">4</span><span class="day done" data-page-node-id="3ID0m0MPFfw8MsDnnnp1uq">5</span><span class="day done" data-page-node-id="fUcvjk18UMrGACgpqxTbMJ">6</span><span class="day done" data-page-node-id="J7OfsFp8YsSSKR4sDUCQRm">7</span>
-                <span class="day today" id="todayCell" data-page-node-id="kHSiauHXsd0ce7wbhnMDce">8</span><span class="day" data-page-node-id="afa6LQr5g93LdQDGT2VJQb">9</span><span class="day done" data-page-node-id="lEn6NGIMW1PY6sSjUanN0j">10</span><span class="day done" data-page-node-id="4gKeiwnZqgBdQJCS1ZSZPh">11</span><span class="day done" data-page-node-id="zFXJbpTbNURiHDXXdlfOwL">12</span><span class="day" data-page-node-id="djO9hTpO1MlPROvpavZnrZ">13</span><span class="day done" data-page-node-id="D6dhAgF8J0muRpTsbK6fvo">14</span>
-                <span class="day done" data-page-node-id="uwQA40F3vDerNAAPHNCt2z">15</span><span class="day done" data-page-node-id="oEQ8GszEs8YkUAKQMGui0w">16</span><span class="day" data-page-node-id="EtJCv2WL706VCPC5eRdCMJ">17</span><span class="day done" data-page-node-id="qzAbpRge640FPkdHeZaeZr">18</span><span class="day done" data-page-node-id="0ZKo3zsAvg1J5KI0ZnDlJZ">19</span><span class="day done" data-page-node-id="Mo5PhxUORIMyB2zWPciYnd">20</span><span class="day" data-page-node-id="4J6U2lIEEsoPMQv7GERH4n">21</span>
-                <span class="day done" data-page-node-id="zRKnKQDZaJKniwhQzG2ywJ">22</span><span class="day" data-page-node-id="49KMDe3cFmjQM38dTnpCFs">23</span><span class="day" data-page-node-id="BDFMqeuZv3Conu1D5iL9b0">24</span><span class="day" data-page-node-id="S4ie9gFp9pJDA8bAJgczzx">25</span><span class="day" data-page-node-id="Ny4hMqFGQMDKFacHtVD6D6">26</span><span class="day" data-page-node-id="RkfGmbSwADZUM8ipsa58A8">27</span><span class="day" data-page-node-id="roZgglDTIgfv1SAxsqKZQA">28</span>
+                <span class="day" data-page-node-id="Dt4Ka6R3DbBUy0mizftoMY">1</span><span class="day" data-page-node-id="Qg5KRe8GlG40eMURYMzmb8">2</span><span class="day" data-page-node-id="9i96PcC48C0YIRlJLqhs2D">3</span><span class="day" data-page-node-id="qLpsHltJtFyyOnlYYxyozg">4</span><span class="day" data-page-node-id="3ID0m0MPFfw8MsDnnnp1uq">5</span><span class="day" data-page-node-id="fUcvjk18UMrGACgpqxTbMJ">6</span><span class="day" data-page-node-id="J7OfsFp8YsSSKR4sDUCQRm">7</span>
+                <span class="day today" id="todayCell" data-page-node-id="kHSiauHXsd0ce7wbhnMDce">8</span><span class="day" data-page-node-id="afa6LQr5g93LdQDGT2VJQb">9</span><span class="day" data-page-node-id="lEn6NGIMW1PY6sSjUanN0j">10</span><span class="day" data-page-node-id="4gKeiwnZqgBdQJCS1ZSZPh">11</span><span class="day" data-page-node-id="zFXJbpTbNURiHDXXdlfOwL">12</span><span class="day" data-page-node-id="djO9hTpO1MlPROvpavZnrZ">13</span><span class="day" data-page-node-id="D6dhAgF8J0muRpTsbK6fvo">14</span>
+                <span class="day" data-page-node-id="uwQA40F3vDerNAAPHNCt2z">15</span><span class="day" data-page-node-id="oEQ8GszEs8YkUAKQMGui0w">16</span><span class="day" data-page-node-id="EtJCv2WL706VCPC5eRdCMJ">17</span><span class="day" data-page-node-id="qzAbpRge640FPkdHeZaeZr">18</span><span class="day" data-page-node-id="0ZKo3zsAvg1J5KI0ZnDlJZ">19</span><span class="day" data-page-node-id="Mo5PhxUORIMyB2zWPciYnd">20</span><span class="day" data-page-node-id="4J6U2lIEEsoPMQv7GERH4n">21</span>
+                <span class="day" data-page-node-id="zRKnKQDZaJKniwhQzG2ywJ">22</span><span class="day" data-page-node-id="49KMDe3cFmjQM38dTnpCFs">23</span><span class="day" data-page-node-id="BDFMqeuZv3Conu1D5iL9b0">24</span><span class="day" data-page-node-id="S4ie9gFp9pJDA8bAJgczzx">25</span><span class="day" data-page-node-id="Ny4hMqFGQMDKFacHtVD6D6">26</span><span class="day" data-page-node-id="RkfGmbSwADZUM8ipsa58A8">27</span><span class="day" data-page-node-id="roZgglDTIgfv1SAxsqKZQA">28</span>
                 <span class="day" data-page-node-id="iNle8dD9eLJM72pdXTdZvl">29</span><span class="day" data-page-node-id="fNuxDLVwhcldnvH0I0KOEP">30</span><span class="day" data-page-node-id="eZm8RjGea8tkvSZVPxsTly">31</span><span data-page-node-id="7dx0zyOERtkeDNrccyqB7I"></span><span data-page-node-id="bh8MTAQ2jFcu5Fv2xJ1pHN"></span>
               </div>
               <div class="checkin-hint" id="checkinHint" data-page-node-id="ZyFOBMnXAHMrQ852POZH7O">今日 12-08 尚未打卡，点击「一键打卡」即可记录</div>
-              <div class="cal-foot" data-page-node-id="nB4DEKL0x11tWGhFGUoEj2"><span data-page-node-id="fdCf0PH6FrZ7SuQGJMsECZ">本月打卡 <b id="monthCheckins" data-page-node-id="vxPzn2Z8BeR3fflLtm8lxu">17</b> 天</span><span data-page-node-id="BKEiPxLS0Vq5oZwxs0l9A1">累计打卡 <b id="totalCheckins" data-page-node-id="7E6G0lgx5hKwHq9L3KXtx3">125</b> 天</span></div>
+              <div class="cal-foot" data-page-node-id="nB4DEKL0x11tWGhFGUoEj2"><span data-page-node-id="fdCf0PH6FrZ7SuQGJMsECZ">本月打卡 <b id="monthCheckins" data-page-node-id="vxPzn2Z8BeR3fflLtm8lxu">0</b> 天</span><span data-page-node-id="BKEiPxLS0Vq5oZwxs0l9A1">累计打卡 <b id="totalCheckins" data-page-node-id="7E6G0lgx5hKwHq9L3KXtx3">0</b> 天</span></div>
             </div>
           </div>
 
@@ -1058,8 +1062,7 @@
             </div>
             <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px" data-page-node-id="wLVR4NF6bBST4GTtwFvl4R">
               <div class="card-head" style="margin-bottom:4px" data-page-node-id="mnL5G5jAQ7p0a71SPWincZ"><h3 class="card-title" data-page-node-id="cBMC56fX32Dm8Ali4uQ9Ua">最近错题</h3><span class="link" data-go="s-mistakes" data-page-node-id="GHo9CKQ25h7drR16DAZAYe">查看全部 →</span></div>
-              <div class="list-row" data-page-node-id="TI8aQ54vrs1BVXHm3WXx0w"><span class="ic" data-page-node-id="WdFHoPnilLocJARNFKOEtr"><svg class="icon sm" data-page-node-id="J0oY6bu0hdlViAwauWwFQI"><use href="#i-target" data-page-node-id="Ilxm3JAdfbV9mXF7iM62lt"/></svg></span><div class="txt" data-page-node-id="xb1h68pjaY8lfa0ALKnZIB"><b data-page-node-id="HrngwX5lVZWwOktOzv6DAF">资料分析 · 混合增长率判断</b><small data-page-node-id="Eqx67OnGv03tP80Qw7gIwj">2026-12-07 · 正确率 62%</small></div><span class="chip amber" data-page-node-id="6fPGWE6QLrknBifARmTJsX">未掌握</span></div>
-              <div class="list-row" data-page-node-id="xqbEPZzSiLx8IoAlh4om2X"><span class="ic" data-page-node-id="COrsMFMsGPzXTMeBoB7diD"><svg class="icon sm" data-page-node-id="NzZMCobdxqynwUrwF9KMuO"><use href="#i-target" data-page-node-id="Q43uS9osTF0fd8bOmNT7s6"/></svg></span><div class="txt" data-page-node-id="ZijwcucPaVBLW7y3ERE1lw"><b data-page-node-id="39b50rPyGygELIPsRRG4q1">言语理解 · 语句排序</b><small data-page-node-id="4NFCOJBcct6umhI8SlShDt">2026-12-06 · 正确率 75%</small></div><span class="chip blue" data-page-node-id="4B2WqLqe7zbcP8t5jyvKhP">掌握中</span></div>
+            <div id="recentWrongList"></div><span class="chip blue" data-page-node-id="4B2WqLqe7zbcP8t5jyvKhP">掌握中</span></div>
             </div>
           </div>
         </section>
@@ -1085,9 +1088,9 @@
 
           <div class="section-head" data-page-node-id="qgILrqLdJDaThM1ZkmLnrC"><h3 data-page-node-id="K5DpQB2ZoaiC3RmElUURqL">专项题集</h3><span class="link" data-todo="更多专项" data-page-node-id="Ya5YBPdll7qo5uglYyo3EI">更多 →</span></div>
           <div class="topic-grid" data-page-node-id="J5KXWbfACre4Cu9UIk62I7">
-            <div class="topic-card topic-blue" data-todo="言语理解专项" data-page-node-id="K8UxSweghynaHuQKgbaYkM"><b data-page-node-id="yAZj6XZjwQelD1iJ60oxVB">言语理解</b><small data-page-node-id="aISznLVLf4GPOvFEmHblQk">刷题刷 · 6 类题型</small><svg class="icon topic-art" data-page-node-id="F2iJylIYGNZdwW86kdwBHx"><use href="#i-book" data-page-node-id="51x7PBwpbcYt9wVQV1XOMX"/></svg></div>
-            <div class="topic-card topic-green" data-todo="数量关系专项" data-page-node-id="BmkfA1tVtUkjj2K9EWBRGB"><b data-page-node-id="lMJ5iMU9YGDf5ZMRl11hnX">数量关系</b><small data-page-node-id="rEpwXcXaQA3xwjPFictwXO">刷题刷 · 8 类题型</small><svg class="icon topic-art" data-page-node-id="e8jibmeeIzgArOK8xgtHGy"><use href="#i-grid" data-page-node-id="S4H9hbtfjphBDX7IErSgxM"/></svg></div>
-            <div class="topic-card topic-orange" data-todo="判断推理专项" data-page-node-id="3MWlr9bWPqtV2iqOldcrBo"><b data-page-node-id="LCHT2iM6hDERKFXfIZf3rU">判断推理</b><small data-page-node-id="3c4SnLmICoQ39SzVLFEucd">刷题刷 · 5 类题型</small><svg class="icon topic-art" data-page-node-id="zix6wUOP7HRpqF8uGhI5SB"><use href="#i-target" data-page-node-id="iugxnjFymykFqadKIbnuXm"/></svg></div>
+            <div class="topic-card topic-blue" data-todo="言语理解专项" data-page-node-id="K8UxSweghynaHuQKgbaYkM"><b data-page-node-id="yAZj6XZjwQelD1iJ60oxVB">言语理解</b><small data-page-node-id="aISznLVLf4GPOvFEmHblQk">按真实题库练习</small><svg class="icon topic-art" data-page-node-id="F2iJylIYGNZdwW86kdwBHx"><use href="#i-book" data-page-node-id="51x7PBwpbcYt9wVQV1XOMX"/></svg></div>
+            <div class="topic-card topic-green" data-todo="数量关系专项" data-page-node-id="BmkfA1tVtUkjj2K9EWBRGB"><b data-page-node-id="lMJ5iMU9YGDf5ZMRl11hnX">数量关系</b><small data-page-node-id="rEpwXcXaQA3xwjPFictwXO">按真实题库练习</small><svg class="icon topic-art" data-page-node-id="e8jibmeeIzgArOK8xgtHGy"><use href="#i-grid" data-page-node-id="S4H9hbtfjphBDX7IErSgxM"/></svg></div>
+            <div class="topic-card topic-orange" data-todo="判断推理专项" data-page-node-id="3MWlr9bWPqtV2iqOldcrBo"><b data-page-node-id="LCHT2iM6hDERKFXfIZf3rU">判断推理</b><small data-page-node-id="3c4SnLmICoQ39SzVLFEucd">按真实题库练习</small><svg class="icon topic-art" data-page-node-id="zix6wUOP7HRpqF8uGhI5SB"><use href="#i-target" data-page-node-id="iugxnjFymykFqadKIbnuXm"/></svg></div>
           </div>
 
           <div class="single-col" data-page-node-id="ZHCptgTKaRJEWg5ehWfdrq">
@@ -1168,10 +1171,10 @@
             </div>
 
             <div class="eb-vtabs" id="ebTabs" data-page-node-id="1MnUfSOcmeJMLM51EYd2AZ">
-              <button data-ebview="today" class="on" data-page-node-id="J7uHPH693hDdzcFl6z7Fbn">今日复盘 <span class="eb-num" data-page-node-id="259RXASwW64K9qmcGKjUYN">10</span></button>
+              <button data-ebview="today" class="on" data-page-node-id="J7uHPH693hDdzcFl6z7Fbn">今日复盘 <span class="eb-num" data-page-node-id="259RXASwW64K9qmcGKjUYN">0</span></button>
               <button data-ebview="regressed" data-page-node-id="26sgvFsPHZ7HggEwmckrHp">需巩固 <span class="eb-num" data-page-node-id="BLmhAHqztGOdOJIGmpRojD">3</span></button>
-              <button data-ebview="ladder" data-page-node-id="fFLm26ft9WI1OUnt8D7xRJ">复习阶梯 <span class="eb-num" data-page-node-id="LB18f8FDJEo0NMLY4iz2kx">15</span></button>
-              <button data-ebview="archive" data-page-node-id="sKDrd9VX2gFrvVuauj96Rc">已归档 <span class="eb-num" data-page-node-id="qhPEuFv9Tuz5daqD7KA5O0">5</span></button>
+              <button data-ebview="ladder" data-page-node-id="fFLm26ft9WI1OUnt8D7xRJ">复习阶梯 <span class="eb-num" data-page-node-id="LB18f8FDJEo0NMLY4iz2kx">0</span></button>
+              <button data-ebview="archive" data-page-node-id="sKDrd9VX2gFrvVuauj96Rc">已归档 <span class="eb-num" data-page-node-id="qhPEuFv9Tuz5daqD7KA5O0">0</span></button>
             </div>
 
             <div id="ebView" data-page-node-id="KlBR4XrKMuzSapmoagTihR"></div>
@@ -1201,17 +1204,14 @@
             <div data-page-node-id="ozyDiPCr1EQPTGnCsoO5ca"><div class="eyebrow" data-page-node-id="fTQ2mCOBLt4Ox08NoZtwWH">学习计划</div><h1 data-page-node-id="MhOmuarGbfbhdTygP5iq6l">学习计划</h1><p data-page-node-id="m938b7TnujWoLN0KPD0kA6">周历、任务卡、计时与统计，与 Web 端计划模块一致</p></div>
             <div class="head-actions" data-page-node-id="duKOvQq6M3qctuQbyc8t9J"><button class="btn" data-todo="计划统计" data-page-node-id="W6D3Fwi5B6vosq3GkSieVU">统计</button><button class="btn primary" data-todo="新建计划" data-page-node-id="JAZZhL1q9mnLkAXoRggIFs"><svg class="icon sm" data-page-node-id="CFmIjjLcIG9kbJg5SPaWUd"><use href="#i-plus" data-page-node-id="0vwF3v5jItkWirhdgWIFPb"/></svg>新建计划</button></div>
           </div>
-          <div class="week-strip" data-page-node-id="EFdlQktzljC9v56dw9HCjB">
-            <div class="week-day" data-page-node-id="i7jHzhIL8jdRjmAfcadbmy"><small data-page-node-id="Af3V1MnS3DpjMzuS8rfNBj">一</small><b data-page-node-id="BdNLkQvXD0aNyM5RBAi1B8">7</b><i data-page-node-id="az4bVjNIEpB6lsvsG7jr1G"></i></div><div class="week-day" data-page-node-id="wjpFCQhu4N8NhrZVuBJ0Zm"><small data-page-node-id="1zMGDFh7SymyMNnyUJWoWV">二</small><b data-page-node-id="v4dCY6mMQD02fPwjkB4bOA">8</b><i data-page-node-id="uVUYYOwEAVBTvVae0wj6Hn"></i></div><div class="week-day active" data-page-node-id="VxJ1GAX4fe7ABz0Kuoil4q"><small data-page-node-id="3o5eoEZEhEKFJWww5jnENU">三</small><b data-page-node-id="VKQdmcSEIvNLTGoU0xM7EC">9</b><i data-page-node-id="UG0oqXDKG73H0FBloFmONQ"></i></div><div class="week-day" data-page-node-id="rdR5Ih4UpB8X7WZsguRs2x"><small data-page-node-id="t7DUZ8rps5bje2F0G32KpW">四</small><b data-page-node-id="voCW4Tw8bjFU41MFjopxX7">10</b><i data-page-node-id="S3fNt1XCilmoiKVdEUttYD"></i></div><div class="week-day" data-page-node-id="i32fRToa10O35Whz5OpFIt"><small data-page-node-id="BYXvV1X2cMy3eRh5Lik18J">五</small><b data-page-node-id="G18nLSyrqCzQ4qaVupNzuC">11</b><i data-page-node-id="FSmyAmHaVaZ0NQl09DfVFB"></i></div><div class="week-day" data-page-node-id="keaie0QLIjObkZ1qmLjd7f"><small data-page-node-id="XpSJqLFDTwZY3anYqDnZTb">六</small><b data-page-node-id="tEaubf4qCDevmMH45OAraS">12</b><i data-page-node-id="weUexFWpJ04cd1f4ne7jqC"></i></div><div class="week-day" data-page-node-id="IHh5UB4OZkiDqEsGI3ye6D"><small data-page-node-id="BMFEB8WEQ7vCOKIrakggtZ">日</small><b data-page-node-id="KvykpQ7TRTOd7JeA0setAD">13</b></div>
+          <div class="week-strip" id="planWeekStrip"></div>
           </div>
           <div class="four-col" style="margin-bottom:16px" data-page-node-id="3CSIFMbBDHSCJG2QKPPkx3">
-            <div class="metric" data-page-node-id="jIyZfXnjF5MwBFJEjgdYFW"><small data-page-node-id="C9E8eBsa48LUG5EKoHCkpj">今日任务</small><b data-page-node-id="JUCdkISlIk3SubAByrl5pK">3</b></div><div class="metric" data-page-node-id="aqeZWV2kldmtoJWSAxKnhS"><small data-page-node-id="F4TS1AAPGylcEN39h1RSXi">本周完成</small><b data-page-node-id="DkkGXy2sp2cV8JgeZCQ52c">7 / 12</b></div><div class="metric" data-page-node-id="da9OnjD9a5BakFpzX3tEG2"><small data-page-node-id="tKq0JJScVrSiImLBIfNAQo">本周学习时长</small><b data-page-node-id="CAoAQsTxwfYNuu3thrKxAH">6.5 h</b></div><div class="metric" data-page-node-id="ktDzPbe6YiBCavBZvd6UlD"><small data-page-node-id="Zzb2OMlDzUW0RtX0kIRDxQ">连续打卡</small><b data-page-node-id="HtOQPXyqeSp3tAFHTfbfko"><span class="js-streak" data-page-node-id="rCEFTxfGyvEqHyIsEt4Wyz">11</span> 天</b></div>
+            <div class="metric" data-page-node-id="jIyZfXnjF5MwBFJEjgdYFW"><small data-page-node-id="C9E8eBsa48LUG5EKoHCkpj">今日任务</small><b id="planTaskToday" data-page-node-id="JUCdkISlIk3SubAByrl5pK"> 0</b></div><div class="metric" data-page-node-id="aqeZWV2kldmtoJWSAxKnhS"><small data-page-node-id="F4TS1AAPGylcEN39h1RSXi">本周完成</small><b id="planWeekDone" data-page-node-id="DkkGXy2sp2cV8JgeZCQ52c"> 0 / 0</b></div><div class="metric" data-page-node-id="da9OnjD9a5BakFpzX3tEG2"><small data-page-node-id="tKq0JJScVrSiImLBIfNAQo">本周学习时长</small><b id="planWeekHours" data-page-node-id="CAoAQsTxwfYNuu3thrKxAH"> 0 h</b></div><div class="metric" data-page-node-id="ktDzPbe6YiBCavBZvd6UlD"><small data-page-node-id="Zzb2OMlDzUW0RtX0kIRDxQ">连续打卡</small><b data-page-node-id="HtOQPXyqeSp3tAFHTfbfko"><span class="js-streak" data-page-node-id="rCEFTxfGyvEqHyIsEt4Wyz">11</span> 天</b></div>
           </div>
           <div class="card-head" style="margin-bottom:12px" data-page-node-id="iE2fRyf3WalPoXfCGIlMvZ"><div class="seg" data-page-node-id="aXifh8Gd6GY6Wphb331w49"><button class="active" data-page-node-id="IWs5ZUfsn3O6pYc3eLa1iY">周视图</button><button data-todo="月视图" data-page-node-id="HQ6BLnG8k9ZYpn0AUyq6V4">月视图</button><button data-todo="统计视图" data-page-node-id="vcJCNlBZt4plgrshd2gnCX">统计</button></div><span class="card-sub" data-page-node-id="Qs241mNYzt1F7Bn4AhDAgP">2026 年 12 月 7 日 — 12 月 13 日</span></div>
           <div class="stack" data-page-node-id="4EJ72cK3fKa9kqRzytTOH8">
-            <div class="card task" data-page-node-id="TkISZbEYFfZ0zrKFcv9XLf"><div class="card-head" style="margin-bottom:6px" data-page-node-id="ZKDKlgL99gEHs7JvKkm6Gw"><div data-page-node-id="7GXlWIgUlsHAPVUbkzuTIW"><h3 class="card-title" data-page-node-id="RjQacpA53QxCcxMBOvZlNT">言语理解 · 语句排序专项</h3><p class="card-sub" data-page-node-id="O1tC6Kg4kFsMYbcTiIZ4bQ">刷题 · 09:00 - 10:00 · 预估 60 分钟</p></div><span class="chip blue" data-page-node-id="LfTZhYtrSVFJCAYJucr3NH">进行中</span></div><div class="progress" data-page-node-id="r6Q6Eadh236CthvNLNRNAj"><i style="width:60%" data-page-node-id="iJN4dXYltqixBXMxIzIAJt"></i></div><div class="task-foot" data-page-node-id="w6AiPM62USAtkLY2Vi6xUT"><span data-page-node-id="IrhfSy34T19A9XSfp3l0u4">子任务 3 / 5 · 已做 30 题</span><button class="btn primary sm" data-go="s-runner" data-page-node-id="kcJ2S8nwBqcsKeBpqznmlO"><svg class="icon sm" data-page-node-id="R1C7jTDjttrAMBOatU6N4y"><use href="#i-play" data-page-node-id="3O9Ej0Z1iSKI18otaZam0K"/></svg>继续计时</button></div></div>
-            <div class="card task orange" data-page-node-id="RsoCe3NsRHsANXOGJCE58r"><div class="card-head" style="margin-bottom:6px" data-page-node-id="pBaPVxcLE0RdwVSTZOufeJ"><div data-page-node-id="2HY8tDzLboFQGJmrqakZDE"><h3 class="card-title" data-page-node-id="nRQILX5DEv66JdCjE6Lmqn">资料分析 · 增长率公式复盘</h3><p class="card-sub" data-page-node-id="4tk1bEYFHgLL6Et6uPgl89">专项学习 · 14:30 - 15:30 · 教材 / 网课</p></div><span class="chip amber" data-page-node-id="I520RTqDicPoPAPXrwz8JC">待开始</span></div><div class="progress" data-page-node-id="CwE7DXuNbVzr5v16GH1VdF"><i style="width:0%" data-page-node-id="g9DDhsvbMhx59IINIkp4jp"></i></div><div class="task-foot" data-page-node-id="MzI6SDPEtWFFWTdsVLXiSI"><span data-page-node-id="4v7GAQg7jGo78SZxwsO8pB">子任务 0 / 4 · 预估 60 分钟</span><button class="btn sm" data-todo="开始计时" data-page-node-id="LV6H81gknTzj89lSDsb00D"><svg class="icon sm" data-page-node-id="cY2DvhGbSJZmNijk3Egkec"><use href="#i-clock2" data-page-node-id="fk170vLooJtv0FwrTCI9Bx"/></svg>开始计时</button></div></div>
-            <div class="card task green" data-page-node-id="BDig61fEtcHGdr6UukFAEq"><div class="card-head" style="margin-bottom:6px" data-page-node-id="BUz2bt0qmIqqiqYOQzqw81"><div data-page-node-id="xGMcGoAYSjMKa4ZWnqwRVa"><h3 class="card-title" data-page-node-id="AdN2VdG1dO7ylwj1fR8kOE">判断推理 · 图推 50 题</h3><p class="card-sub" data-page-node-id="iAzdhDDSqKgZZvGTIUr1fY">刷题 · 已完成 20:10 · 用时 43 分钟</p></div><span class="chip green" data-page-node-id="pwvE0cihwaWVms17hzDK0m">已完成</span></div><div class="progress" data-page-node-id="FnHF8sDrvl7HgEJEJh7j8f"><i style="width:100%" data-page-node-id="nKzbzrcTkQu4ANsEZvJweF"></i></div><div class="task-foot" data-page-node-id="RgGt7UdmXZ3cC9z4EzdA6Q"><span data-page-node-id="HDNbJBkj2AxCh9ZVCmpUtc">正确率 86% · 50 / 50 题</span><button class="btn sm" data-go="s-record" data-page-node-id="0sGSm8DqoBhxIvURtjYepl">查看记录</button></div></div>
+            <div id="planTaskList"></div>
           </div>
         </section>
 
@@ -1365,7 +1365,7 @@
             </div>
             <div class="card" data-page-node-id="WIYC2b9RETUKQhV27pKI2U">
               <div class="card-head" data-page-node-id="FNnGRPc0onU6QUy8QrnvBT"><h3 class="card-title" data-page-node-id="cJKGrOq7Ry0vxWoEbOnkYn">组卷预览</h3><span class="chip blue" data-page-node-id="hhI72OGy43bfmB80H6OHS2">全真模拟</span></div>
-              <div class="stat-line" data-page-node-id="KWhN4nk3pe2KIF3FmMitrl"><small data-page-node-id="HNPZeypYKAnGuB1B0Z9OfK">题目数量</small><b data-page-node-id="iW3QkgIyxtBP54JAo33bcT">100 题</b></div><div class="stat-line" data-page-node-id="Z5oL82Wd6ChMlKgRP58QA3"><small data-page-node-id="1HgoZ6ZLiJzWuOTn1QRr9O">预计用时</small><b data-page-node-id="BenMKjeKOq5EbUmcYjCgS8">120 分钟</b></div><div class="stat-line" data-page-node-id="igAGwx4cuEy9hpBRtduJ7K"><small data-page-node-id="Lt79OZ3o3G2NwYxq0v0cG6">模块分布</small><b data-page-node-id="ITNbNAb1pLilysF7svpG9k">常识 15 · 言语 30 · 判断 30 · 数量 10 · 资料 15</b></div><div class="stat-line" data-page-node-id="go6Fs8rxmk6ZjS6a4my525"><small data-page-node-id="sqIM0JE7A6sptreWbY590B">题目来源</small><b data-page-node-id="O3GXzPOw7GihmxNWw5SnZ6">本地题库 2,486 题</b></div>
+              <div class="stat-line" data-page-node-id="KWhN4nk3pe2KIF3FmMitrl"><small data-page-node-id="HNPZeypYKAnGuB1B0Z9OfK">题目数量</small><b id="composeCount">按真实题库</b></div><div class="stat-line" data-page-node-id="Z5oL82Wd6ChMlKgRP58QA3"><small data-page-node-id="1HgoZ6ZLiJzWuOTn1QRr9O">预计用时</small><b id="composeTime">按实际答题计时</b></div><div class="stat-line" data-page-node-id="igAGwx4cuEy9hpBRtduJ7K"><small data-page-node-id="Lt79OZ3o3G2NwYxq0v0cG6">模块分布</small><b id="composeMods">按真实题库统计</b></div><div class="stat-line" data-page-node-id="go6Fs8rxmk6ZjS6a4my525"><small data-page-node-id="sqIM0JE7A6sptreWbY590B">题目来源</small><b id="composeSource">本地真题</b></div>
               <button class="btn primary" style="width:100%;justify-content:center;margin-top:18px" data-go="s-runner" data-page-node-id="Tu0vfs6ik4hgqAKX1hj26y"><svg class="icon sm" data-page-node-id="SR5XWtZ9dxijvRDYXPBPNd"><use href="#i-play" data-page-node-id="yew49yIcreiSc6M2OCgHkQ"/></svg>生成并刷题</button>
             </div>
           </div>
@@ -1387,46 +1387,25 @@
 
             <div class="record-view" data-rview="practice" data-page-node-id="ct7qcLvNzkoc3Sdc4vXQ9A">
               <div class="record-subtabs" id="recordSubTabs" data-page-node-id="MACoGAHdllLZFk1jwZ01j4">
-                <button class="active" data-rsub="special" data-page-node-id="kOmnSpvq7esR33v6H4YZaq">专项</button>
+                <button class="active" data-rsub="all">全部</button>
+                <button data-rsub="special" data-page-node-id="kOmnSpvq7esR33v6H4YZaq">专项</button>
                 <button data-rsub="paper" data-page-node-id="SDlqxwEMSjPQWh5um5Ffhw">试卷</button>
               </div>
               <div class="record-filters" data-page-node-id="KdwLUEJ38PVshrHYmo3so5">
                 <button data-filter="time" data-page-node-id="I9Aj8vK87jei1nnGAK2Ilh">全部时间 ▾</button>
                 <button data-filter="status" data-page-node-id="NW3EO9cU2WEisBVS6jswky">全部状态 ▾</button>
               </div>
-              <div class="record-list" id="recordPracticeList" data-page-node-id="vQpw1GdI3D69uT4XxZQMFK">
-                <div class="record-card" data-sub="special" data-status="未完成" data-recent="1" data-page-node-id="Hnhi1zcxHRdBQ8NtEIEm38"><span class="play" data-page-node-id="DSmlQ4HKoEZ4bozSmkPZEv"><svg class="icon sm" data-page-node-id="ngbjPfhcMBnLg5NOrbJ6wO"><use href="#i-play" data-page-node-id="ABefFrgyadinft2kwf7xNI"/></svg></span><div class="body" data-page-node-id="qN3DfBD8CJKsupUH1fzP6m"><b data-page-node-id="kYVzOcz8FPXxAZoj1C93x7">快速智能练习</b><div class="meta" data-page-node-id="1sj1BqRrFOKhAF93msD6Wp"><svg class="icon sm star" data-page-node-id="4qcikh5IyjdMCJTcOdMoqB"><use href="#i-star" data-page-node-id="kMrK3UWOinuexKve7G2PXk"/></svg>难度 4.5 <span data-page-node-id="gHDhKAfuwMMFc87yFedtcP">·</span> 2026.12.08</div></div><span class="status" data-page-node-id="qk0yGfTlEX6DnZQTMvtOeY">未完成</span></div>
-                <div class="record-card" data-sub="special" data-status="未完成" data-recent="1" data-page-node-id="RX6K01q6zYjUPs5H5ZCzAM"><span class="play" data-page-node-id="FcxnFlErtTSqq1ndAbwUYt"><svg class="icon sm" data-page-node-id="BULHDgBHUcAJ3LbXV1ZV0a"><use href="#i-play" data-page-node-id="BEXAIKCLDKaskl3pwKU7hp"/></svg></span><div class="body" data-page-node-id="o1AXnnXQ1NzEndVret90lk"><b data-page-node-id="xMPEtqiWbkFHoG7xx35NW4">专项智能练习（新思想）</b><div class="meta" data-page-node-id="iBhHRXHXGQlBdUadvWNMqV"><svg class="icon sm star" data-page-node-id="luu3tS852kMNiiOyDoeDGK"><use href="#i-star" data-page-node-id="bzSAeARvEPYDlyEKQoEtcB"/></svg>难度 3.9 <span data-page-node-id="3foStnbeTzEpyE8OwGOkfB">·</span> 2026.12.07</div></div><span class="status" data-page-node-id="vbDGhOCZx2emmqmGhs72eu">未完成</span></div>
-                <div class="record-card" data-sub="special" data-status="未完成" data-recent="0" data-page-node-id="knGsyppYFDgQeAbtzIdLNo"><span class="play" data-page-node-id="JsTEDi2hWeB0KJvC4ppD0s"><svg class="icon sm" data-page-node-id="3AmipqG4Rmyzb5fSD9bdMz"><use href="#i-play" data-page-node-id="jMY7mxncsvU3ddUy5lAKB7"/></svg></span><div class="body" data-page-node-id="spDhgdkHXlrTxMMxAk5UAW"><b data-page-node-id="z6rfVoHlNDFvNXvUM2kHkh">快速智能练习</b><div class="meta" data-page-node-id="8Sor6yTqY9hrpyA1klhBa5"><svg class="icon sm star" data-page-node-id="gBygQP40mjKWpLP4Js5NFF"><use href="#i-star" data-page-node-id="TT4OfuGQFI8VPBLdLuq2Al"/></svg>难度 4.5 <span data-page-node-id="QPEsnNQOdmhEig06UidelD">·</span> 2026.12.02</div></div><span class="status" data-page-node-id="AEHjG2GAKC8nJ6mc784RPv">未完成</span></div>
-                <div class="record-card" data-sub="special" data-status="未完成" data-recent="0" data-page-node-id="fgWt0qF1he6boBDXK51H7v"><span class="play" data-page-node-id="Axs5cJwApUD5YHk17zdg4X"><svg class="icon sm" data-page-node-id="90Fhp8xhQdWQOEY3Cvyssh"><use href="#i-play" data-page-node-id="v1MtKX1aTFdRVpMnCaK6oR"/></svg></span><div class="body" data-page-node-id="T5TbvkQoyelVqu5DBs1vbY"><b data-page-node-id="3VItZnDtVqZVdqpI9Dv9j3">专项智能练习（最大值问题）</b><div class="meta" data-page-node-id="5RHXqC8nQmPxj4LnEaEynn"><svg class="icon sm star" data-page-node-id="SSCrrbDaMlJlc5JfYXwF0h"><use href="#i-star" data-page-node-id="BH9QXNGrdq0pXGXyBMIcE7"/></svg>难度 4.3 <span data-page-node-id="dN8A0sBr8DhaeotL3wkAaa">·</span> 2026.12.01</div></div><span class="status" data-page-node-id="FocBkAZeuQRUWJQ0jpUrRC">未完成</span></div>
-                <div class="record-card" data-sub="special" data-status="未完成" data-recent="0" data-page-node-id="v8gKEPyAVho2Yo3arhAx7N"><span class="play" data-page-node-id="1z5bV1H5IrYnq8CKblBbF0"><svg class="icon sm" data-page-node-id="9onbHorsfs299na2khBHP4"><use href="#i-play" data-page-node-id="WJ5NagcypPFViuMYfTiHpq"/></svg></span><div class="body" data-page-node-id="QD9imZhnh1Fch5hVJZrLiH"><b data-page-node-id="jcxJ6GZ9lh52TTcTSrtKGC">快速智能练习</b><div class="meta" data-page-node-id="8bxDCCkkiB0htsIG2Smzqo"><svg class="icon sm star" data-page-node-id="lfvz9K5UfEYHBo4nB1F2Lz"><use href="#i-star" data-page-node-id="rjBGJEJ0nSAC5xCtnuDAvE"/></svg>难度 4.1 <span data-page-node-id="GpkNEhjZS9HnAbfX7Pt6LB">·</span> 2026.12.01</div></div><span class="status" data-page-node-id="8bEZE5KGWykVzfLIp0NcCX">未完成</span></div>
-                <div class="record-card" data-sub="special" data-status="已完成" data-recent="0" data-page-node-id="hX4RDxecSOjXzpduIWQiQq"><span class="play" data-page-node-id="tfaWe03xzwM3GZ2EF38KGA"><svg class="icon sm" data-page-node-id="W8JNDzCM3Ha8r26FOKnxZR"><use href="#i-play" data-page-node-id="u8v661yEzVedQi5PSNvqBj"/></svg></span><div class="body" data-page-node-id="FxCTwkVuWKdqA5rw0v4YzE"><b data-page-node-id="O8hMVXgoMb2qY5FWawEVRB">专项智能练习（图形推理）</b><div class="meta" data-page-node-id="YuPDoXOQO0SRo1iOhyOe4V"><svg class="icon sm star" data-page-node-id="AWE8LvBrQcmoqM9ECJBRfi"><use href="#i-star" data-page-node-id="JPFHNLkQc7XNbTHXDKjCno"/></svg>难度 5.0 <span data-page-node-id="Bx4bffCbAXvV76Hew5iTK8">·</span> 2026.11.27</div></div><span class="status done" data-page-node-id="H2SnIZAeqX3OPgfAeIKsxQ">已完成</span></div>
-                <div class="record-card" data-sub="paper" data-status="已完成" data-recent="0" hidden data-page-node-id="rw1EgRP1UfBfHhF9GC28pU"><span class="play" data-page-node-id="q4ZswhwxLq6g207Ex1iRc8"><svg class="icon sm" data-page-node-id="CGQLf5sctrMvLZSxIKKuXh"><use href="#i-play" data-page-node-id="hhzsE6EbipBf8ouqbN9dQ4"/></svg></span><div class="body" data-page-node-id="dgrlalE06ju9SiT5RI4Wyl"><b data-page-node-id="Exi0wdFEV6YklhAc8yDELs">2022年云南公务员录用考试《行测》题（网友回忆版）</b><div class="meta" data-page-node-id="5VY51uvt1y5PvOQfzzKdZR"><svg class="icon sm star" data-page-node-id="itTomrZF5RDBLveuy5vITh"><use href="#i-star" data-page-node-id="ZwiFARDfbd9zTzQlKZDH4x"/></svg>难度 4.5 <span data-page-node-id="0tGfLHw8oymTfiJAhvbHRr">·</span> 2026.12.05</div></div><span class="status done" data-page-node-id="YV7qh1OurtmbElphiKQLCm">已完成</span></div>
-                <div class="record-card" data-sub="paper" data-status="已完成" data-recent="0" hidden data-page-node-id="kjYEfmPajcgqy4sasjx3PQ"><span class="play" data-page-node-id="5QB9CIpiEQZf2TLHXbHAGY"><svg class="icon sm" data-page-node-id="RwXLvakr6YP4eBCOYFQB3s"><use href="#i-play" data-page-node-id="nU1F7UTCBu058QeaLd1SjB"/></svg></span><div class="body" data-page-node-id="ChnNCPwDWAgX7yVDWKxDBf"><b data-page-node-id="Ys7POeqCZTjbEAZHBYZ5kK">2025年深圳市考公务员录用考试《行测》试题（网友回忆版）</b><div class="meta" data-page-node-id="oZ4zo2L3waHsER96R2IhUo"><svg class="icon sm star" data-page-node-id="cO94WSTIxmOdRLZdrVitZO"><use href="#i-star" data-page-node-id="wTYBKylU2joqLHDUYBtYI9"/></svg>难度 4.5 <span data-page-node-id="7krgEm2dVaNbUWEuEfWhuk">·</span> 2026.12.05</div></div><span class="status done" data-page-node-id="loBNbj5GPLM2KYgUwnlMf3">已完成</span></div>
-                <div class="record-card" data-sub="paper" data-status="未完成" data-recent="0" hidden data-page-node-id="z1UnWTtPYpQabdIkdRACNx"><span class="play" data-page-node-id="mjDKUljbQX8TjZK2OyoXNZ"><svg class="icon sm" data-page-node-id="oLtsHlwni7mt0dEA2SJPZI"><use href="#i-play" data-page-node-id="Fe5hd3vakWQJtjFB59NMAT"/></svg></span><div class="body" data-page-node-id="iDgkJLtVN2ENFf9gSzLyhd"><b data-page-node-id="BH700RSFQ3FjAoR78yMvHj">2024 年国家公务员考试行测真题</b><div class="meta" data-page-node-id="QfGnQQTvQVMziGVwDDaiJD"><svg class="icon sm star" data-page-node-id="x0PuuxWOaBguEauJCprLai"><use href="#i-star" data-page-node-id="wR92Hmu8YHmYBIsA0v2FqB"/></svg>难度 4.6 <span data-page-node-id="GHJ1v5DNq4eEH7GA5xhTF3">·</span> 2026.12.03</div></div><span class="status" data-page-node-id="KF65Jzd7avWZmj9tenwRKD">未完成</span></div>
-                <div class="record-card" data-sub="paper" data-status="未完成" data-recent="0" hidden data-page-node-id="LtzmQP3WcbHh4HOBi8DJky"><span class="play" data-page-node-id="SdgVLQTTDQMFjr8Fw42wMu"><svg class="icon sm" data-page-node-id="VuCa5iiW1r5AklIDZ9UahM"><use href="#i-play" data-page-node-id="lisJQnfdhm5E7OW4ANToAg"/></svg></span><div class="body" data-page-node-id="k4VdatHZduej5Q8imN3ubN"><b data-page-node-id="3lHKrzIaCzqtaCmz3VHMrJ">2023 年云南省考行测真题</b><div class="meta" data-page-node-id="CjlbGNvo1dEzOZ4QPDmv90"><svg class="icon sm star" data-page-node-id="egE9jZpGCFBclDCOJxfzWo"><use href="#i-star" data-page-node-id="jN2EiKxqxX9ybWDXTf4l7H"/></svg>难度 4.2 <span data-page-node-id="j4EyxQxeaWEVd0ixsTNqvZ">·</span> 2026.11.30</div></div><span class="status" data-page-node-id="lq9PpAONhlZofPRvv1uJJ0">未完成</span></div>
+              <div class="record-list" id="recordPracticeList" data-page-node-id="vQpw1GdI3D69uT4XxZQMFK"></div>
+              <div class="record-view" data-rview="fav" hidden>
+                <div class="record-list"></div>
               </div>
-            </div>
-
-            <div class="record-view" data-rview="fav" hidden data-page-node-id="WLC7RCT9gypCEgS1lStfsu">
-              <div class="record-list" data-page-node-id="vtqak9UA50q1o34dBsBPOk">
-                <div class="record-card" data-page-node-id="VFrXKA0VKtZVHAdYHlnAir"><span class="play" data-page-node-id="5lp4gKgybZ8WJ1mRxH40IE"><svg class="icon sm" data-page-node-id="tySDGR9N2EYioHt0QMtxnH"><use href="#i-star" data-page-node-id="eiHBpYFGDMO8CttaVwd2bz"/></svg></span><div class="body" data-page-node-id="5sgjJROFAmNKFPo9APjpqo"><b data-page-node-id="gFzn9qvkdGomHQ4vF9w12a">言语理解 · 语句排序</b><div class="meta" data-page-node-id="7wda0BVImU509BWHKJOxpy"><svg class="icon sm star" data-page-node-id="fl9eChb1YGbp5SaoxD8dAs"><use href="#i-star" data-page-node-id="wsG6GrrDficZeOgvKKWJXp"/></svg>难度 4.2 <span data-page-node-id="9oEZDk9JYqf11DrQbxIE49">·</span> 收藏于 2026.12.07</div></div><span class="status" data-page-node-id="OOVAo41drBno4s8eYTnHA1">已收藏</span></div>
-                <div class="record-card" data-page-node-id="KeBkbEodcddlAeWMUc9OWj"><span class="play" data-page-node-id="mweoFTJjDeFzStJmsGU59z"><svg class="icon sm" data-page-node-id="65Dn1ioXcNbpj4mvEYJt8r"><use href="#i-star" data-page-node-id="TpYhkTiimCYqfKrLX4WkDJ"/></svg></span><div class="body" data-page-node-id="iKRyAaLEbKbXGMGE9Lf6Tc"><b data-page-node-id="LqBbCfMuH7q1b8FyOtFM0H">资料分析 · 混合增长率判断</b><div class="meta" data-page-node-id="RCCOAQo1fABCEAVUbCOqLI"><svg class="icon sm star" data-page-node-id="Nw9TG0o3oouW4OyBeY0VLe"><use href="#i-star" data-page-node-id="QREeuKAmmT26YpvgFYNUrc"/></svg>难度 4.4 <span data-page-node-id="dSNGgjvm6kGFfFvpI78Ajz">·</span> 收藏于 2026.12.05</div></div><span class="status" data-page-node-id="bifxvzUzyiPIKqcJT3asGg">已收藏</span></div>
-                <div class="record-card" data-page-node-id="zU57HhTPO7KA19lMumF19E"><span class="play" data-page-node-id="6NsocQm6yExSXEIgiLl9x8"><svg class="icon sm" data-page-node-id="IHD8xZhRsnsH6imM8y5bu9"><use href="#i-star" data-page-node-id="HFG1vjgb8F3h5sskLuDlIb"/></svg></span><div class="body" data-page-node-id="KWYTwRnWaQW0a1HfbhEfGf"><b data-page-node-id="kjlGplGJOckasFIlvAUHIA">判断推理 · 定义判断</b><div class="meta" data-page-node-id="IaGi2UqCsKF3xJWPyzeigS"><svg class="icon sm star" data-page-node-id="HgybI8TMU4Ltf8b6CRcdiQ"><use href="#i-star" data-page-node-id="shVH0OJZD1AXrIc9S4hQDc"/></svg>难度 3.8 <span data-page-node-id="NsFExju043uc3hKkQJIk3F">·</span> 收藏于 2026.12.01</div></div><span class="status" data-page-node-id="cSeyH1gJzOwJtBra9YuvbQ">已收藏</span></div>
+              <div class="record-view" data-rview="dispute" hidden>
+                <div class="record-list"></div>
               </div>
-            </div>
-
-            <div class="record-view" data-rview="dispute" hidden data-page-node-id="G5izB8LzQQmDRYqBxEartt">
-              <div class="record-list" data-page-node-id="BICM4pex7rlBVkV7r5TgoA">
-                <div class="record-card" data-page-node-id="jWkwODBW9YjR3iaDL95uJu"><span class="play" data-page-node-id="GF5de4IYiOxiVQ10L9CQqY"><svg class="icon sm" data-page-node-id="8VLVk5BMNBNepsz4tzIjFq"><use href="#i-target" data-page-node-id="ztNTofcD9DGrE9MonuWGgJ"/></svg></span><div class="body" data-page-node-id="DUlWL4qpHHSyff9iUEEDnA"><b data-page-node-id="DXEyemY25JoMzEBxv8e7Q2">数量关系 · 工程问题（答案争议）</b><div class="meta" data-page-node-id="yKvVxd90N3cY4yjOS22AGw">争议来源：网友回忆版 · 2026.12.06</div></div><span class="status" data-page-node-id="mGuwCyiVsQntuZxBE3il3l">待仲裁</span></div>
-                <div class="record-card" data-page-node-id="mSGBrWH3ZzCaeZJMULoevA"><span class="play" data-page-node-id="hJzTapH5uhqfMATCXOwKKx"><svg class="icon sm" data-page-node-id="06N6CJemfEgisBDSlgAQ1e"><use href="#i-target" data-page-node-id="xSnpYRHsfjiL3nPbm9esXI"/></svg></span><div class="body" data-page-node-id="2J3tVxexpuF6uBShk2J4H6"><b data-page-node-id="ZibMGVFdNxMuCqY6DZ1SMh">常识判断 · 法律条文（选项争议）</b><div class="meta" data-page-node-id="szkOvtkxiKuiFKzjfaL7wx">争议来源：机构解析不一致 · 2026.12.04</div></div><span class="status" data-page-node-id="rADkmJNeEKdJl341Gk8Jfm">待仲裁</span></div>
-                <div class="record-card" data-page-node-id="W1fLdnAreB74R9yfg2ZKFV"><span class="play" data-page-node-id="XbzoMMXJppiTpYCL8Ki9AK"><svg class="icon sm" data-page-node-id="XrXGrXFNzjvQpVJ1GL74nK"><use href="#i-target" data-page-node-id="ijX4Cw5P0LENBzCWWLuUFM"/></svg></span><div class="body" data-page-node-id="9dmCgUv8tCC5UYNKzbNLGY"><b data-page-node-id="kcrLQw74hC59VtS9sT41pJ">言语理解 · 实词填空（答案争议）</b><div class="meta" data-page-node-id="8elFTxHzdAgynUUBCKUUM7">争议来源：网友回忆版 · 2026.11.29</div></div><span class="status done" data-page-node-id="Zr7aQdYchZGFCLW4LN6EOh">已裁定</span></div>
+              <div class="rec-batch-bar" id="recBatchBar">
+                <button class="rec-batch-side" id="recSelectAll"><span class="rec-check" id="recAllCheck"></span><span>全选</span></button>
+                <button class="rec-batch-side rec-batch-del" id="recBatchDel"><svg class="icon sm"><use href="#i-trash"/></svg><span id="recBatchDelText">删除 (0)</span></button>
               </div>
-            </div>
-          <div class="rec-batch-bar" id="recBatchBar">
-            <button class="rec-batch-side" id="recSelectAll"><span class="rec-check" id="recAllCheck"></span><span>全选</span></button>
-            <button class="rec-batch-side rec-batch-del" id="recBatchDel"><svg class="icon sm"><use href="#i-trash"/></svg><span id="recBatchDelText">删除 (0)</span></button>
-          </div>
           </div>
         </section>
 
@@ -1481,7 +1460,7 @@
   var tabs = document.querySelectorAll('#tabs button')
   var toast = document.getElementById('toast')
   var toastTimer = null
-  var recordState = { tab: 'practice', sub: 'special', time: '全部时间', status: '全部状态' }
+  var recordState = { tab: 'practice', sub: 'all', time: '全部时间', status: '全部状态' }
   var practiceRecords = []
   var recordEditId = null
   var recordEditMode = false
@@ -1494,19 +1473,6 @@
   function loadPracticeRecords() {
     try { practiceRecords = JSON.parse(localStorage.getItem('xingce-practice-records') || '[]') } catch (e) { practiceRecords = [] }
     try { practiceDeleted = JSON.parse(localStorage.getItem(PR_DEL_KEY) || '[]') } catch (e) { practiceDeleted = [] }
-    var today = new Date(); today.setHours(12, 0, 0, 0)
-    var yesterday = new Date(today); yesterday.setDate(today.getDate() - 1)
-    var prev = new Date(today); prev.setDate(today.getDate() - 12)
-    var seed = [
-      { id: 'seed-1', title: '快速智能练习', sub: 'special', status: '未完成', date: fmtDate(today), recent: 1, difficulty: '4.5' },
-      { id: 'seed-2', title: '专项智能练习（新思想）', sub: 'special', status: '未完成', date: fmtDate(yesterday), recent: 1, difficulty: '3.9' },
-      { id: 'seed-3', title: '专项智能练习（图形推理）', sub: 'special', status: '已完成', date: fmtDate(prev), recent: 0, difficulty: '5.0' }
-    ]
-    seed.forEach(function (r) {
-      if (practiceDeleted.indexOf(r.id) >= 0) return // 已删除的内置记录不再复活
-      var ex = practiceRecords.find(function (p) { return p.id === r.id })
-      if (ex) { ex.date = r.date } else { practiceRecords.push(r) }
-    })
     savePracticeRecords()
     renderPracticeRecords()
   }
@@ -1516,7 +1482,7 @@
   function pushPracticeRecord(set, c) {
     var now = new Date()
     var date = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0')
-    var rec = { id: 'pr-' + now.getTime(), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
+    var rec = { id: 'pr-' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
     if (runnerState.todayDrill && eb.drillIds && eb.drillIds.length) { rec.pendingReview = true; rec.reviewIds = eb.drillIds.slice() }
     runnerState.todayDrill = false
     practiceRecords.unshift(rec)
@@ -1538,11 +1504,12 @@
     applyRecordFilters()
     refreshRecBatchBar()
   }
+    if (typeof renderRealHome === 'function') renderRealHome()
   function refreshRecBatchBar() {
     var all = document.getElementById('recBatchBar')
     if (!all) return
     // 仅统计当前练习视图、且通过筛选可见的记录
-    var visible = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden })
+    var visible = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden && getComputedStyle(c).display !== 'none' })
     var selN = visible.filter(function (c) { return recordSelected[c.dataset.recordId] }).length
     var allSel = visible.length > 0 && selN === visible.length
     var ac = document.getElementById('recAllCheck')
@@ -1552,7 +1519,7 @@
   }
   function setAllRecordsSelected(on) {
     Array.prototype.forEach.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) {
-      if (c.hidden) return
+      if (c.hidden || getComputedStyle(c).display === 'none') return
       if (on) recordSelected[c.dataset.recordId] = true
       else delete recordSelected[c.dataset.recordId]
     })
@@ -1645,45 +1612,37 @@
   }
 
   /* 近5年题型专项：模块/题型映射 + 考试/年份/省份筛选联动 */
-  var typeModules = [
-    { key: 'zhengzhi', name: '政治理论', types: [['党的创新理论', 520], ['时政热点', 468], ['马克思主义哲学', 312], ['党史党建', 286], ['政策法规', 244]] },
-    { key: 'changshi', name: '常识', types: [['法律常识', 612], ['政治常识', 486], ['经济常识', 398], ['科技常识', 524], ['人文历史', 452], ['地理国情', 308]] },
-    { key: 'yuyan', name: '言语理解', types: [['逻辑填空', 1284], ['中心理解', 968], ['标题拟定', 412], ['下文推断', 356], ['语句排序', 528], ['语句填入', 476]] },
-    { key: 'shuliang', name: '数量关系', types: [['数学运算', 864], ['数字推理', 286], ['工程问题', 342], ['行程问题', 298], ['排列组合', 226], ['经济利润', 184]] },
-    { key: 'panduan', name: '判断推理', types: [['图形推理', 742], ['定义判断', 586], ['类比推理', 498], ['逻辑判断', 624], ['空间重构', 214], ['加强削弱', 356]] },
-    { key: 'ziliao', name: '资料分析', types: [['增长率', 682], ['增长量', 514], ['比重', 468], ['平均数', 326], ['倍数', 214], ['综合材料', 198]] }
-  ]
+  var typeModules = [] // 由下方 REAL_SETS 真实题库动态构建
   var typeState = { module: 'yuyan', exam: 'shengkao', region: '推荐', year: '推荐' }
   /* 地区/年份直接复用历年真题的 BANK_REGIONS / BANK_YEARS（真题块 var 已提升，调用时已赋值） */
-  var examFactor = { 'shengkao': 1, 'guokao': .9 }
   var typeExamName = { 'shengkao': '省考', 'guokao': '国考' }
   function typeRegionOptions() {
-    return typeState.exam === 'guokao' ? ['推荐', '国家'] : ['推荐'].concat(BANK_REGIONS.filter(function (r) { return r !== '国家' && r !== '推荐' }))
+    return typeState.exam === 'guokao' ? ['推荐'] : typeRegionOptions()
   }
-  function typeRegionFactor(region) {
-    if (region === '推荐') return 1
-    var i = BANK_REGIONS.indexOf(region)
-    return .08 + ((i < 0 ? 0 : i) % 6) * .03
+  function typeRegionOptions() {
+    var rs = []
+    REAL_SETS.forEach(function (st) { if (st.region && rs.indexOf(st.region) < 0) rs.push(st.region) })
+    return ['推荐'].concat(rs)
   }
   function typeAvailableYears(region) {
-    if (region === '推荐' || region === '国家') return ['2026', '2025', '2024', '2023', '2022']
-    if (region === '云南省') return ['2025', '2024', '2023', '2022']
-    var i = BANK_REGIONS.indexOf(region)
-    var start = i < 0 ? 0 : i % 3
-    return ['2026', '2025', '2024', '2023', '2022', '2021'].filter(function (_, k) { return (k + start) % 3 !== 0 })
-  }
-  function typeYearFactor(year) {
-    var f = { '推荐': 1, '2027': .12, '2026': .22, '2025': .23, '2024': .22, '2023': .21, '2022': .19, '2021': .16, '2020': .14, '2019': .12, '2018': .10, '2017': .08 }
-    return f[year] || .1
+    var ys = []
+    REAL_SETS.forEach(function (st) { if ((region === '推荐' || st.region === region) && ys.indexOf(st.year) < 0) ys.push(st.year) })
+    return ['推荐'].concat(ys.sort().reverse())
   }
   function typeCount(name, base) {
-    if (typeState.exam === 'guokao' && (name === '数字推理' || name === '政策法规')) return 0
-    var c = Math.round(base * examFactor[typeState.exam] * typeRegionFactor(typeState.region) * typeYearFactor(typeState.year))
-    return c < 1 ? 0 : c
+    var n = 0
+    REAL_SETS.forEach(function (st) {
+      if (typeState.exam === 'guokao') return
+      if (typeState.region !== '推荐' && st.region !== typeState.region) return
+      if (typeState.year !== '推荐' && st.year !== typeState.year) return
+      st.questions.forEach(function (q) { if ((q.subModule || '未分类') === name) n++ })
+    })
+    return n
   }
   function renderTypeFilters() {
     var examSeg = document.getElementById('typeExamSeg')
     if (examSeg) examSeg.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b.dataset.typeExam === typeState.exam) })
+    if (typeRegionOptions().indexOf(typeState.region) < 0) typeState.region = '推荐'
     var years = typeAvailableYears(typeState.region)
     var regionSel = document.querySelector('[data-type-filter="region"]')
     if (regionSel) {
@@ -1722,6 +1681,23 @@
   }
   /* 历年真题：与 Web 端同源的题目数据（officialBank.json 按 Web 规则聚合） */
   var REAL_SETS = JSON.parse(document.getElementById('realSetsData').textContent)
+  var TYPE_KEY_OF = { '政治理论': 'zhengzhi', '常识': 'changshi', '言语理解': 'yuyan', '数量关系': 'shuliang', '判断推理': 'panduan', '资料分析': 'ziliao' }
+  function buildTypeModules() {
+    var map = {}
+    REAL_SETS.forEach(function (st) {
+      st.questions.forEach(function (q) {
+        var key = TYPE_KEY_OF[q.module] || 'changshi'
+        if (!map[key]) map[key] = { key: key, name: q.module, types: {} }
+        var nm = q.subModule || '未分类'
+        map[key].types[nm] = (map[key].types[nm] || 0) + 1
+      })
+    })
+    typeModules = Object.keys(map).map(function (k) {
+      var t = map[k].types
+      return { key: k, name: map[k].name, types: Object.keys(t).sort(function (a, b) { return t[b] - t[a] }).map(function (n) { return [n, t[n]] }) }
+    })
+  }
+  buildTypeModules()
   var IMAGE_BANK = JSON.parse(document.getElementById('materialImagesData').textContent)
   var BANK_REGIONS = ['推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江', '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省', '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省', '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警']
   var BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
@@ -2324,15 +2300,6 @@
   function dKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
   function loadCheckins() {
     try { checkins = JSON.parse(localStorage.getItem(CHECKIN_KEY) || 'null') || {} } catch (e) { checkins = {} }
-    var ym = dKey(TODAY).slice(0, 8)
-    var has = Object.keys(checkins).some(function (k) { return k.indexOf(ym) === 0 })
-    if (!has) {
-      var misses = [3, 9, 15, 21, 27].filter(function (x) { return x <= TODAY.getDate() - 2 })
-      for (var i = 1; i < TODAY.getDate(); i++) {
-        if (misses.indexOf(i) < 0) { var d = new Date(TODAY); d.setDate(i); checkins[dKey(d)] = 1 }
-      }
-      saveCheckins()
-    }
   }
   function saveCheckins() { try { localStorage.setItem(CHECKIN_KEY, JSON.stringify(checkins)) } catch (e) {} }
   function checkedToday() { return !!checkins[dKey(TODAY)] }
@@ -2364,7 +2331,7 @@
     document.getElementById('heroStreak').textContent = streak
     document.querySelectorAll('.js-streak').forEach(function (el) { el.textContent = streak })
     document.getElementById('monthCheckins').textContent = monthN
-    document.getElementById('totalCheckins').textContent = 108 + monthN
+    document.getElementById('totalCheckins').textContent = Object.keys(checkins).length
     var btn = document.getElementById('checkinBtn')
     btn.classList.toggle('done', checkedToday())
     btn.setAttribute('aria-pressed', checkedToday() ? 'true' : 'false')
@@ -2392,32 +2359,10 @@
     m4: { name: '判断推理', short: '判断', v: '--eb-m4' },
     m5: { name: '资料分析', short: '资料', v: '--eb-m5' }
   }
-  var EB_WRONGS = ['知识点盲区', '审题失误', '计算失误', '时间不足', '选项混淆']
-  var EB_SEED = [
-    {"id":1,"module":"m1","stem":"根据我国宪法规定，下列说法正确的是：","opt":["中央军事委员会实行委员长负责制","上级人民法院领导下级人民法院的审判工作","省人民政府对省人民代表大会负责并报告工作","县人民代表大会有权撤销镇人民政府不适当的决定"],"ans":"C","my":"B","embed":"","tip":"宪法第110条规定，地方各级人民政府对本级人民代表大会负责并报告工作，故C正确。A错在中央军事委员会实行主席负责制而非委员长负责制；B错在上级人民法院对下级人民法院的审判工作是监督关系而非领导关系；D错在县人大无权撤销镇政府的决定，有权撤销本级政府不适当决定的是县级以上人大常委会。（真题来源：四海公考2026下半年一期行测套题1 · 第21题 · 官方答案）","tag":"宪法·国家机构","wrong":"知识点盲区","sec":105,"sec_target":90,"level":1,"archived":false,"date":"","times":0,"stage":0,"dueIn":0,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":2,"module":"m2","stem":"借潮玩概念推出“图书盲盒”,买到什么书全靠碰运气；主播叫卖“1元图书”,直播带货击穿底价近期，图书出版行业就像大海的波涛一样，推出____的销售“新玩法”,引发不少争议。有人点赞是行业突围创新，可以产生预期积极效果，但也有人持反对看法，甚至将其批评为____0 依次填入画横线部分最恰当的一项是：","opt":["层出不穷 饮鸩止渴","遍地开花 过犹不及","别具一格 揠苗助长","司空见惯 鼠目寸光"],"ans":"A","my":"D","embed":"","tip":"第一空由\"就像大海的波涛一样\"可知强调新玩法接连不断涌现，\"层出不穷\"贴切。第二空批评者认为低价带货是损害行业长远利益的短视行为，\"饮鸩止渴\"比喻为解一时之急而遗患无穷，契合\"击穿底价\"的批评语境；\"过犹不及\"\"揠苗助长\"侧重点不同。故选 A。（真题来源：四海公考2026下半年一期行测套题1 · 第38题 · 官方答案）","tag":"实词辨析","wrong":"审题失误","sec":112,"sec_target":90,"level":2,"archived":false,"date":"","times":1,"stage":1,"dueIn":-2,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":3,"module":"m3","stem":"某种果切进价为8元/公斤；售价为15元/公斤，当天未售出的果切将作为损耗处理，不 再出售。在过去的一周（7天内），该水果店每天购进果切150公斤。其中，有3天全 部卖完，有2天各剩30公斤，还有2天分别剩余15公斤和25公斤。这一周下来，该水 果店通过销售这种果切共盈利了多少元？","opt":["4350","4850","5350","5850"],"ans":"D","my":"B","embed":"","tip":"7天共购进 150×7=1050 公斤，总成本 1050×8=8400 元。售出量：3天全售完为 3×150=450 公斤，2天各剩30公斤为 2×(150−30)=240 公斤，另2天为 (150−15)+(150−25)=260 公斤，合计 450+240+260=950 公斤，销售收入 950×15=14250 元。盈利=14250−8400=5850 元。故选 D。（真题来源：四海公考2026下半年一期行测套题1 · 第66题 · 官方答案）","tag":"工程问题","wrong":"计算失误","sec":150,"sec_target":90,"level":3,"archived":false,"date":"","times":2,"stage":2,"dueIn":0,"streak":1,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":4,"module":"m4","stem":"凡勃伦效应是指消费者对一种商品需求的程度因其标价较高而不是较低而增加。它反映 了人们挥霍性消费的心理愿望，即商品价格越高，反而越愿意购买，目的是通过高价商 品来炫耀财富、彰显身份，从而获得一种社会性满足。 根据上述定义，下列属于凡勃伦效应的是： 多花钱 女士立即订购并在社交平台上展示 “一分钱一分货”，因此，第一时间出手购买 一种节日需求，只有购买高价名酒才能体现待客诚意","opt":["小王购买纸巾时，总是选择价格最低的促销品牌，他认为纸巾属于消耗品，没必要","某奢侈品牌推出一款全新设计的手袋，定价远超其材料和工艺成本，极为昂贵。张","某新款智能手机发布，其性能与上一代相比提升不大，但价格高出许多。小李认为","临近春节，高端白酒的价格不断上涨，但销量却不降反升。许多消费者表示，这是"],"ans":"B","my":"C","embed":"","tip":"凡勃伦效应的核心是\"价格越高反而越愿意购买\"，且目的在于借高价商品炫耀财富、彰显身份。B项手袋定价远超成本，张女士立即订购并在社交平台展示，正是通过高价商品彰显身份，符合定义。A项专挑最低价与定义相反；C项是\"一分钱一分货\"的质量判断；D项购买高价酒是为体现待客诚意，动机均不符。（真题来源：四海公考2026下半年一期行测套题1 · 第86题 · 官方答案）","tag":"图形推理","wrong":"时间不足","sec":96,"sec_target":90,"level":1,"archived":false,"date":"","times":0,"stage":0,"dueIn":0,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":5,"module":"m5","stem":"2021年7月份，全国发电量大约是多少亿千瓦时？","opt":["6570","6920","7712","7800"],"ans":"C","my":"D","embed":"2022年1~7月，全国规模以上工业发电4.77万亿千瓦时，同比增长1.4%，增速比上半年加快0.7个百分点。7月份，全国发电量8059亿千瓦时，同比增长4.5%，增速比上月加快3.0个百分点。 分品种看，7月份火电由降转增，同比增长5.3%；由于来水偏枯，水电同比增长2.4%，增速比上月放缓26.6个百分点；风电同比增长5.7%，增速比上月放缓11.0个百分点；核电同比下降3.3%，降幅比上月收窄5.7个百分点；太阳能发电同比增长13.0%，增速比上月加快3.1个百分点。 2022年1~7月，全社会用电量累计49303亿千瓦时，同比增长3.4%。 分产业看，第一产业用电量634亿千瓦时，同比增长11.1%；第二产业用电量32552亿千瓦时，同比增长1.1%；第三产业用电量8531亿千瓦时，同比增长4.6%；城乡居民生活用电量7586亿千瓦时，同比增长12.5%。7月份，全社会用电量8324亿千瓦时，同比增长6.3%。 分产业看，第一产业用电量121亿千瓦时，同比增长14.3%；第二产业用电量5132亿千瓦时，同比下降0.1%；第三产业用电量1591亿千瓦时，同比增长11.5%；城乡居民生活用电量1480亿千瓦时，同比增长26.8%。","tip":"2022 年 7 月全国发电量 8059 亿千瓦时，同比增长 4.5%，则 2021 年 7 月 = 8059/(1+4.5%) = 8059/1.045 ≈ 7712 亿千瓦时。故选 C。（真题来源：2023年云南公务员录用考试《行测》题（网友回忆版））","tag":"比重比较","wrong":"选项混淆","sec":175,"sec_target":90,"level":2,"archived":false,"date":"","times":1,"stage":1,"dueIn":-1,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":6,"module":"m1","stem":"甲在小区内遛狗未拴绳致狗伤人，可能的事件后果包括： ①警方对甲进行罚款 ②甲承担伤者的全部医疗费 ③物业因未尽管理责任对伤者进行赔偿 ④伤者受到惊吓，经鉴定构成严重精神障碍，法院支持精神损害赔偿","opt":["仅①②","仅②④","仅①③④","①②③④"],"ans":"D","my":"C","embed":"","tip":"四项后果均可能发生：遛狗未拴绳违反管理规定，公安机关可依法罚款；甲未对动物采取安全措施致人损害，应承担伤者全部医疗费；物业未尽管理职责的，应承担相应补充赔偿责任；侵害人身权益造成严重精神损害，法院可支持精神损害赔偿。故选D。（真题来源：四海公考2026下半年一期行测套题1 · 第22题 · 官方答案）","tag":"法律常识","wrong":"知识点盲区","sec":78,"sec_target":90,"level":4,"archived":false,"date":"","times":3,"stage":3,"dueIn":1,"streak":2,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":7,"module":"m2","stem":"常言道，仪式感就是使某一天与其他日子不同，使某一时刻与其他时刻不同。少了必要的仪式感，优秀传统文化的传承和发展也就____。而春节本身就是亿万中国人独有的一种仪式感，但也不需要____、大费周章。 依次填入画横线部分最恰当的一项是：","opt":["止步不前 繁文末节","步履维艰 繁文缛节","进退维谷 附赘悬疣","舍本逐末 因陋就简"],"ans":"B","my":"C","embed":"","tip":"第二空\"繁文缛节\"指繁琐多余的礼节仪式，与\"大费周章\"并列，符合\"不需要……\"的否定语境。第一空\"步履维艰\"指行进艰难，说明少了仪式感则文化传承发展艰难，语义通顺；\"进退维谷\"\"舍本逐末\"不合句意。故选 B。（真题来源：四海公考2026下半年一期行测套题1 · 第39题 · 官方答案）","tag":"意图判断","wrong":"审题失误","sec":95,"sec_target":90,"level":5,"archived":false,"date":"","times":4,"stage":4,"dueIn":5,"streak":3,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":8,"module":"m3","stem":"向浓度为80%的盐水溶液中加入一定量的水，溶液浓度变为32%，再向其中加入浓度为 8%的盐水溶液若干克，溶液浓度变为28%。那么，加入水的质量是浓度为8%的盐水溶 液质量的多少倍？","opt":["1","2","3","4"],"ans":"C","my":"D","embed":"","tip":"设80%盐水原质量为 m，含盐 0.8m。加水 x 后浓度32%：0.8m/(m+x)=32%，得 m+x=2.5m，即 x=1.5m。再加浓度为8%的盐水 y 克后浓度28%：(0.8m+0.08y)/(2.5m+y)=28%，解得 0.1m=0.2y，即 y=0.5m。故加水量与8%盐水质量之比 x/y=1.5m/0.5m=3 倍。故选 C。（真题来源：四海公考2026下半年一期行测套题1 · 第67题 · 官方答案）","tag":"同余问题","wrong":"计算失误","sec":168,"sec_target":90,"level":3,"archived":false,"date":"","times":2,"stage":2,"dueIn":0,"streak":0,"regressed":true,"regressFrom":3,"regressCount":1},
-    {"id":9,"module":"m4","stem":"探究性问题指的是追寻事物发展规律、揭示事物本质或者其产生之因果关系的问题：选 择性问题指的是在若干种可能性中比较其概率差异的问题；求解性问题指的是探求确定 性问题之答案的问题。 根据上述定义，以下哪项分别属于求解性问题、选择性问题和探究性问题： 生的？","opt":["什么是光？光是如何产生的？光为什么能够穿越一个透明体？","国家是如何产生的？国家和个人哪个更重要？国家的根本宗旨是什么？","这次事故你是否有责任？你的主要责任有哪些？造成这次事故的根本原因是什么？","这个问题是否可以解决？在若干种解决方案中是否存在最优解？这个问题是如何产"],"ans":"D","my":"C","embed":"","tip":"求解性问题探求确定答案，选择性问题比较可能性的概率差异，探究性问题追寻本质或因果关系。D项\"是否可以解决\"有确定答案（求解性），\"若干方案中是否存在最优解\"属于比较选择（选择性），\"如何产生\"是探究因果（探究性），顺序完全对应。其他三项排列顺序均不符合要求。（真题来源：四海公考2026下半年一期行测套题1 · 第87题 · 官方答案）","tag":"定义判断","wrong":"时间不足","sec":118,"sec_target":90,"level":2,"archived":false,"date":"","times":1,"stage":1,"dueIn":0,"streak":0,"regressed":true,"regressFrom":2,"regressCount":1},
-    {"id":10,"module":"m5","stem":"以下锂电池出货量指标中同比增速最快的是：","opt":["2021年储能锂电池出货量","2021年动力锂电池出货量","2022年储能锂电池出货量","2022年动力锂电池出货量"],"ans":"A","my":"D","embed":"2022年中国锂电池出货量658GWh，同比增长101.1%。2022年中国动力锂电池装车量达294.6GWh，同比增长90.7%，高于全球同比增速18.9个百分点，占全球动力锂电池装车量的56.9%。","tip":"比较四项的同比增速：2021 年储能锂电池出货量由 2020 年的 16.2GWh 增至 47.7GWh，增速约 194%；2021 年动力锂电池由 80.0GWh 增至 226.0GWh，增速约 183%；2022 年储能锂电池由 47.7GWh 增至 130.0GWh，增速约 173%；2022 年动力锂电池由 226.0GWh 增至 480.0GWh，增速约 112%。最快的是 2021 年储能锂电池出货量。故选 A。 > 本题含图形/图表，解析基于 AI 推理，请对照原图核实。（真题来源：2024年云南公务员录用考试《行测》题（网友回忆版））","tag":"增长量计算","wrong":"选项混淆","sec":210,"sec_target":90,"level":1,"archived":false,"date":"","times":0,"stage":0,"dueIn":0,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":11,"module":"m1","stem":"刑事裁判中，自首是一个重要的量刑情节，下列能够成立自首的是：","opt":["甲因贩毒被抓，后协助警方抓获了大毒枭","乙因涉嫌诈骗被抓，后主动供述自己贩毒的事实","丙把张某打成轻伤后赔偿 500元钱并叫其不要报案","丁因涉敲诈勒索被抓，审讯时主动供述自己曾经敲诈勒索的事实"],"ans":"B","my":"C","embed":"","tip":"被采取强制措施的犯罪嫌疑人如实供述司法机关尚未掌握的本人其他罪行，以自首论（特别自首），乙因诈骗被抓后主动供述贩毒事实即属此情形。A协助抓捕毒枭属于立功；C未自动投案，不成立自首；D供述的是司法机关已掌握的本人同种罪行，属于坦白。（真题来源：四海公考2026下半年一期行测套题1 · 第23题 · 官方答案）","tag":"科技常识","wrong":"知识点盲区","sec":88,"sec_target":90,"level":6,"archived":false,"date":"","times":5,"stage":5,"dueIn":10,"streak":4,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":12,"module":"m2","stem":"有个富翁，住在海边的别墅里，他有很多艘渔船，给他创造财富。但他每天都____担心大海和天气，担心鱼价的涨跌，根本没有一丝快乐。有一天，他出门散步，碰到一个流浪汉在沙滩上开心地唱着歌，他问道：“你一无所有，怎么这么快乐呢?”流浪汉说：“我怎么会一无所有呢?我有沙滩，有阳光，有健康……”富翁____:快乐其实很简单，只要你拥有一颗知足常乐的心。 依次填入画横线部分最恰当的一项是：","opt":["谨小慎微 恍然大悟","心惊胆战 茅塞顿开","忧心忡忡 幡然醒悟","提心吊胆 不甚了了"],"ans":"C","my":"D","embed":"","tip":"第一空由\"担心大海和天气，担心鱼价的涨跌\"可知富翁终日忧虑，\"忧心忡忡\"最贴合。第二空富翁听流浪汉一席话后领悟快乐真谛，\"幡然醒悟\"指彻底转变认识、醒悟过来，符合由焦虑到知足的心态转变；\"不甚了了\"为否定语义，排除 D。故选 C。（真题来源：四海公考2026下半年一期行测套题1 · 第40题 · 官方答案）","tag":"语句衔接","wrong":"审题失误","sec":130,"sec_target":90,"level":4,"archived":false,"date":"","times":3,"stage":3,"dueIn":2,"streak":2,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":13,"module":"m3","stem":"某单位从甲、乙、丙、丁、成5个部门抽调100多人开展社区志愿服务。甲部门抽调人 数是乙部门的3倍、丙部门的2倍，丙丁部门抽调人数之和是戊部门的1.5倍，戊部门 抽调人数比丁部门多10人。所有被抽调人员恰好平均分为9个小组，那么每个小组能分 到多少人？","opt":["15","14","21","20"],"ans":"D","my":"A","embed":"","tip":"设甲=3乙=2丙，令丙=3k，则甲=6k、乙=2k。由「丙+丁=1.5戊」且「戊=丁+10」，得 3k+丁=1.5(丁+10)，解出丁=6k−30、戊=6k−20。总人数=6k+2k+3k+(6k−30)+(6k−20)=23k−50，为100多人且能被9整除。由 23k−50≡0(mod 9) 得 5k−5≡0，即 k≡1(mod 9)，结合范围取 k=10，总人数=180，每组 180÷9=20 人。故选 D。（真题来源：四海公考2026下半年一期行测套题1 · 第68题 · 官方答案）","tag":"行程问题","wrong":"计算失误","sec":85,"sec_target":90,"level":7,"archived":true,"date":"2026-11-20","times":6,"stage":6,"dueIn":null,"streak":6,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":14,"module":"m4","stem":"移情作用是指审美活动中主体情感移置于对象，使对象仿佛有了主体的情感并显现主体 情感的心理功能。 下列选项中不包含移情作用的是：","opt":["感时花溅泪，恨别鸟惊心","我们同松柏一起昂首挺立，同大风一起狂吼，和波浪一起拍打岸石","情绪颓唐时读《刺客传》或听贝多芬的《第五交响曲》便觉慷慨淋漓","“咣”地一声，黑夜就到来了。一个昏黄的、方方的大月亮出现在对面墙上"],"ans":"D","my":"A","embed":"","tip":"移情作用是把主体情感移置到对象上，使对象仿佛具有人的情感。A项花溅泪、鸟惊心，B项松柏昂首、大风狂吼，C项读《刺客传》而觉慷慨淋漓，均把人的情感投射于对象。D项只是客观描写黑夜降临与月亮出现，没有情感移置，不包含移情作用。（真题来源：四海公考2026下半年一期行测套题1 · 第90题 · 官方答案）","tag":"类比推理","wrong":"时间不足","sec":102,"sec_target":90,"level":3,"archived":false,"date":"","times":2,"stage":2,"dueIn":0,"streak":0,"regressed":true,"regressFrom":3,"regressCount":1},
-    {"id":15,"module":"m5","stem":"2022年1~7月份，全国城乡居民生活用电量比2021年1~7月份约多：","opt":["672亿千瓦时","843亿千瓦时","925亿千瓦时","1020亿千瓦时"],"ans":"B","my":"D","embed":"2022年1~7月，全国规模以上工业发电4.77万亿千瓦时，同比增长1.4%，增速比上半年加快0.7个百分点。7月份，全国发电量8059亿千瓦时，同比增长4.5%，增速比上月加快3.0个百分点。 分品种看，7月份火电由降转增，同比增长5.3%；由于来水偏枯，水电同比增长2.4%，增速比上月放缓26.6个百分点；风电同比增长5.7%，增速比上月放缓11.0个百分点；核电同比下降3.3%，降幅比上月收窄5.7个百分点；太阳能发电同比增长13.0%，增速比上月加快3.1个百分点。 2022年1~7月，全社会用电量累计49303亿千瓦时，同比增长3.4%。 分产业看，第一产业用电量634亿千瓦时，同比增长11.1%；第二产业用电量32552亿千瓦时，同比增长1.1%；第三产业用电量8531亿千瓦时，同比增长4.6%；城乡居民生活用电量7586亿千瓦时，同比增长12.5%。7月份，全社会用电量8324亿千瓦时，同比增长6.3%。 分产业看，第一产业用电量121亿千瓦时，同比增长14.3%；第二产业用电量5132亿千瓦时，同比下降0.1%；第三产业用电量1591亿千瓦时，同比增长11.5%；城乡居民生活用电量1480亿千瓦时，同比增长26.8%。","tip":"2022 年 1~7 月城乡居民生活用电量 7586 亿千瓦时，同比增长 12.5%，则增长量 = 7586×12.5%/(1+12.5%) = 7586×(1/9) ≈ 843 亿千瓦时。故选 B。（真题来源：2023年云南公务员录用考试《行测》题（网友回忆版））","tag":"平均数计算","wrong":"选项混淆","sec":190,"sec_target":90,"level":4,"archived":false,"date":"","times":3,"stage":3,"dueIn":4,"streak":2,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":16,"module":"m1","stem":"下列事项属于行政复议范围的是：","opt":["甲省人民政府制定的规章","乙区教育局对工作人员作出的奖励决定","丙县人民政府对两公司买卖纠纷作出的调解","丁镇人民政府解除与某供水公司签订的特许经营协议"],"ans":"D","my":"A","embed":"","tip":"镇政府解除特许经营协议属于行政协议争议，是具体行政行为，属于行政复议范围。A省政府规章为抽象行政行为，B内部奖励决定属内部人事行为，C对民事买卖纠纷的调解均不在复议范围内。（真题来源：四海公考2026下半年一期行测套题1 · 第24题 · 官方答案）","tag":"人文常识","wrong":"知识点盲区","sec":60,"sec_target":90,"level":7,"archived":true,"date":"2026-11-18","times":6,"stage":6,"dueIn":null,"streak":6,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":17,"module":"m2","stem":"购物之后出现的“顺手买1件”让消费者很容易认为，低廉的价格属于商家附赠的优惠。 然而，消费者的____,往往会坠入一个精心设计的圈套：“顺手买1件”的产品从 价格到品质，都有很大的水分。低廉的价格是“顺手买1件”最大的____,而这往 往也是最大的骗局。 依次填入画横线部分最恰当的一项是：","opt":["一厢情愿 诱惑","如意算盘 蛊惑","一意孤行 优惠","自以为是 好处"],"ans":"A","my":"D","embed":"","tip":"第一空消费者误把低价当作商家附赠的优惠，这是单方面的主观愿望，\"一厢情愿\"切合\"坠入圈套\"的语境。第二空\"诱惑\"作名词指引诱之物，低价正是最大的诱饵，与\"骗局\"呼应；\"蛊惑\"多作动词，\"优惠\"\"好处\"与\"骗局\"语义矛盾。故选 A。（真题来源：四海公考2026下半年一期行测套题1 · 第41题 · 官方答案）","tag":"主旨概括","wrong":"审题失误","sec":140,"sec_target":90,"level":1,"archived":false,"date":"","times":0,"stage":0,"dueIn":0,"streak":0,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":18,"module":"m3","stem":"某画册的页码是连续的自然数1、2、3、4、5、⋯••小连将这些页码相加时，错把其中 的一个页码加了两次，结果和为 1213，则第多少页被错加了两次？","opt":["37","42","45","46"],"ans":"A","my":"B","embed":"","tip":"设页码编到 n 页，正常和为 n(n+1)/2。错把第 p 页加两次后和为1213，即 n(n+1)/2+p=1213，且 1≤p≤n。因 48×49/2=1176 1213，故 n=48，p=1213−1176=37（≤48，符合条件）。故选 A。（真题来源：四海公考2026下半年一期行测套题1 · 第69题 · 官方答案）","tag":"经济利润","wrong":"计算失误","sec":200,"sec_target":90,"level":7,"archived":true,"date":"2026-11-25","times":6,"stage":6,"dueIn":null,"streak":6,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":19,"module":"m4","stem":"命令性规范和禁止性规范都是义务性规范。命令性规范，是指规定人们的积极义务，即 人们必须或应当作出某种行为的规范；禁止性规范，是指规定人们的消极义务（不作为 义务），即禁止人们作出一定行为的规范。 ①禁止用任何方法对公民进行侮辱、诽谤和诬告陷害 ②行为人与相对人恶意串通，损害他人合法权益的民事行为无效 ③公安机关拘留人的时候，必须出示拘留证 ④对当事人的同一个违法行为，不得给予两次以上罚款的行政处罚 根据上述定义，下列说法正确的是：","opt":["①④属于命令性规范","②③属于禁止性规范","②④属于禁止性规范","只有③属于命令性规范"],"ans":"D","my":"A","embed":"","tip":"命令性规范要求人们\"必须或应当\"作出某种行为，禁止性规范禁止人们作出一定行为。①含\"禁止\"、④含\"不得\"，属禁止性规范；③\"必须出示拘留证\"是命令性规范；②仅规定行为无效，既非命令也非禁止。因此只有③属于命令性规范。（真题来源：四海公考2026下半年一期行测套题1 · 第91题 · 官方答案）","tag":"逻辑判断","wrong":"时间不足","sec":70,"sec_target":90,"level":7,"archived":true,"date":"2026-11-28","times":6,"stage":6,"dueIn":null,"streak":6,"regressed":false,"regressFrom":null,"regressCount":0},
-    {"id":20,"module":"m5","stem":"2021年，全球动力锂电池装车量约为多少GWh？","opt":["271.5","295.6","301.4","323.6"],"ans":"C","my":"A","embed":"2022年中国锂电池出货量658GWh，同比增长101.1%。2022年中国动力锂电池装车量达294.6GWh，同比增长90.7%，高于全球同比增速18.9个百分点，占全球动力锂电池装车量的56.9%。","tip":"2022 年中国动力锂电池装车量 294.6GWh，同比增长 90.7%，高于全球同比增速 18.9 个百分点，故全球同比增速为 90.7%−18.9% = 71.8%，2022 年全球装车量 = 294.6/56.9% ≈ 517.8GWh。则 2021 年全球装车量 = 517.8/(1+71.8%) = 517.8/1.718 ≈ 301.4GWh。故选 C。（真题来源：2024年云南公务员录用考试《行测》题（网友回忆版））","tag":"倍数计算","wrong":"选项混淆","sec":160,"sec_target":90,"level":7,"archived":true,"date":"2026-12-01","times":6,"stage":6,"dueIn":null,"streak":6,"regressed":false,"regressFrom":null,"regressCount":0}
-  ]
+  var EB_SEED = []
 
   var eb = {
-    qs: [], pass: 0, fail: 0, goal: 0, view: 'today', exam: 'xingce', start: Date.now() - 12 * 86400000,
+    qs: [], pass: 0, fail: 0, goal: 0, view: 'today', exam: 'xingce', start: Date.now(),
     fModule: 'all', fWrong: 'all', modal: null, timer: null, page: 1, rd: null
   }
   // 当日复盘统计持久化：跨刷新/云同步不丢失，跨天自动隔离（key 含日期）
@@ -2533,8 +2478,9 @@
       imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
       tag: tag || '',
-      wrong: '知识点盲区',
-      sec: 0, sec_target: 0, level: 1,
+      wrong: p.wrong || p.errorType || '',
+      sec: Number(p.sec) || 0, sec_target: Number(p.secTarget) || 0, level: Number(p.level) || 1,
+      rate: (typeof p.rate === 'number') ? p.rate : (typeof p.accuracy === 'number' ? p.accuracy : null),
       archived: typeof p.ebArchived === 'boolean' ? p.ebArchived : ms.archived,
       date: p.ebArchivedDate || dateStr,
       times: p.reviewCount || 0,
@@ -2567,7 +2513,7 @@
           if (p.reviewStatus === 'mastered') return // 已掌握不进错题库，与 Web 一致
           items.push(p)
         })
-        if (!items.length) return false // 云端暂无错题 -> 保留内置数据，避免空库
+        if (!items.length) return false // 云端暂无错题 -> 保留本机已导入的真实数据（无内置演示题）
         // 复盘弹窗进行中不替换题目列表，避免打断作答并丢失未推送的回退状态
         if (eb.modal && !eb.modal.done) return false
         items.sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) })
@@ -2845,6 +2791,63 @@
   }
 
   /* 总览统计：全部基于错题库真实数据 eb.qs 计算，口径与错题库页一致 */
+  /* 首页与计划：全部由真实错题、真实练习记录与真实题库渲染 */
+  function renderRealHome() {
+    if (typeof eb === 'undefined' || !eb.qs) return // 初始化阶段 eb 尚未创建，由后续复盘刷新补齐
+    var recent = document.getElementById('recentWrongList')
+    if (recent) {
+      var arr = (eb.qs || []).slice().sort(function (a, b) {
+        return String(b.date || '').localeCompare(String(a.date || ''))
+      }).slice(0, 2)
+      recent.innerHTML = arr.length ? arr.map(function (q) {
+        var mastery = q.archived ? '已掌握' : (q.stage > 0 || q.streak > 0 ? '掌握中' : '未掌握')
+        var cls = q.archived ? 'green' : (q.stage > 0 || q.streak > 0 ? 'blue' : 'amber')
+        var nm = q.tag || (EB_MOD[q.module] ? EB_MOD[q.module].name : '错题')
+        return '<div class="list-row"><span class="ic"><svg class="icon sm"><use href="#i-target"/></svg></span><div class="txt"><b>' + escHtml(nm) + '</b><small>' + escHtml(q.date || '未记录日期') + ' · ' + mastery + '</small></div><span class="chip ' + cls + '">' + mastery + '</span></div>'
+      }).join('') : '<div class="type-empty">暂无错题记录</div>'
+    }
+    var week = document.getElementById('planWeekStrip')
+    if (week) {
+      var now = new Date(); now.setHours(12, 0, 0, 0)
+      var mon = new Date(now); mon.setDate(now.getDate() - (now.getDay() + 6) % 7)
+      var wd = ['一', '二', '三', '四', '五', '六', '日'], html = ''
+      for (var i = 0; i < 7; i++) {
+        var d = new Date(mon); d.setDate(mon.getDate() + i)
+        var cls = 'week-day' + (d.getTime() === now.getTime() ? ' active' : '')
+        html += '<div class="' + cls + '"><small>' + wd[i] + '</small><b>' + d.getDate() + '</b><i></i></div>'
+      }
+      week.innerHTML = html
+    }
+    var todayStr = fmtDate(new Date())
+    var todayRecs = practiceRecords.filter(function (r) { return r.date === todayStr })
+    var weekAgo = Date.now() - 7 * 86400000
+    var weekRecs = practiceRecords.filter(function (r) {
+      var d = new Date(String(r.date).replace(/\./g, '-'))
+      return !isNaN(d.getTime()) && d.getTime() >= weekAgo
+    })
+    var sec = weekRecs.reduce(function (n, r) { return n + (Number(r.seconds) || 0) }, 0)
+    function setTxt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v }
+    setTxt('planTaskToday', String(ebDue().length))
+    setTxt('planWeekDone', weekRecs.length + ' / ' + practiceRecords.length)
+    setTxt('planWeekHours', (sec / 3600).toFixed(1) + ' h')
+    var totalQ = REAL_SETS.reduce(function (n, st) { return n + st.questions.length }, 0)
+    var modCnt = {}
+    REAL_SETS.forEach(function (st) { st.questions.forEach(function (q) { var m = q.module || '其他'; modCnt[m] = (modCnt[m] || 0) + 1 }) })
+    setTxt('composeCount', totalQ + ' 题')
+    setTxt('composeTime', '按实际答题计时')
+    setTxt('composeMods', Object.keys(modCnt).map(function (m) { return m + ' ' + modCnt[m] }).join(' · '))
+    setTxt('composeSource', '本地真题 ' + totalQ + ' 题')
+    var tasks = document.getElementById('planTaskList')
+    if (tasks) {
+      var rows = []
+      var dueN = ebDue().length
+      if (dueN) rows.push('<div class="card task"><div class="card-head"><div><h3 class="card-title">今日待复盘</h3><p class="card-sub">错题库 · 真实待复盘题目</p></div><span class="chip amber">' + dueN + ' 题</span></div></div>')
+      todayRecs.forEach(function (r) {
+        rows.push('<div class="card task green"><div class="card-head"><div><h3 class="card-title">' + escHtml(r.title) + '</h3><p class="card-sub">' + escHtml(r.date) + ' · 用时 ' + formatDuration(r.seconds || 0) + '</p></div><span class="chip green">' + escHtml(r.status || '已完成') + '</span></div></div>')
+      })
+      tasks.innerHTML = rows.length ? rows.join('') : '<div class="type-empty">今日暂无待复盘与练习记录</div>'
+    }
+  }
   function refreshOverviewStats() {
     if (typeof eb === 'undefined' || !eb.qs) return
     var total = eb.qs.length
@@ -2853,10 +2856,9 @@
     var unmastered = eb.qs.filter(function (q) { return !q.archived && q.stage === 0 && q.streak === 0 }).length
     var due = ebDue().length
     var weekNew = eb.qs.filter(function (q) {
-      if (q.archived && q.date) {
-        var d = new Date(q.date.replace(/\./g, '-')); return !isNaN(d.getTime()) && (Date.now() - d.getTime() < 7 * 86400000)
-      }
-      return !q.archived
+      if (!q.date) return false
+      var d = new Date(String(q.date).replace(/\./g, '-'))
+      return !isNaN(d.getTime()) && (Date.now() - d.getTime() < 7 * 86400000)
     }).length
     function set(id, val) { var el = document.getElementById(id); if (el) el.textContent = val }
     set('statWrongTotal', total)
@@ -2869,11 +2871,20 @@
     function pct(n) { return total ? (n / total * 100).toFixed(0) + '%' : '0%' }
     function bw(id, n) { var el = document.getElementById(id); if (el) el.style.width = pct(n) }
     bw('barUnmastered', unmastered); bw('barLearning', learning); bw('barMastered', mastered)
+    function txt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v }
+    txt('statSetTotal', REAL_SETS.length)
+    txt('statBankTotal', REAL_SETS.reduce(function (n, st) { return n + st.questions.length }, 0).toLocaleString('zh-CN'))
+    txt('statBankWeek', '+0')
+    renderRealHome()
   }
 
   function ebReset() {
-    if (xcCloudReady) return // 已加载云端错题，重置不覆盖为内置种子
-    eb.qs = EB_SEED.map(function (q) { return Object.assign({}, q, { opt: q.opt.slice() }) })
+    if (xcCloudReady) return // 已加载云端/导入的真实错题，重置不覆盖
+    var imported = null
+    try { imported = JSON.parse(localStorage.getItem('xingce-web-mistakes-import') || 'null') } catch (e) {}
+    eb.qs = Array.isArray(imported)
+      ? imported.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
+      : []
     ebLoadDaily(true)
     eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
     document.getElementById('ebModal').classList.remove('show')
@@ -2927,7 +2938,7 @@
   function ebTipOf(q) { return q.tip.replace(/（真题来源：[^）]+）/, '') }
   function ebYearOf(q) { var m = ebSrcOf(q).match(/(20\d{2})/); return m ? parseInt(m[1], 10) : 0 }
   function ebProvOf(q) { return /云南/.test(ebSrcOf(q)) ? '云南省' : '其他来源' }
-  function ebRateOf(q) { return 25 + (q.id * 37 + q.id * q.id * 13) % 65 }
+  function ebRateOf(q) { return (typeof q.rate === 'number') ? q.rate : 0 }
   var appLockY = 0, appLockHandlers = null
   function lockAppScroll(on) {
     var a = document.getElementById('app'); if (!a) return
@@ -3067,8 +3078,9 @@
     // 日期行：2026 年 12 月 10 日 · 周四 · 间隔复习第 N 天
     var d = new Date(); d.setHours(12, 0, 0, 0)
     var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-    var dayN = Math.max(1, Math.floor((d.getTime() - eb.start) / 86400000) + 1)
-    document.getElementById('ebDateLine').textContent = d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · ' + WEEK[d.getDay()] + ' · 间隔复习第 ' + dayN + ' 天'
+    var dates = eb.qs.map(function (q) { return q.date ? new Date(String(q.date).replace(/\./g, '-')).getTime() : 0 }).filter(function (t) { return t > 0 }).sort(function (a, b) { return a - b })
+    var dayLine = dates.length ? ' · 间隔复习第 ' + Math.max(1, Math.floor((d.getTime() - dates[0]) / 86400000) + 1) + ' 天' : ''
+    document.getElementById('ebDateLine').textContent = d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · ' + WEEK[d.getDay()] + dayLine
     // 今日到期 · 模块分布 chips（仅显示有题的模块）
     var mods = Object.keys(EB_MOD).map(function (m) { return { m: m, n: due.filter(function (q) { return q.module === m }).length } }).filter(function (x) { return x.n > 0 })
     document.getElementById('ebDist').innerHTML = mods.length
@@ -3257,7 +3269,7 @@
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + q.embed + '</div>' : '') +
         opts +
-        '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">用时 ' + q.sec + 's / 目标 ' + q.sec_target + 's' + (slow ? ' · 超时' : '') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
+        '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">' + (q.sec ? ('用时 ' + q.sec + 's' + (q.sec_target ? ' / 目标 ' + q.sec_target + 's' : '') + (slow ? ' · 超时' : '')) : '未记录用时') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
         '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +
       '</div>' +
       '<div class="eb-modalfoot">' +
@@ -3344,7 +3356,7 @@
         panel.style.display = opening ? 'block' : ''
         eba.setAttribute('aria-expanded', opening ? 'true' : 'false')
         row.classList.toggle('open', opening)
-      } else if (act === 'reset') { ebReset(); say('艾宾浩斯演示数据已重置') }
+      } else if (act === 'reset') { ebReset(); say('已清空本机复盘状态') }
       else if (act === 'redrill') { ebDrillStart('archive') }
       else if (act === 'rd-open') { ebRedrillOpen(eba.getAttribute('data-ctx')) }
       else if (act === 'rd-close') { ebRedrillClose() }
@@ -3524,13 +3536,13 @@
       }
     }
     if (e.target.closest('#recSelectAll')) {
-      var vis = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden })
+      var vis = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden && getComputedStyle(c).display !== 'none' })
       var allOn = vis.length > 0 && vis.every(function (c) { return recordSelected[c.dataset.recordId] })
       setAllRecordsSelected(!allOn)
       return
     }
     if (e.target.closest('#recBatchDel')) {
-      var vis2 = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden })
+      var vis2 = Array.prototype.filter.call(document.querySelectorAll('#recordPracticeList .record-card'), function (c) { return !c.hidden && getComputedStyle(c).display !== 'none' })
       var n = vis2.filter(function (c) { return recordSelected[c.dataset.recordId] }).length
       if (!n) { say('请先选择要删除的记录'); return }
       recordDelBatch = true
