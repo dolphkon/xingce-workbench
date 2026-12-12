@@ -1596,7 +1596,14 @@
   var subPageReturn = {}
   var subPageDefaults = { 's-sets': 's-bank', 's-runner': 's-sets', 's-compose': 's-bank', 's-record': 's-bank' }
   function rememberReturn(from, to) {
-    if (subPageDefaults[to] && from && from !== to) subPageReturn[to] = from
+    if (subPageDefaults[to] && from && from !== to) {
+      // 返回动作：若 from 的返回目标正是 to，说明这是「从子页返回父页」而非进入新页。
+      // 此时不能把父页 to 的返回目标反向记成子页 from，否则 A↔B 互为返回目标形成死循环
+      // （典型：做题 s-runner →返回→ 列表 s-sets，若反向记录，列表再返回又会回到做题页）。
+      var fromReturn = subPageReturn[from] || subPageDefaults[from]
+      if (fromReturn === to) return
+      subPageReturn[to] = from
+    }
   }
   function returnTarget(id) {
     var fallback = subPageDefaults[id] || 's-bank'
@@ -1605,6 +1612,8 @@
       if (runnerState.entryFrom === 'custom') return 's-bank'
     }
     var target = subPageReturn[id] || fallback
+    // 防环兜底：若目标页的返回目标又指回本页，说明记录已成环，回退到默认父页
+    if (target !== fallback && (subPageReturn[target] || subPageDefaults[target]) === id) return fallback
     return document.getElementById(target) ? target : fallback
   }
   function show(id, opts) {

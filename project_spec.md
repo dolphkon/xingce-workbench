@@ -1320,6 +1320,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：70 张唯一图重构前后零丢失/零新增；m 各组图数 set0=[1,1,1]/set4=[1,2,2,0]；2027 g0 表格归 m[4][0]、题114专属柱状选项图保留（题111 q 图 0）。headless：未弹起 4 组、组头 1 材料图、5 题题干图 [0,0,0,1,0]；弹出后左侧材料图 1、右侧 5 题、右侧可滑动、零 pageerror；截图目视确认粉笔式分栏。
 - **发布**：改后 HTML 由 15.78MB 去重降到 5.83MB（重复材料图消除）；build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `cdbce2ec2125bcc8` 一致、5 套卷、m[4]=[1,2,2,0]、题111 q0/题114 q1、唯一图 70 全部核对通过。备份 `.backup/before-material-restructure`。入口 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html?sharecode=QEQEGZR6PN`。
 
+### 16.4.4 iPad 做题页返回死循环修复（2026-12-12 21:3x）
+- **问题**：做题页点返回→历年真题列表，列表再点返回却又回到做题页，反复循环。headless 真实点击复现：`s-overview → s-bank → s-sets → s-runner →(ex-close) s-sets →(back) s-runner`。
+- **根因**：`show(id)` 每次切换都无条件调用 `rememberReturn(current, id)`。从 `s-runner` 返回 `s-sets` 时被当成一次「进入」，把 `subPageReturn['s-sets']` 覆盖成 `'s-runner'`；于是列表页的返回目标变成做题页，与 `subPageReturn['s-runner']='s-sets'` 形成 A↔B 互指的环。
+- **修复**（三份 HTML 同一段导航逻辑）：① `rememberReturn()` 增加防污染判断——若 `from` 的返回目标（`subPageReturn[from] || subPageDefaults[from]`）正好是 `to`，说明本次是「子页返回父页」而非进入新页，直接 return，不反向记录 `to` 的来源；② `returnTarget()` 增加防环兜底——若目标页的返回目标又指回本页（环已存在，如旧会话污染状态），回退到 `subPageDefaults[id]` 默认父页。
+- **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
+- **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
+
 ## 17. 已知限制与坑
 
 复现/维护时必须注意：
