@@ -1307,6 +1307,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 
 ---
 
+### 16.4.2 iPad 端补齐第 5 套真题：2027 国考行政执法卷（2026-12-12 21:1x）
+- **需求**：Web 主站已有 5 套真题（2025/2024/2023/2022 云南卷 + 2027 国考行政执法卷），iPad 端此前仅 4 套云南卷，要求同步一致。
+- **数据链复用**：`/tmp/add_2027_to_ipad.py` 从 Web `officialBank.json` 取 `source==2027年国家公务员录用考试《行测》题（行政执法卷网友回忆版）` 的 130 题（题号 1-130 连续），按现有题字段（no/module/category/subModule/stem/material/options/answer/analysis/img）生成 set4 追加到 `realSetsData`；42 张题图（29 道带图题）写入 `IMAGE_BANK.q` 键 `4-<no>`；`IMAGE_BANK.m['4']=[]`（2027 材料为纯文字无独立材料图库）。三份 HTML（ipad-app/ipad-design/web-design）同步注入，改前备份至 `.backup/before-add-2027-set4`。
+- **无需改前端**：套卷列表/计数全由 `REAL_SETS.length` 动态驱动（setCount/bankSetCount/statSetTotal），无「4 套」硬编码；`BANK_YEARS` 已含 2027、`BANK_REGIONS` 已含「国家」，region 设「国家」即可正确筛选。
+- **验证**：三份 HTML 的 set4 与 Web 题干/答案/选项/材料 0 差异、29 题 42 图哈希全一致、sets sha 均为 `0e01d4c36fed2866`；`new Function` 语法检查通过；headless Chrome 点击第 5 套卷显示「2027…(130题)」、渲染 42 张 data 图 / 29 个 q-images 区块、zero pageerror。
+- **发布**：`cp ipad-app.html → public/` → `npm run build` → rsync src+dist+public → deploy（verified）→ 线上 `/ipad-app.html` 15,780,242 字节、SHA1 `11e47056e63d1957`、5 套卷 + set4 130 题 + 29 题图 key 全部核对一致。入口 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html?sharecode=QEQEGZR6PN`。
+
 ## 17. 已知限制与坑
 
 复现/维护时必须注意：
