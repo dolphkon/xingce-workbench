@@ -1672,7 +1672,7 @@
       var c = typeCount(t[0], t[1])
       if (!c) return
       kinds++; total += c
-      html += '<div class="type-item" data-todo="' + t[0] + '"><span class="dot"></span><div><b>' + t[0] + '</b><small>' + label + ' · ' + c.toLocaleString('zh-CN') + ' 题</small></div></div>'
+      html += '<div class="type-item" data-subtype="' + t[0] + '"><span class="dot"></span><div><b>' + t[0] + '</b><small>' + label + ' · ' + c.toLocaleString('zh-CN') + ' 题（点击练习）</small></div></div>'
     })
     grid.innerHTML = html || '<div class="type-empty">当前筛选条件下暂无题型，请调整筛选</div>'
     if (summary) {
@@ -1703,6 +1703,126 @@
   var BANK_REGIONS = ['推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江', '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省', '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省', '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警']
   var BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
   var setFilter = { region: '推荐', year: '推荐' }
+
+  /* ===== A 类功能：真实题库/错题库抽题组卷（零模拟数据） ===== */
+  var composeState = { mode: '全真模拟', count: 100, mods: ['常识判断', '言语理解', '判断推理', '数量关系', '资料分析'], source: 'all' }
+  var COMPOSE_CHIP_MOD = { '常识判断': '常识', '言语理解': '言语理解', '判断推理': '判断推理', '数量关系': '数量关系', '资料分析': '资料分析' }
+  function shuffleArr(a) {
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t }
+    return a
+  }
+  function collectBankItems() {
+    var out = []
+    REAL_SETS.forEach(function (st, si) {
+      if (st.custom) return // 跳过动态生成的套卷，避免套卷套娃
+      st.questions.forEach(function (q) {
+        var imgs = (IMAGE_BANK.q[si + '-' + q.no] || []).slice()
+        out.push({ q: q, imgs: imgs, year: st.year })
+      })
+    })
+    return out
+  }
+  function ebToItem(q) {
+    return { q: {
+      module: (typeof EB_MOD !== 'undefined' && EB_MOD[q.module]) ? EB_MOD[q.module].name : '常识判断',
+      category: '单选题', subModule: q.tag || '', stem: q.stem || '', material: q.embed || '',
+      options: (q.opt || []).slice(), answer: q.ans || 'A', analysis: (typeof ebTipOf === 'function') ? ebTipOf(q) : (q.tip || '')
+    }, imgs: (q.imgs || []).slice() }
+  }
+  function startCustomSet(items, title) {
+    if (!items || !items.length) { say('当前条件下没有可练习的题目'); return }
+    var arr = items.map(function (it, i) {
+      var q = it.q || it
+      var imgs = (it.imgs && it.imgs.length) ? it.imgs.slice() : []
+      return {
+        no: i + 1, module: q.module || '常识判断', category: q.category || '单选题',
+        subModule: q.subModule || '', stem: q.stem || '', material: q.material || '',
+        options: (q.options || q.opt || []).slice(), answer: q.answer || q.ans || 'A',
+        analysis: q.analysis || '', img: imgs.length ? 1 : 0, imgs: imgs
+      }
+    })
+    REAL_SETS.push({ title: title, category: '行测', region: '专项练习', year: '2026', count: arr.length, custom: true, questions: arr })
+    closeExamReport()
+    openRunner(REAL_SETS.length - 1)
+    runnerState.entryFrom = 'custom'
+    runnerState.todayDrill = false
+    show('s-runner')
+  }
+  function composeBuild() {
+    var useWrong = composeState.mode === '错题重练' || composeState.source === 'wrong'
+    if (useWrong) {
+      var ws = (typeof eb !== 'undefined' && eb.qs) ? eb.qs.filter(function (q) { return !q.archived }) : []
+      if (!ws.length && typeof eb !== 'undefined' && eb.qs) ws = eb.qs.slice()
+      return shuffleArr(ws.slice(0, composeState.count)).map(ebToItem)
+    }
+    var pool = collectBankItems()
+    if (composeState.source === 'recent') pool = pool.filter(function (x) { return parseInt(x.year, 10) >= 2022 })
+    if (composeState.mode === '全真模拟') {
+      var mods = composeState.mods.map(function (m) { return COMPOSE_CHIP_MOD[m] || m })
+      if (mods.indexOf('政治理论') < 0) mods = mods.concat(['政治理论'])
+      var buckets = {}; mods.forEach(function (m) { buckets[m] = [] })
+      pool.forEach(function (x) { if (buckets[x.q.module]) buckets[x.q.module].push(x) })
+      var keys = Object.keys(buckets); keys.forEach(function (k) { shuffleArr(buckets[k]) })
+      var picked = [], per = Math.max(1, Math.floor(composeState.count / keys.length))
+      keys.forEach(function (k) { picked = picked.concat(buckets[k].slice(0, per)) })
+      if (picked.length < composeState.count) {
+        var left = []; keys.forEach(function (k) { left = left.concat(buckets[k].slice(per)) })
+        shuffleArr(left); picked = picked.concat(left.slice(0, composeState.count - picked.length))
+      }
+      return shuffleArr(picked).slice(0, composeState.count)
+    }
+    if (composeState.mode === '章节练习') {
+      var m0 = COMPOSE_CHIP_MOD[composeState.mods[0]] || composeState.mods[0]
+      pool = pool.filter(function (x) { return x.q.module === m0 })
+    }
+    return shuffleArr(pool).slice(0, composeState.count)
+  }
+  function composePreview() {
+    var picked = composeBuild()
+    function set(id, v) { var el = document.getElementById(id); if (el) el.textContent = v }
+    set('composeCount', picked.length + ' 题')
+    set('composeTime', '按实际答题计时')
+    var mc = {}
+    picked.forEach(function (it) { var q = it.q || it; var m = q.module || '其他'; mc[m] = (mc[m] || 0) + 1 })
+    set('composeMods', Object.keys(mc).map(function (m) { return m + ' ' + mc[m] }).join(' · ') || '按真实题库统计')
+    var wrongMode = composeState.mode === '错题重练' || composeState.source === 'wrong'
+    set('composeSource', wrongMode ? ('错题库 ' + picked.length + ' 题') : ('本地真题 ' + picked.length + ' 题'))
+  }
+  function composeStart() { startCustomSet(composeBuild(), composeState.mode + ' · 智能组卷') }
+  function markComposeChip(el) {
+    Array.prototype.forEach.call(el.parentNode.querySelectorAll('button'), function (b) { b.classList.toggle('on', b === el) })
+  }
+  function drillTopic(mod) {
+    var pool = collectBankItems().filter(function (x) { return x.q.module === mod })
+    startCustomSet(pool, mod + ' · 专项练习')
+  }
+  function drillSubtype(name) {
+    var pool = []
+    REAL_SETS.forEach(function (st, si) {
+      if (st.custom) return
+      if (typeState.exam === 'guokao') return
+      if (typeState.region !== '推荐' && st.region !== typeState.region) return
+      if (typeState.year !== '推荐' && st.year !== typeState.year) return
+      st.questions.forEach(function (q) {
+        if ((q.subModule || '未分类') === name) pool.push({ q: q, imgs: (IMAGE_BANK.q[si + '-' + q.no] || []).slice() })
+      })
+    })
+    startCustomSet(pool, name + ' · 题型专项')
+  }
+  // 组卷页 chip 动态标注（不改 HTML 结构）
+  (function initComposeChips() {
+    var sc = document.getElementById('s-compose'); if (!sc) return
+    var rows = sc.querySelectorAll('.filter-row')
+    var sets = [['20', '50', '100'], ['常识判断', '言语理解', '判断推理', '数量关系', '资料分析'], ['all', 'wrong', 'recent']]
+    var attrs = ['data-ccount', 'data-cmod', 'data-csource']
+    Array.prototype.forEach.call(rows, function (row, ri) {
+      if (ri >= 3) return
+      Array.prototype.forEach.call(row.querySelectorAll('button'), function (b, bi) {
+        if (sets[ri][bi] !== undefined) b.setAttribute(attrs[ri], sets[ri][bi])
+      })
+    })
+  })()
+
   var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, fontIndex: 1, materialGroup: -1 }
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -3487,6 +3607,8 @@
     var go = e.target.closest('[data-go]')
     if (go) {
       var goDest = go.dataset.go
+      if (go.closest('#s-compose')) { composeStart(); return }
+      if (goDest === 's-compose') composePreview()
       if (goDest === 's-runner') {
         var si = go.dataset.setIndex === undefined ? runnerState.setIndex : parseInt(go.dataset.setIndex, 10)
         openRunner(si)
@@ -3629,11 +3751,31 @@
     var mode = e.target.closest('[data-mode]')
     if (mode) {
       document.querySelectorAll('.mode').forEach(function (b) { b.classList.toggle('on', b === mode) })
-      say('已选择：' + mode.dataset.mode)
+      composeState.mode = mode.dataset.mode
+      composePreview()
       return
     }
+    var cc = e.target.closest('[data-ccount]')
+    if (cc) { composeState.count = parseInt(cc.dataset.ccount, 10); markComposeChip(cc); composePreview(); return }
+    var cs = e.target.closest('[data-csource]')
+    if (cs) { composeState.source = cs.dataset.csource; markComposeChip(cs); composePreview(); return }
+    var cm = e.target.closest('[data-cmod]')
+    if (cm) {
+      var cmv = cm.dataset.cmod, cmi = composeState.mods.indexOf(cmv)
+      if (cmi >= 0) { if (composeState.mods.length > 1) composeState.mods.splice(cmi, 1) } else composeState.mods.push(cmv)
+      cm.classList.toggle('on', cmi < 0); composePreview(); return
+    }
+    var subtype = e.target.closest('[data-subtype]')
+    if (subtype) { drillSubtype(subtype.dataset.subtype); return }
     var todo = e.target.closest('[data-todo]')
-    if (todo) { say(todo.dataset.todo + '：设计稿占位，确认后接入 Web 端能力') }
+    if (todo) {
+      var td = todo.dataset.todo
+      if (td.indexOf('智能组卷') >= 0) { show('s-compose'); composePreview(); return }
+      var TOPIC_MODS = ['言语理解', '数量关系', '判断推理']
+      var tm = TOPIC_MODS.filter(function (m) { return td.indexOf(m) >= 0 })[0]
+      if (tm && td.indexOf('专项') >= 0) { drillTopic(tm); return }
+      say(td + '：设计稿占位，确认后接入 Web 端能力')
+    }
   })
   /* 全屏手写：pointer 主通道 + touch 兜底；固定画布坐标直接用 clientX/Y */
   var qsDrawing = false, qsLast = null
