@@ -1314,6 +1314,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：三份 HTML 的 set4 与 Web 题干/答案/选项/材料 0 差异、29 题 42 图哈希全一致、sets sha 均为 `0e01d4c36fed2866`；`new Function` 语法检查通过；headless Chrome 点击第 5 套卷显示「2027…(130题)」、渲染 42 张 data 图 / 29 个 q-images 区块、zero pageerror。
 - **发布**：`cp ipad-app.html → public/` → `npm run build` → rsync src+dist+public → deploy（verified）→ 线上 `/ipad-app.html` 15,780,242 字节、SHA1 `11e47056e63d1957`、5 套卷 + set4 130 题 + 29 题图 key 全部核对一致。入口 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html?sharecode=QEQEGZR6PN`。
 
+### 16.4.3 iPad 资料分析材料/题干显示重构，对齐粉笔逻辑（2026-12-12 21:2x）
+- **问题**：Web `officialBank.json` 把资料分析的「组共用材料图（表格/柱图）」和「单题专属图（选项图）」混存于每题 `images`；注入 iPad 后全部进 `questionImages(i)` 渲染到题干，导致同组 5 题各重复显示一次材料表格（如 2027 g0 表格出现 5 次），而材料区 `IMAGE_BANK.m[4]` 为空，弹出分栏左侧只剩文字。云南卷 4 套同样存在「m[si] 与 q[si-no] 各存一份相同材料图」的重复。
+- **规则**：材料组内出现次数==组题数的图 = 材料图（组内共用）；只出现 1 次的 = 题目专属图。`/tmp/restructure_material_images.py` 对三份 HTML：把共用图归入 `IMAGE_BANK.m[si][gi]`（去重保序），从每题 `q[si-no]` 移除。渲染代码零改动——现有 `renderRunner` 组头 `exam-q-material` 已含 `materialImages(gi)`、`renderMaterialSplit` 左侧 `msMaterial` 已含材料图，题干 `questionImages(i)` 只剩专属图，天然满足粉笔逻辑。
+- **验证**：70 张唯一图重构前后零丢失/零新增；m 各组图数 set0=[1,1,1]/set4=[1,2,2,0]；2027 g0 表格归 m[4][0]、题114专属柱状选项图保留（题111 q 图 0）。headless：未弹起 4 组、组头 1 材料图、5 题题干图 [0,0,0,1,0]；弹出后左侧材料图 1、右侧 5 题、右侧可滑动、零 pageerror；截图目视确认粉笔式分栏。
+- **发布**：改后 HTML 由 15.78MB 去重降到 5.83MB（重复材料图消除）；build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `cdbce2ec2125bcc8` 一致、5 套卷、m[4]=[1,2,2,0]、题111 q0/题114 q1、唯一图 70 全部核对通过。备份 `.backup/before-material-restructure`。入口 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html?sharecode=QEQEGZR6PN`。
+
 ## 17. 已知限制与坑
 
 复现/维护时必须注意：
