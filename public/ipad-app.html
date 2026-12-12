@@ -3102,7 +3102,7 @@
       list = ebRegressed()
       bar = '<div class="eb-card" style="display:flex;align-items:center;gap:10px;margin-bottom:9px">' +
         '<span style="font-size:.8em;font-weight:700">需巩固 <b class="eb-num" style="color:hsl(var(--eb-warning))">' + list.length + '</b> 题</span>' +
-        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 答对后自动移出</span>' +
+        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 针对性记忆不影响复习档位与到期计划</span>' +
         '<button class="btn sm" data-ebact="regressed" style="margin-left:auto"' + (list.length ? '' : ' disabled') + '>针对性复盘</button></div>'
     } else if (eb.view === 'ladder') {
       list = ebLadder()
@@ -3136,9 +3136,10 @@
     el.innerHTML = bar + '<div class="eb-list">' + rows + '</div>' + pager + drillFoot
   }
   function ebRender() { ebRenderOverview(); ebTabs(); ebRenderView() }
-  function ebOpen(ids, label) {
+  function ebOpen(ids, label, mode) {
     if (!ids.length) { say('当前没有可复盘的题目'); return }
-    eb.modal = { ids: ids, idx: 0, label: label, pass: 0, fail: 0, feedback: null, done: false }
+    // mode='memory'：仅作针对性记忆，不推进/不回退艾宾浩斯档位、不写云端
+    eb.modal = { ids: ids, idx: 0, label: label, pass: 0, fail: 0, feedback: null, done: false, mode: mode || 'eb' }
     document.getElementById('ebModal').classList.add('show')
     lockAppScroll(true)
     ebRenderModal()
@@ -3154,6 +3155,20 @@
     if (!m || m.done || m.feedback) return
     var q = ebById(m.ids[m.idx])
     if (!q) return
+    if (m.mode === 'memory') {
+      // 针对性记忆：只记录本次会话结果，不改档位/到期/回退标记，不写云端
+      if (kind === 'pass') { m.pass++; m.feedback = { tone: 'ok', text: '已记住 · 档位与下次到期保持不变' } }
+      else { m.fail++; m.feedback = { tone: 'warn', text: '已标记再看一遍 · 档位与下次到期保持不变' } }
+      ebRenderModal()
+      clearTimeout(eb.timer)
+      eb.timer = setTimeout(function () {
+        if (!eb.modal) return
+        eb.modal.feedback = null; eb.modal.idx++
+        if (eb.modal.idx >= eb.modal.ids.length) eb.modal.done = true
+        ebRenderModal(); ebRenderView()
+      }, 900)
+      return
+    }
     // 标记本题今日最后一次复盘操作，随云端 payload 同步，供跨设备统计还原
     q.ebLastReview = { d: ebDailyKey().replace('xingce-eb-daily-', ''), k: kind, t: Date.now() }
     if (kind === 'pass') {
@@ -3181,15 +3196,16 @@
     var box = document.getElementById('ebModalCard')
     if (!m) { box.innerHTML = ''; return }
     if (m.done) {
+      var memory = m.mode === 'memory'
       box.innerHTML = '<div style="padding:26px 20px;text-align:center">' +
         '<div style="width:44px;height:44px;border-radius:50%;background:hsl(var(--eb-success)/.11);color:hsl(var(--eb-success));display:grid;place-items:center;margin:0 auto;font-size:1.3em">✓</div>' +
-        '<h3 style="font-size:1.05em;margin:10px 0 3px">复盘完成</h3>' +
+        '<h3 style="font-size:1.05em;margin:10px 0 3px">' + (memory ? '针对性记忆完成' : '复盘完成') + '</h3>' +
         '<div style="font-size:.74em;color:hsl(var(--eb-fg)/.5)">' + m.label + ' · 本次共 ' + m.ids.length + ' 题</div>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0">' +
-          '<div style="border-radius:10px;background:hsl(var(--eb-success)/.08);padding:12px"><div class="eb-num" style="font-size:1.5em;font-weight:800;color:hsl(var(--eb-success))">' + m.pass + '</div><div style="font-size:.7em;color:hsl(var(--eb-fg)/.55)">通过</div></div>' +
-          '<div style="border-radius:10px;background:hsl(var(--eb-warning)/.08);padding:12px"><div class="eb-num" style="font-size:1.5em;font-weight:800;color:hsl(var(--eb-warning))">' + m.fail + '</div><div style="font-size:.7em;color:hsl(var(--eb-fg)/.55)">回退</div></div>' +
+          '<div style="border-radius:10px;background:hsl(var(--eb-success)/.08);padding:12px"><div class="eb-num" style="font-size:1.5em;font-weight:800;color:hsl(var(--eb-success))">' + m.pass + '</div><div style="font-size:.7em;color:hsl(var(--eb-fg)/.55)">' + (memory ? '记住了' : '通过') + '</div></div>' +
+          '<div style="border-radius:10px;background:hsl(var(--eb-warning)/.08);padding:12px"><div class="eb-num" style="font-size:1.5em;font-weight:800;color:hsl(var(--eb-warning))">' + m.fail + '</div><div style="font-size:.7em;color:hsl(var(--eb-fg)/.55)">' + (memory ? '未记住' : '回退') + '</div></div>' +
         '</div>' +
-        '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.55);margin-bottom:16px">今日剩余待复盘 <b class="eb-num">' + ebDue().length + '</b> 题 · 需巩固 <b class="eb-num">' + ebRegressed().length + '</b> 题</div>' +
+        '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.55);margin-bottom:16px">' + (memory ? '本次仅作针对性记忆，未改变艾宾浩斯档位与到期计划<br>' : '') + '今日剩余待复盘 <b class="eb-num">' + ebDue().length + '</b> 题 · 需巩固 <b class="eb-num">' + ebRegressed().length + '</b> 题</div>' +
         '<button class="btn primary" data-ebact="close" style="width:100%;justify-content:center">完成</button></div>'
       return
     }
@@ -3205,7 +3221,7 @@
     }).join('') + '</div>'
     box.innerHTML =
       '<div class="eb-modalhead"><div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<span style="font-size:.84em;font-weight:700">' + m.label + ' <span style="font-weight:400;color:hsl(var(--eb-fg)/.5)">逐步复盘</span></span>' +
+        '<span style="font-size:.84em;font-weight:700">' + m.label + ' <span style="font-weight:400;color:hsl(var(--eb-fg)/.5)">' + (m.mode === 'memory' ? '逐题记忆' : '逐步复盘') + '</span></span>' +
         '<span style="display:flex;align-items:center;gap:10px"><span class="eb-num" style="font-size:.78em;color:hsl(var(--eb-fg)/.5)">第 ' + (m.idx + 1) + ' / ' + m.ids.length + ' 题</span>' +
         '<button class="icon-btn" data-ebact="close" style="width:26px;height:26px" aria-label="关闭">×</button></span></div>' +
         '<div class="eb-bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div></div>' +
@@ -3219,8 +3235,11 @@
         '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +
       '</div>' +
       '<div class="eb-modalfoot">' +
-        '<button class="eb-btn-fail" data-ebact="fail"' + (m.feedback ? ' disabled' : '') + '>↺ 仍需巩固 · 回退一档</button>' +
-        '<button class="eb-btn-pass" data-ebact="pass"' + (m.feedback ? ' disabled' : '') + '>✓ ' + (q.stage >= EB_ARCHIVED - 1 ? '已掌握 · 归档' : '已掌握 · 推进') + '</button>' +
+        (m.mode === 'memory'
+          ? '<button class="eb-btn-fail" data-ebact="fail"' + (m.feedback ? ' disabled' : '') + '>还没记住 · 再看一遍</button>' +
+            '<button class="eb-btn-pass" data-ebact="pass"' + (m.feedback ? ' disabled' : '') + '>记住了 · 下一题</button>'
+          : '<button class="eb-btn-fail" data-ebact="fail"' + (m.feedback ? ' disabled' : '') + '>↺ 仍需巩固 · 回退一档</button>' +
+            '<button class="eb-btn-pass" data-ebact="pass"' + (m.feedback ? ' disabled' : '') + '>✓ ' + (q.stage >= EB_ARCHIVED - 1 ? '已掌握 · 归档' : '已掌握 · 推进') + '</button>') +
       '</div>'
   }
   function ebSetView(v, hash) {
@@ -3305,8 +3324,8 @@
       else if (act === 'rd-close') { ebRedrillClose() }
       else if (act === 'rd-done') { ebDrillStart(eb.rdCtx || 'archive') }
       else if (act === 'all') { ebDrillStart('today') }
-      else if (act === 'regressed') { ebOpen(ebRegressed().map(function (q) { return q.id }), '需巩固专项') }
-      else if (act === 'one') { ebOpen([id], '单题复盘') }
+      else if (act === 'regressed') { ebOpen(ebRegressed().map(function (q) { return q.id }), '针对性记忆', 'memory') }
+      else if (act === 'one') { ebOpen([id], eb.view === 'regressed' ? '针对性记忆' : '单题复盘', eb.view === 'regressed' ? 'memory' : 'eb') }
       else if (act === 'pass') { ebAnswer('pass') }
       else if (act === 'fail') { ebAnswer('fail') }
       else if (act === 'close') { ebClose() }
