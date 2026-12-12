@@ -74,12 +74,23 @@ if (fs.existsSync(BANK_DIR)) {
     .filter((n) => n !== 'attachments')
     .sort((a, b) => a.localeCompare(b, 'zh'))
   check('6 个模块目录顺序正确', JSON.stringify(dirs.slice(0, 6)) === JSON.stringify(ORDERED_DIRS), dirs.join(' / '))
+  // 2026-12-12 起题目按「模块目录/来源子目录/」归档，需递归统计。
+  const countMd = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => {
+    const full = path.join(dir, e.name)
+    if (e.isDirectory()) return sum + countMd(full)
+    return sum + (e.name.endsWith('.md') ? 1 : 0)
+  }, 0)
   const total = ORDERED_DIRS.reduce((n, d) => {
     const dir = path.join(BANK_DIR, d)
     if (!fs.existsSync(dir)) return n
-    return n + fs.readdirSync(dir).filter((f) => f.endsWith('.md')).length
+    return n + countMd(dir)
   }, 0)
   check('模块目录题目总数 > 0', total > 0, `total=${total}`)
+  const nested = ORDERED_DIRS.some((d) =>
+    fs.existsSync(path.join(BANK_DIR, d)) &&
+    fs.readdirSync(path.join(BANK_DIR, d), { withFileTypes: true }).some((e) => e.isDirectory())
+  )
+  check('题目已按来源子目录归档', nested)
 } else {
   console.log('  (跳过：vault 目录不存在，仅校验纯函数)')
 }
