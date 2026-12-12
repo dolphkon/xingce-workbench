@@ -1298,6 +1298,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 
 **2026-12-01 13:05 题库管理页只读化 + UI 精简**：按用户要求移除左侧套卷卡片的「进入刷题」播放按钮（右侧头部「开始刷题」主入口保留），移除题目列表的「校对」「删除」入口及相关状态/弹窗/死代码（BankForm、ConfirmDialog、syncQuestionToVault、editing/deleting/syncing 全部清掉，严格 TS 通过），仅保留「查看 JSON」只读入口。UI 从紧贴的分隔线列表改为卡片式：`.bank-list` gap 16px、`.bank-item` 18px×20px 内边距 + 1px 边框 + 10px 圆角，头部精简掉图片数量 chip/复制按钮/日期（图片已直接展示），解析/材料/选项间距全面加大，材料富文本取消 210px 高度截断，左侧套卷列表与右侧详情留白同步放宽。E2E 相应调整：`e2e-bank-sets.mjs` 断言校对/删除入口为 0、左侧播放按钮为 0；`e2e-bank-images-order.mjs` 改为校验只读契约 + JSON 弹窗图片数据（定位第 76 题而非首题）。E2E 10/10、build 通过。
 
+### 16.4.1 2026-12-12 iPad 静态页返回路径统一（三份同步）
+- 根因：`data-go` 处理里只要元素位于 `#s-compose` 就执行 `composeStart()`，连「返回」按钮也被当成生成按钮；答题页/练习报告返回则写死到 `s-sets`，从智能组卷、专项练习、学习记录进入时会回到错误页面。
+- 修复：新增 `subPageReturn/rememberReturn()/returnTarget()`，进入子页面时记录来源，返回时原路返回；`show(id, {returnTo})` 支持显式指定来源。答题页关闭按钮、练习报告返回按钮统一改用返回目标；`openRunner()` 每次开始新练习时清空 `reportFrom/entryFrom` 脏状态，避免旧记录报告来源串页。
+- 回归：headless Chrome 三份页面 9 项断言全过（智能组卷返回题库、智能组卷→答题→关闭/报告返回均回智能组卷；套卷/错题/学习记录返回不变）；三份 JS `node --check` 通过。
+- 后续补充（18:55）：解析页返回栏改为 `#reportDetailBar` 独立固定层，脱离 `#examReport` 滚动容器，按同步条高度动态下移，解决 iPad 上「全部解析/错题解析」页面看不到返回按钮的问题；并将套卷标题与返回键合并到同一行（返回箭头 + 套卷标题 + 右侧视图标签），移除原重复标题行。点击返回后固定栏隐藏，回到练习报告顶栏。18:57 按用户要求将套卷标题改为水平居中（`grid-template-columns: 1fr auto 1fr`，返回箭头左、视图标签右）。三份页面同步，headless 截图与断言通过。
+
 ---
 
 ## 17. 已知限制与坑
@@ -1694,3 +1700,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 **本轮（2026-12-12 · 删除弹窗不可见 + 套卷数写死）**：用户反馈练习记录点删除无反应、题库历年真题套卷数显示 12（实际 4）。根因①：`recordEditModal`/`recordDelModal` 两个 `position:fixed` 弹窗嵌在 `s-runner` section 内，而进入练习记录页时 `s-runner` 为 `display:none`，父级隐藏导致弹窗即使 `.show`（display:flex）也不渲染——删除逻辑本身正确（headless 数据 3→2→0）但真机点按钮看不到确认框，表现为「无反应」。根因②：题库 quick-card 写死「12 套真题」。修复（`fix_delete_modal_and_setcount.py`，三份 HTML 同步）：① 把两个 modal DOM 从 s-runner 末尾迁到 `#app` 末尾（s-record `</section>` 之后、app 闭合前），父级链变为 `modal<app<device`，不受 section 显隐影响；② 写死文案改为 `<span id="bankSetCount">`，在 `renderSetList()` 里用 `REAL_SETS.length` 更新。headless 验证 PASS：弹窗 show=true/disp=flex/h=723 可见、单条删除 3→2、批量删除 2→0、题库卡片显示 4 套与 REAL_SETS=4 一致。三份 div 平衡、CSS 平衡 0、`node --check` 通过，已同步两处 public + 发布。
 
 **本轮（2026-12-12 · iPad 端 A 类未完成功能落地，零模拟数据）**：用户要求根据项目背景完成 iPad 端未开发完的功能。盘点出 18 处「开发中」占位，分两类——A 类有真实数据支撑（智能组卷/三大专项/题型专项/错题重练），B 类为 Web 重型能力（知识库/母题库/GitHub 同步/账户设置/时政快学），按用户确认只做 A 类。实现（`build_a_class_features.py`，三份 HTML 同步，**只改 JS 不动 HTML 结构**）：① 新增统一组卷引擎 `startCustomSet(items,title)`——从 `collectBankItems()`（官方 4 套真题，带 `IMAGE_BANK.q` 图兜底）或 `eb.qs`（错题 `ebToItem`）抽题，`REAL_SETS.push({custom:true,...})` → `openRunner(末尾)` 复用答题引擎，动态题自带 `imgs` 兜底；② 智能组卷入口 `data-todo` 接 `s-compose`，四模式（全真模拟按 6 模块配额/章节练习单模块/随机全库/错题重练）+ 题量(20/50/100)+模块开关+来源(全部/仅错题/近5年)接 `composeState`，`composePreview()` 实时按真实题量/模块分布刷新预览，`initComposeChips()` 动态给 chip 打 data 属性不改 HTML；③ 三大专项卡片、题型专项 `data-subtype` 分别按 module/subModule 抽真实题进入答题；④ `composeBuild()` 纯函数负责筛选，随机练习全库 410 题、章节单模块、全真模拟配额均分、错题走云端错题库。headless 验证 19+10 项全 PASS：全真模拟 20 题覆盖 6 模块、章节言语 105/数量 40/判断 125 题、题型题库真实、组卷 push 动态套卷并 openRunner、图片兜底 imgs 非空、chip 点击联动状态与预览；回归子页面可见性/删除弹窗 app 层/div 零失衡均通过。三份 `node --check`、CSS 平衡通过，已同步两处 public + 发布。B 类占位保留（Web 端能力，静态原型无法复刻，避免造假数据）。
+
+**本轮（2026-12-12 · 拆 2027 国考行政执法卷 130 题 · A/B 双 Agent 拆分+审题）**：用户提供 2027 国考行政执法卷 PDF，要求「Agent-A 拆题 → Agent-B 审题修正 → 主 Agent 汇总，B 发现问题则 A 修正后复审，只交付 B 确认版本」。按 obsidian `99-模板/拆题提示词.md`（16 类自检）与题目模板执行。
+
+- **基础设施**：环境无 pdftotext/PyMuPDF（pip 编译失败），改用项目已有 `pdfjs-dist` + `@napi-rs/canvas`（注入 ImageData/Path2D/DOMMatrix）提取全文（38 页 29168 字，**带逐题文字答案**）+ 渲染 38 页 PNG（1189×1683）；按题号切 7 批文本。
+- **A/B 流程**：Agent-A 拆出 130 题 JSON（政治20/常识15/言语30/数量10/判断35/资料20），Agent-B 独立审题——修 2 处（Q56 月表温度 150℃/−150℃ 页面图有值、A 误判 PDF 缺失而留白；Q71 概率解析自洽化为 45/2775=3/185=B），总评 PASS。主 Agent 独立核验：发现自造的权威答案表 v1 因 Q15 题干「16.3%」被误判为第16题题号导致 Q16 答案错位（旧表 C，实际 D），用「130 答案锚点法」重建 v2 并通知 B 回滚（A 的 Q16=D 本就正确）。
+- **裁图**：`cropper` Agent 裁 22 张图（Q70/76-85/91/100/111/114/116-1/2/119/121-1/2/128-1/2，共用材料组多题共用）；主 Agent 目视验收发现并修复 4 处：Q128-2 底部「正确答案」残影、Q82 立体图底部被切（668×128→1000×158）、Q114 柱状图漏掉 A/B/C/D 选项文字（480×150→975×238）、Q119 柱状图右端 B/D 文字被切+混入答案行（重裁为 975×354 含全四选项）。16 类自检全绿。
+- **交付**：130 篇 md 写入 `01-题库/`，`node build.js` 全库 670 题；`sync-obsidian-bank.mjs` 签名 `9a915c910981651f`，27 国考 130 题入库。验证：题号 1-130 连续、答案 0 不符、内链 0 缺失、29 题带图、typecheck/test:refine 15/15/build 全过。

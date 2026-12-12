@@ -712,11 +712,16 @@
   .exam-report.show { display: block; }
   /* 报告打开时收起答题内容，屏幕高度回到视口高度，彻底规避外层滚动残留导致的空白 */
   #s-runner.report-open { height: 100%; padding: 0 !important; }
-  #s-runner.report-open > :not(#examReport):not(#reportFixed) { display: none !important; }
+  #s-runner.report-open > :not(#examReport):not(#reportFixed):not(#reportDetailBar) { display: none !important; }
   .pr-wrap { max-width: none; margin: 0; padding: 0 16px; }
   .pr-topbar { position: sticky; top: 0; z-index: 6; display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; height: 64px; margin: 0 -16px 4px; padding: 0 16px; background: #fff; border-bottom: 1px solid #eef1f5; }
   .pr-topbar-fixed { position: fixed; top: 0; left: 0; right: 0; z-index: 21; margin: 0; width: auto; box-shadow: 0 1px 6px rgba(15,23,42,.06); }
-  .pr-detail-spacer { height: 68px; }
+  .pr-detail-spacer { height: calc(68px + var(--report-bar-offset, 0px)); }
+  .pr-detail-topbar { position: fixed; left: 0; right: 0; top: 0; z-index: 30; display: none; height: 64px; margin: 0; width: auto; background: #fff; border-bottom: 1px solid #eef1f5; box-shadow: 0 1px 6px rgba(15,23,42,.06); }
+  .pr-detail-topbar.show { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 16px; }
+  .pr-detail-topbar .pr-icon-btn { justify-self: start; }
+  .pr-detail-topbar .pr-detail-title { min-width: 0; text-align: center; font-size: 18px; font-weight: 700; color: #1f2937; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pr-detail-topbar .pr-detail-view { justify-self: end; padding-right: 4px; font-size: 14px; font-weight: 600; color: #8b95a5; }
   .pr-empty { margin: 40px 16px; padding: 30px; border-radius: 12px; background: #fff; color: #9aa6b6; font-size: 16px; text-align: center; }
   .pr-topbar b { text-align: center; font-size: 18px; font-weight: 700; color: #1f2937; }
   .pr-icon-btn { width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #1f2937; cursor: pointer; }
@@ -1322,6 +1327,7 @@
           <div class="exam-report" id="examReport" data-page-node-id="0rSuuClj13Wyum726sNkFK">
             <div class="pr-wrap" id="reportContent" data-page-node-id="a5ayE4nabFIYTzsFApW0VW"></div>
           </div>
+          <div class="pr-topbar pr-detail-topbar" id="reportDetailBar"><button class="pr-icon-btn" id="reportBackToReport" aria-label="返回练习报告"><svg class="icon"><use href="#i-back"/></svg></button><b class="pr-detail-title" id="reportDetailTitle">练习报告</b><span class="pr-detail-view" id="reportDetailView">全部解析</span></div>
           <div class="pr-fixed" id="reportFixed">
             <button class="pr-all" id="reportAll">全部解析</button>
             <button class="pr-wrong" id="reportWrong">错题解析</button>
@@ -1586,10 +1592,28 @@
   }
   paintStatusBarClock()
   setInterval(paintStatusBarClock, 30000)
-  function show(id) {
+  // 子页面返回目标：进入页面时记住来源，返回时原路返回；未记录时用默认映射
+  var subPageReturn = {}
+  var subPageDefaults = { 's-sets': 's-bank', 's-runner': 's-sets', 's-compose': 's-bank', 's-record': 's-bank' }
+  function rememberReturn(from, to) {
+    if (subPageDefaults[to] && from && from !== to) subPageReturn[to] = from
+  }
+  function returnTarget(id) {
+    var fallback = subPageDefaults[id] || 's-bank'
+    if (id === 's-runner' && !subPageReturn[id] && typeof runnerState !== 'undefined') {
+      if (runnerState.entryFrom === 'mistakes') return 's-mistakes'
+      if (runnerState.entryFrom === 'custom') return 's-bank'
+    }
+    var target = subPageReturn[id] || fallback
+    return document.getElementById(target) ? target : fallback
+  }
+  function show(id, opts) {
     if (!document.getElementById(id)) return
     // 离开答题页时退出草稿模式，避免残留 sketchId 让全局 touchstart 拦截后续点击（iOS 点击无反应）
     if (id !== 's-runner' && typeof runnerState !== 'undefined' && runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
+    var currentScreen = document.querySelector('.screen.active')
+    rememberReturn(currentScreen && currentScreen.id, id)
+    if (opts && opts.returnTo) subPageReturn[id] = opts.returnTo
     screens.forEach(function (s) { s.classList.toggle('active', s.id === id) })
     var parent = parentMap[id] || id
     tabs.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === parent) })
@@ -2082,9 +2106,33 @@
     document.getElementById('examReport').classList.remove('show')
     var sr = document.getElementById('s-runner'); if (sr) sr.classList.remove('report-open')
     var f = document.getElementById('reportFixed'); if (f) f.classList.remove('show')
+    hideReportDetailBar()
+  }
+  function xcSyncReportBarOffset() {
+    var sb = document.getElementById('xcSyncBar')
+    var h = sb && sb.classList.contains('show') ? Math.round(sb.getBoundingClientRect().height) : 0
+    document.documentElement.style.setProperty('--report-bar-offset', h + 'px')
+    var bar = document.getElementById('reportDetailBar')
+    if (bar) bar.style.top = h + 'px'
+  }
+  function showReportDetailBar(title, viewLabel) {
+    var bar = document.getElementById('reportDetailBar')
+    if (!bar) return
+    xcSyncReportBarOffset()
+    var t = document.getElementById('reportDetailTitle')
+    if (t) t.textContent = title
+    var v = document.getElementById('reportDetailView')
+    if (v) v.textContent = viewLabel || ''
+    bar.classList.add('show')
+  }
+  function hideReportDetailBar() {
+    var bar = document.getElementById('reportDetailBar')
+    if (bar) bar.classList.remove('show')
   }
   function openRunner(index) {
     runnerState.todayDrill = false
+    runnerState.reportFrom = ''
+    runnerState.entryFrom = 'sets'
     runnerState.setIndex = index
     runnerState.qIndex = 0
     runnerState.picked = {}
@@ -2311,6 +2359,7 @@
     var appRp = document.getElementById('app'); if (appRp) appRp.scrollTop = 0
     var erRp = document.getElementById('examReport'); if (erRp) erRp.scrollTop = 0
     runnerState.reportView = view
+    if (view === 'report') hideReportDetailBar()
     var results = runnerState.reportResults
     var mods = runnerState.reportMods
     var order = runnerState.reportOrder || []
@@ -2349,9 +2398,8 @@
       html += '</section>'
     } else {
       var wrongCount = results.filter(function (r) { return !r.ok }).length
-      html += '<div class="pr-topbar pr-topbar-fixed"><button class="pr-icon-btn" id="reportBackToReport" aria-label="返回练习报告"><svg class="icon"><use href="#i-back"/></svg></button><b>' + (view === 'wrong' ? '错题解析' : '全部解析') + '</b><span></span></div>'
       html += '<div class="pr-detail-spacer"></div>'
-      html += '<div class="pr-detail-top"><b>' + escHtml(set.title) + '</b>（' + (view === 'wrong' ? wrongCount : results.length) + '题）</div><div class="pr-list">'
+      html += '<div class="pr-list">'
       if (view === 'wrong' && !wrongCount) html += '<div class="pr-empty">本次练习没有错题</div>'
       var prevMod = ''
       results.forEach(function (r) {
@@ -2380,6 +2428,7 @@
       html += '</div>'
       if (view === 'wrong' && runnerState.reportFrom === 'mistakes') html += '<div style="margin:0 16px 24px"><button class="btn primary" id="reportWrongBack" style="width:100%;justify-content:center">返回错题库</button></div>'
     }
+    if (view !== 'report') showReportDetailBar(set.title + '（' + (view === 'wrong' ? wrongCount : results.length) + '题）', view === 'wrong' ? '错题解析' : '全部解析')
     document.getElementById('reportContent').innerHTML = html
     document.getElementById('examReport').classList.add('show')
     var srOpen = document.getElementById('s-runner'); if (srOpen) srOpen.classList.add('report-open')
@@ -2817,6 +2866,7 @@
     }
     var ib = document.getElementById('xcImport')
     if (ib) ib.onclick = xcOpenImport
+    xcSyncReportBarOffset()
   }
 
   /* 导入 Web 导出的备份 JSON -> 替换 eb.qs（无需登录），已登录则顺带上云 */
@@ -3529,7 +3579,15 @@
     if (e.target.closest('#submitBtn')) { showSubmitConfirm(); return }
     if (e.target.closest('#submitCancel')) { document.getElementById('submitBackdrop').classList.remove('show'); return }
     if (e.target.closest('#submitConfirm')) { submitExam(); return }
-    if (e.target.closest('#reportBackTop') || e.target.closest('#reportBack')) { closeExamReport(); show(runnerState.reportFrom === 'record' ? 's-record' : (runnerState.entryFrom === 'mistakes' ? 's-mistakes' : 's-sets')); runnerState.entryFrom = 'sets'; renderPracticeRecords(); return }
+    if (e.target.closest('#reportBackTop') || e.target.closest('#reportBack')) {
+      closeExamReport()
+      var reportDest = runnerState.reportFrom === 'record' ? 's-record' : returnTarget('s-runner')
+      show(reportDest)
+      if (reportDest === 's-compose') composePreview()
+      runnerState.entryFrom = 'sets'
+      renderPracticeRecords()
+      return
+    }
     if (e.target.closest('#reportReview')) {
       closeExamReport()
       var revIds = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
@@ -3607,17 +3665,17 @@
     var go = e.target.closest('[data-go]')
     if (go) {
       var goDest = go.dataset.go
-      if (go.closest('#s-compose')) { composeStart(); return }
+      var fromScreen = go.closest('.screen')
+      var isBack = fromScreen && (go.classList.contains('back') || go.classList.contains('ex-close'))
+      if (go.closest('#s-compose') && goDest === 's-runner') { composeStart(); return }
       if (goDest === 's-compose') composePreview()
       if (goDest === 's-runner') {
         var si = go.dataset.setIndex === undefined ? runnerState.setIndex : parseInt(go.dataset.setIndex, 10)
         openRunner(si)
         runnerState.entryFrom = 'sets'
       }
-      if (goDest === 's-sets') {
-        stopClock()
-        if (runnerState.entryFrom === 'mistakes') goDest = 's-mistakes'
-      }
+      if (fromScreen && fromScreen.id === 's-runner') stopClock()
+      if (isBack) goDest = returnTarget(fromScreen.id)
       show(goDest); return
     }
     var tab = e.target.closest('[data-tab]')
