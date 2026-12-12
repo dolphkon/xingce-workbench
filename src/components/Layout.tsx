@@ -227,7 +227,7 @@ function GithubSyncPanel() {
 }
 
 function WorkbuddySyncPanel() {
-  const { available, user, ready, syncing, lastResult, signIn, signOut, sync } = useAuth()
+  const { available, user, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
   if (!available) return null
   if (!ready) return <p className="small muted">正在检查登录状态…</p>
   if (!user) {
@@ -237,20 +237,27 @@ function WorkbuddySyncPanel() {
           <Icon name="refresh" size={14} /> 微信扫码登录
         </button>
         {lastResult && <span className="sync-hint">{lastResult}</span>}
-        <p className="sync-note">登录后可在本机和手机间自动同步全部数据</p>
+        <p className="sync-note">登录后在其它设备登录同一微信账号，即可自动同步全部数据</p>
       </div>
     )
   }
+  const syncLabel = syncing ? '同步中…' : '立即同步'
   return (
     <div className="sync-panel">
       <div className="sync-user">
         <span className="sync-avatar">{user.name.slice(0, 1)}</span>
         <span className="sync-user-name" title={user.name}>{user.name}</span>
       </div>
+      <p className="sync-auto-status">
+        <span className="sync-auto-dot" />
+        {syncing ? '正在自动同步…' : '自动同步已开启'}
+        {!syncing && lastSyncedAt ? ` · 上次 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}
+      </p>
       <button className="btn btn-sm" onClick={() => void sync(true)} disabled={syncing} style={{ width: '100%' }}>
-        <Icon name="refresh" size={14} /> {syncing ? '同步中…' : '立即同步'}
+        <Icon name="refresh" size={14} /> {syncLabel}
       </button>
       {lastResult && <span className="sync-hint">{lastResult}</span>}
+      <p className="sync-note">换设备后登录同一微信账号，数据自动保持一致</p>
       <button className="btn btn-sm btn-danger" onClick={() => void signOut()} style={{ width: '100%' }}>
         <Icon name="back" size={14} /> 退出登录
       </button>

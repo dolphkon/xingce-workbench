@@ -157,6 +157,13 @@ export function queuePush(store: string, id: string, payload: Record<string, unk
   pushTimer = window.setTimeout(() => void flushPushes(), 700)
 }
 
+/** 立即冲刷待推送队列（网络恢复 / 页面离开时调用，fire-and-forget） */
+export function flushPendingNow(): void {
+  if (pushTimer != null) { window.clearTimeout(pushTimer); pushTimer = null }
+  if (pendingPushes.size === 0) return
+  void flushPushes()
+}
+
 async function flushPushes(): Promise<void> {
   pushTimer = null
   if (pendingPushes.size === 0) return

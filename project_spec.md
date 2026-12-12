@@ -884,7 +884,8 @@ font-family: -apple-system, "PingFang SC", ...
 - 仅 `CLOUD_AVAILABLE`（发布域名）可用；微信 OAuth 登录（`signInWithWechat`，redirectTo 用站点根避免 hash 吞 code）。
 - 云表 `workbench_items`：`store / item_id / payload / updated_at / deleted`，`owner_id` 由服务端注入做身份隔离。
 - `syncNow()`：select 云端 → 组装 remote Map → `collectLocal()` → `mergeStores()` → `applyLocal(applies)`（pauseSync 期间）→ 分块 40 条 upsert → `emitSyncApplied()`。
-- `queuePush`/`flushPushes`：单条写入 700ms 防抖批量 upsert，失败放回队列。
+- `queuePush`/`flushPushes`：单条写入 700ms 防抖批量 upsert，失败放回队列。`flushPendingNow()` 供网络恢复 / 页面离开时立即冲刷队列（fire-and-forget）。
+- **多设备自动同步（2026-12-12）**：`auth.tsx` 自动同步触发面 = 登录后首次拉取 + 30s 轮询 + 切回前台 `visibilitychange` + 窗口 `focus` + 网络恢复 `online` + 登录态变化 `onAuthStateChange`（另一标签页新登录立即拉取）；focus/visibility 1s 节流防重复，online/轮询强制穿透。网络恢复与 `pagehide` 前调 `flushPendingNow()` 把防抖队列尽快上云，避免换设备读到旧数据。`AuthState` 新增 `lastSyncedAt`，设置面板「账户」区显示「自动同步已开启 · 上次 HH:MM」绿点状态；换设备登录同一微信账号即自动保持一致。合并算法 `mergeStores` 按 updatedAt 取新 + 删除优先，新设备空库只会拉取不会覆盖云端。验证：`test:refine` 全通过、`npm run build`（tsc 严格）通过。
 
 ### 12.2 iPad 端并入 Web 域名，共用同一份错题库云数据（2026-12-11）
 
