@@ -226,10 +226,16 @@ const MATERIAL_PARAGRAPH_START_RE = /^(?:分[^，。；]{1,8}看[，,]|(?:20|19)
 
 /**
  * 把被 OCR 压成单行的超长材料按自然段标志断行；已有换行的材料原样保留（幂等）。
- * 仅对足够长（>=140 字）且含句号的单行生效，短材料/选项绝不误伤。
+ * 仅对「整段材料只有一行」且足够长（>=140 字）且含句号的单行生效。
+ *
+ * 关键：已按原文分段的材料（如 2027 国考饲料工业材料，原文 4 段）逐行就是原文自然段，
+ * 绝不能对其中每一行再次按「其中，/分品种看，/从…看，」断段——那会把原文 4 段
+ * 拆成 8 段，破坏「排版与原文件一致（复刻）」。只有整则材料被压成单行时才需要断段。
  */
 export function segmentMaterialParagraphs(input: string): string {
   const lines = String(input ?? '').replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean)
+  // 多行材料 = 已按原文分段，逐行保留，绝不二次拆分
+  if (lines.length > 1) return lines.join('\n')
   const out: string[] = []
   for (const line of lines) {
     if (line.length < 140 || !/[。！？]/.test(line)) {
