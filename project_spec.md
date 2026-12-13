@@ -1895,3 +1895,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 4. **Web 同步**：`Mistake` 增 `materialImages`；`practiceSession` 把资料分析题图落 `materialImages`、其他题图落 `images`，修复旧错题缺材料字段；新增 `QuestionMaterial` 组件在错题详情/专项练习/报告页展示材料文字与图表；详情页做题模式隐藏来源、揭示后显示；题库推送错题干净为纯题干，材料与图各归其位。
 5. **自动化沉淀**：三端排版规范坑位表 + 第 9 节、拆题 skill pitfalls/evolution-log v1.7 同步。
 6. **验证**：`test:refine` 全绿（含官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless 以 2027 行政执法卷第 118 题构造旧格式错题，复盘卷取回 2 张共用图表、材料卡/弹出按钮正常、做题页来源行 0、列表来源标注仍在；截图目视图表显示正常。
+
+**本轮（2026-12-13 23:5x · iPad 错题库列表排版去阴影 + 材料完整分段）**：用户截图反馈错题库「今日复盘」列表材料被灰底小块弱化、选项灰底描边显得脏、整体有卡片阴影感，要求材料全部显示、材料/题干排版干净简单。
+1. **列表样式净水**：`public/ipad-app.html` 的 `.eb-list` 去边框/圆角/背景、`.eb-row` 仅保留细分隔线、`.eb-optline` 去灰底与边框改透明、`.eb-q-images img` 去边框，材料与题干不再靠底色块而靠字号/间距分层（题干 `font-weight:650`、材料 `.875em`/行高1.8）。
+2. **材料完整分段**：`ebRow` 把 `<span class="embed">`（灰底小字、单行 `<br>`）改为 `<div class="eb-material">` + `materialParagraphHtml(q.embed)`，与 Web/做题页同口径逐段顶格、段间留白；`.eb-material` 样式通用化，复盘弹窗同步改为「材料在前白底分段 + 材料图 → 题干 → 选项」，去掉原来的「材料」灰底边框块。
+3. **验证**：headless 计算样式断言——材料全文 159 字符完整、段落 `p` 渲染、阴影 `none`、背景透明、`text-indent:0px`、字号 14px，选项/列表边框 0，灰底 `.embed` 为 0，来源与 D0 档位保留；`node --check` 通过；截图目视干净简洁。

@@ -317,18 +317,22 @@
   .eb-vtabs button { border: 0; background: transparent; color: hsl(var(--eb-fg) / .6); border-radius: 8px; padding: 7px 13px; font-size: .875em; font-weight: 600; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; }
   .eb-vtabs button.on { background: hsl(var(--eb-card)); color: hsl(var(--eb-primary)); box-shadow: 0 1px 4px rgba(15,23,42,.1); }
   .eb-vtabs .eb-num { font-size: .875em; opacity: .7; }
-  .eb-list { border: 1px solid hsl(var(--eb-border)); border-radius: 13px; background: hsl(var(--eb-card)); overflow: hidden; }
-  .eb-row { border-bottom: 1px solid hsl(var(--eb-border)); }
+  /* 错题库列表：粉笔风，白底无阴影无描边；材料与题干靠字号/间距分层，不靠底色块 */
+  .eb-list { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .eb-row { border-bottom: 1px solid hsl(var(--eb-border) / .7); }
   .eb-row:last-child { border-bottom: 0; }
-  .eb-row.eb-static { display: flex; gap: 11px; align-items: flex-start; padding: 12px 14px; cursor: default; }
+  .eb-row.eb-static { display: flex; gap: 11px; align-items: flex-start; padding: 14px 6px; cursor: default; }
   .eb-static .eb-stage { background: hsl(var(--eb-primary)); color: #fff; }
   .eb-static.eb-done .eb-stage { background: hsl(var(--eb-success)); }
-  .eb-static .embed { font-size: .75em; line-height: 1.55; color: hsl(var(--eb-fg) / .58); background: hsl(var(--eb-muted) / .7); border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; }
+  /* 材料完整显示：白底、顶格、逐段留白，与 Web/做题页 materialParagraphHtml 同口径 */
+  .eb-material { font-size: .875em; line-height: 1.8; color: hsl(var(--eb-fg) / .8); background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 9px; margin: 0 0 9px; text-indent: 0; }
+  .eb-material p { margin: 0 0 8px; text-indent: 0; }
+  .eb-material p:last-child { margin-bottom: 0; }
   .eb-static .eb-src { font-size: .75em; line-height: 1.5; color: hsl(var(--eb-fg) / .5); margin-top: 6px; }
   .eb-static .eb-src b { color: hsl(var(--eb-fg) / .62); font-weight: 600; }
-  .eb-opts-plain { display: grid; gap: 5px; margin: 8px 0 1px; }
-  .eb-optline { display: flex; gap: 8px; align-items: flex-start; border: 1px solid hsl(var(--eb-border)); border-radius: 8px; padding: 6px 9px; font-size: .8125em; line-height: 1.5; color: hsl(var(--eb-fg) / .78); background: hsl(var(--eb-muted) / .45); }
-  .eb-optline .l { width: 20px; height: 20px; border-radius: 6px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); display: grid; place-items: center; font-size: .875em; font-weight: 800; flex: none; }
+  .eb-opts-plain { display: grid; gap: 3px; margin: 8px 0 2px; }
+  .eb-optline { display: flex; gap: 9px; align-items: flex-start; border: 0; border-radius: 0; padding: 3px 0; font-size: .8125em; line-height: 1.6; color: hsl(var(--eb-fg) / .82); background: transparent; }
+  .eb-optline .l { width: 18px; height: 18px; border-radius: 5px; background: hsl(var(--eb-muted)); color: hsl(var(--eb-fg) / .55); display: grid; place-items: center; font-size: .8125em; font-weight: 700; flex: none; }
   .eb-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 0 14px; }
   .eb-pager button { border: 1px solid hsl(var(--eb-border)); background: hsl(var(--eb-card)); color: hsl(var(--eb-primary)); border-radius: 8px; padding: 6px 14px; font-size: .8125em; font-weight: 600; cursor: pointer; font-family: inherit; }
   .eb-pager button:disabled { color: hsl(var(--eb-fg) / .3); cursor: not-allowed; }
@@ -381,7 +385,7 @@
   .eb-rowhead:focus-visible { outline: 2px solid hsl(var(--eb-primary)); outline-offset: -2px; }
   .eb-stage { width: 34px; height: 28px; border-radius: 7px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); display: grid; place-items: center; font-size: .8125em; font-weight: 800; flex: none; font-variant-numeric: tabular-nums; }
   .eb-rowbody { flex: 1; min-width: 0; }
-  .eb-rowbody .q { font-size: .875em; font-weight: 600; line-height: 1.5; display: block; }
+  .eb-rowbody .q { font-size: .9375em; font-weight: 650; line-height: 1.7; display: block; color: hsl(var(--eb-fg)); }
   .eb-rowbody .m { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; }
   .eb-rowside { text-align: right; flex: none; min-width: 64px; }
   .eb-rowside .due { font-size: .8125em; color: hsl(var(--eb-fg) / .5); display: block; }
@@ -611,7 +615,7 @@
   .exam-material-group .exam-q + .exam-q { border-top: 1px solid var(--border); }
   .ms-material { white-space: normal; }
   .mat-images img, .q-images img, .pr-material img, .pr-q-text img, .eb-q-images img { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; }
-  .eb-q-images img { border: 1px solid var(--border, #e8ecf2); }
+  .eb-q-images img { border: 0; }
   .mat-images img, .pr-material img { background: #fff; padding: 8px; border: 1px solid #eceff3; }
   .q-images img { max-width: 76%; }
   /* 资料分析：弹出材料分栏页（粉笔 iPad 同款） */
@@ -3886,9 +3890,9 @@
     return '<div class="eb-row eb-static' + (q.archived ? ' eb-done' : '') + '">' +
       '<span class="eb-stage">' + EB_LABELS[q.stage] + '</span>' +
       '<div class="eb-rowbody">' +
-        (q.embed ? '<span class="embed">' + escHtml(q.embed).replace(/\n/g, '<br>') + '</span>' : '') +
+        (q.embed ? '<div class="eb-material">' + materialParagraphHtml(q.embed) + '</div>' : '') +
         (q.materialImgs && q.materialImgs.length ? imageHtml(q.materialImgs, 'eb-q-images') : '') +
-        '<span class="q">' + escHtml(q.stem || '') + '</span>' +
+        '<span class="q">' + escHtml(q.stem || '').replace(/\n/g, '<br>') + '</span>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         '<div class="eb-opts-plain">' +
           q.opt.map(function (o, i) { return '<div class="eb-optline"><span class="l">' + 'ABCD'[i] + '</span><span>' + o + '</span></div>' }).join('') +
@@ -4053,9 +4057,10 @@
         '<div class="eb-bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div></div>' +
       '<div class="eb-modalbody">' +
         '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + ebModBadge(q.module, true) + '<span class="eb-chip">' + q.tag + '</span><span class="eb-chip warn">' + q.wrong + '</span><span class="eb-chip blue">' + EB_LABELS[q.stage] + '</span>' + ebDots(q) + '</div>' +
+        (q.embed ? '<div class="eb-material" style="margin-top:10px">' + materialParagraphHtml(q.embed) + '</div>' : '') +
+        (q.materialImgs && q.materialImgs.length ? imageHtml(q.materialImgs, 'eb-q-images') : '') +
         '<p style="font-size:.95em;font-weight:600;line-height:1.6;margin:12px 0">' + q.stem + '</p>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
-        (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + escHtml(q.embed).replace(/\n/g, '<br>') + '</div>' : '') +
         opts +
         '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">' + (q.sec ? ('用时 ' + q.sec + 's' + (q.sec_target ? ' / 目标 ' + q.sec_target + 's' : '') + (slow ? ' · 超时' : '')) : '未记录用时') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
         '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +
