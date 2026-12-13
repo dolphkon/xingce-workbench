@@ -663,7 +663,10 @@ export default function PaperExamRunner({
       .filter((record) => (sessionKey ? record.paperId === sessionKey : record.paperTitle === title))
       .sort((a, b) => b.finishedAt - a.finishedAt)
       .slice(1)
-    const reportStats = computePaperReportStats(history, correctCount, results.length, accuracy)
+    const reportStats = computePaperReportStats(
+      history, correctCount, results.length, accuracy,
+      moduleStats.map((module) => ({ name: module.name, total: module.total, correct: module.correct })),
+    )
     const reviewText = composePaperReview({
       accuracy, elapsed, total: results.length,
       modules: moduleStats.map((module) => ({ name: module.name, total: module.total, correct: module.correct })),

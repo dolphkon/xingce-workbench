@@ -1,4 +1,5 @@
 import type { PracticeRecord } from '../types'
+import { computeWeightedScore, type ScoringModule } from './examScoring'
 
 /** 一次交卷的得分统计（百分制 + 排名 + 难度） */
 export interface PaperReportStats {
@@ -28,8 +29,12 @@ export function computePaperReportStats(
   myCorrect: number,
   myTotal: number,
   myAccuracy: number,
+  myModules?: ScoringModule[],
 ): PaperReportStats {
-  const myScore = myTotal ? Math.round((myCorrect / myTotal) * 100) : 0
+  // 本次得分：优先按公考模块加权估分（对齐粉笔），无模块明细时回退到正确率折算
+  const myScore = myModules && myModules.length
+    ? computeWeightedScore(myModules).score
+    : myTotal ? Math.round((myCorrect / myTotal) * 100) : 0
   // 历史得分序列（百分制）
   const historyScores = history
     .filter((record) => record.total > 0)

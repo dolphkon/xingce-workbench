@@ -735,6 +735,20 @@
   .pr-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; display: inline-flex; align-items: center; gap: 10px; color: #1f2937; }
   .pr-section-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: #eaf2ff; color: #1c7cff; font-size: 14px; }
   .pr-section-icon.orange { background: #fff2e6; color: #f59e0b; }
+  /* 得分环（粉笔风）：半环仪表 + 得分 + 难度 + 练习类型/交卷时间 */
+  .pr-score-section { padding-bottom: 18px; }
+  .pr-score-head { display: flex; align-items: center; justify-content: center; position: relative; }
+  .pr-score-title { font-size: 18px; font-weight: 700; color: #1f2937; }
+  .pr-difficulty { position: absolute; right: 0; top: 0; padding: 4px 12px; border-radius: 14px; background: #eaf2ff; color: #2f6bff; font-size: 13px; font-weight: 700; }
+  .pr-score-gauge { position: relative; width: 240px; max-width: 100%; margin: 4px auto 0; }
+  .pr-score-gauge svg { display: block; width: 100%; height: auto; }
+  .pr-score-center { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; align-items: baseline; justify-content: center; gap: 2px; }
+  .pr-score-center b { font-size: 56px; line-height: 1; font-weight: 700; color: #1f2937; font-variant-numeric: tabular-nums; }
+  .pr-score-center span { font-size: 18px; color: #9aa6b6; }
+  .pr-score-meta { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #f1f4f8; }
+  .pr-score-meta > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .pr-score-meta span { color: #9aa6b6; flex: none; }
+  .pr-score-meta b { color: #64748b; font-weight: 500; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .pr-stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); padding: 14px 0; border-radius: 8px; background: #f6f8fb; }
   .pr-stat-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-right: 1px solid #e8edf4; }
   .pr-stat-cell:last-child { border-right: 0; }
@@ -1542,6 +1556,7 @@
     runnerState.reportResults = r.results
     runnerState.reportMods = r.modules
     runnerState.reportOrder = r.order
+    runnerState.reportFinishedAt = r.finishedAt || r.at || 0
     runnerState.moduleSeconds = r.moduleSeconds || {}
     runnerState.seconds = r.seconds || 0
     runnerState.reportFrom = 'record'
@@ -2444,11 +2459,21 @@
   }
   // 局部更新答题 UI：点击选项/排除只改对应题卡与答题卡，避免整页 innerHTML 重建造成 iPad 闪动
   function refreshPickUI(qi) {
+    var picked = runnerState.picked[qi]
+    var excluded = runnerState.excluded[qi] || []
+    // 主列表卡片
     var card = document.getElementById('q-' + qi)
     if (card) {
-      var picked = runnerState.picked[qi]
-      var excluded = runnerState.excluded[qi] || []
       card.querySelectorAll('.exam-option').forEach(function (opt) {
+        var L = opt.dataset.pick
+        opt.classList.toggle('selected', picked === L)
+        opt.classList.toggle('excluded', excluded.indexOf(L) >= 0)
+      })
+    }
+    // 资料分析弹出材料分栏页的同题选项：与卡片同一 picked/excluded，局部更新避免整页重绘闪动
+    var mq = document.getElementById('mq-' + qi)
+    if (mq) {
+      mq.querySelectorAll('.exam-option').forEach(function (opt) {
         var L = opt.dataset.pick
         opt.classList.toggle('selected', picked === L)
         opt.classList.toggle('excluded', excluded.indexOf(L) >= 0)
@@ -2492,6 +2517,18 @@
     results.forEach(function (r) { if (r.ok) correct++; else if (r.p) wrong++ })
     return { total: results.length, correct: correct, wrong: wrong, skipped: results.length - correct - wrong }
   }
+  // 公考估分：与 Web src/lib/examScoring.ts 同口径，模块加权后归一到 100 分（满分恒 100）
+  var EXAM_MODULE_WEIGHTS = { '资料分析': 1.0, '数量关系': 0.9, '政治理论': 0.8, '言语理解': 0.8, '判断推理': 0.7, '常识': 0.6 }
+  function examScoreOfMods(mods) {
+    var earned = 0, full = 0
+    for (var name in mods) {
+      if (!Object.prototype.hasOwnProperty.call(mods, name)) continue
+      var w = EXAM_MODULE_WEIGHTS[name] != null ? EXAM_MODULE_WEIGHTS[name] : 0.7
+      earned += (mods[name].correct || 0) * w
+      full += (mods[name].total || 0) * w
+    }
+    return { score: full > 0 ? Math.round(earned / full * 100) : 0, full: full > 0 ? 100 : 0 }
+  }
   function formatDuration(sec) {
     sec = Math.max(0, Math.round(sec || 0))
     var m = Math.floor(sec / 60), s = sec % 60
@@ -2511,6 +2548,26 @@
     var html = ''
     if (view === 'report') {
       html += '<div class="pr-topbar"><button class="pr-icon-btn" id="reportBackTop" aria-label="返回"><svg class="icon"><use href="#i-back"/></svg></button><b>练习报告</b><span></span></div>'
+      // 得分环：公考模块加权估分（对齐粉笔），满分恒 100
+      var sc = examScoreOfMods(mods)
+      var accuracyPct = c.total ? Math.round(c.correct / c.total * 100) : 0
+      var difficulty = Math.max(1, Math.min(5, Math.round((5 - accuracyPct / 20) * 10) / 10)).toFixed(1)
+      var arcLen = Math.PI * 78
+      var dash = Math.round(sc.score / 100 * arcLen)
+      var finishedAt = runnerState.reportFinishedAt ? new Date(runnerState.reportFinishedAt) : new Date()
+      var dateStr = finishedAt.getFullYear() + '.' + String(finishedAt.getMonth() + 1).padStart(2, '0') + '.' + String(finishedAt.getDate()).padStart(2, '0') + ' ' + String(finishedAt.getHours()).padStart(2, '0') + ':' + String(finishedAt.getMinutes()).padStart(2, '0')
+      html += '<section class="pr-section pr-score-section">' +
+        '<div class="pr-score-head"><span class="pr-score-title">得分</span><span class="pr-difficulty">难度 ' + difficulty + '</span></div>' +
+        '<div class="pr-score-gauge">' +
+          '<svg viewBox="0 0 200 120" aria-hidden="true">' +
+            '<path d="M 22 108 A 78 78 0 0 1 178 108" fill="none" stroke="#eef1f6" stroke-width="14" stroke-linecap="round"/>' +
+            '<path d="M 22 108 A 78 78 0 0 1 178 108" fill="none" stroke="url(#prScoreGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + Math.ceil(arcLen) + '"/>' +
+            '<defs><linearGradient id="prScoreGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#6aa6ff"/><stop offset="100%" stop-color="#2f6bff"/></linearGradient></defs>' +
+          '</svg>' +
+          '<div class="pr-score-center"><b>' + sc.score + '</b><span>/' + sc.full + '</span></div>' +
+        '</div>' +
+        '<div class="pr-score-meta"><div><span>练习类型</span><b>' + escHtml(set.title) + '</b></div><div><span>交卷时间</span><b>' + dateStr + '</b></div></div>' +
+      '</section>'
       html += '<section class="pr-section"><div class="pr-section-head"><h2><span class="pr-section-icon">✎</span>考试情况</h2>'
       if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
       html += '</div>'
@@ -2675,6 +2732,7 @@
     runnerState.reportResults = results
     runnerState.reportMods = mods
     runnerState.reportOrder = order
+    runnerState.reportFinishedAt = Date.now()
     runnerState.moduleSeconds = runnerState.moduleSeconds || {}
     pushPracticeRecord(set, reportCounts())
     addExamMistakesFromExam(set, results)

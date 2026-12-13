@@ -77,6 +77,38 @@ test('卷面点评：全对且模块持平时给均衡评价', () => {
   check(/均衡/.test(text), text)
 })
 
+// 公考加权赋分（对齐粉笔）：传入 modules 时 myScore 走模块加权而非简单正确率
+test('公考赋分：模块全对得分100', () => {
+  const mods = [
+    { name: '政治理论', total: 20, correct: 20 },
+    { name: '常识', total: 15, correct: 15 },
+    { name: '言语理解', total: 30, correct: 30 },
+    { name: '数量关系', total: 10, correct: 10 },
+    { name: '判断推理', total: 35, correct: 35 },
+    { name: '资料分析', total: 20, correct: 20 },
+  ]
+  const s = computePaperReportStats([], 130, 130, 100, mods)
+  check(s.myScore === 100, `myScore=${s.myScore}`)
+})
+
+test('公考赋分：高价值模块（资料/数量）权重高于常识', () => {
+  // 资料20题全对(权重1.0)、常识15题全错(权重0.6)：加权分应显著高于简单正确率
+  const mods = [
+    { name: '资料分析', total: 20, correct: 20 },
+    { name: '常识', total: 15, correct: 0 },
+  ]
+  const s = computePaperReportStats([], 20, 35, 57, mods)
+  // earned=20*1=20, full=20*1+15*0.6=29 → round(20/29*100)=69
+  check(s.myScore === 69, `myScore=${s.myScore}`)
+  check(s.myScore > 57, `加权分应高于简单正确率57，实际${s.myScore}`)
+})
+
+test('公考赋分：全错得分0、无模块回退到正确率折算', () => {
+  const mods = [{ name: '资料分析', total: 20, correct: 0 }]
+  check(computePaperReportStats([], 0, 20, 0, mods).myScore === 0, '全错应为0')
+  check(computePaperReportStats([], 7, 10, 70).myScore === 70, '无模块应回退正确率折算70')
+})
+
 if (failed) {
   console.error(`\n${failed} test(s) failed`)
   process.exit(1)

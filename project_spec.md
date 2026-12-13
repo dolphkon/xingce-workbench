@@ -1867,3 +1867,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **iPad**（`public/ipad-app.html`）：`.exam-q-material p`/`.ms-material-text p`/`.pr-material p` 及 `.ms-material-text` 由 `text-indent:2em` 改为 `0`，保留 `materialParagraphHtml` 分段。
 - **自动化沉淀**：三端排版规范第 4 节视觉口径改为顶格不缩进；skill `xingce-taojuan-extract` pitfalls 同步、evolution-log 记 v1.3（保留 v1.2 历史）。
 - **验证**：2027 国考执法卷 Q62 headless 核验 iPad 材料 2 段 `text-indent:0px`/段间 8px/白底透明；Web 注入三类材料容器 computed `text-indent:0px`/无边框无阴影；iPad 内联脚本 `node --check` 通过；`test:refine`、`npm run build` 全绿。
+
+**本轮（2026-12-13 22:5x · iPad 弹出材料选项可点 + 公考加权估分）**：
+1. **Bug 修复——资料分析弹出材料页选项点不动**：根因是 `refreshPickUI(qi)` 只按 `#q-<qi>` 更新主答题列表选项 class，而弹出分栏页选项是 `#mq-<qi>`，点击后 state 变了但视觉不更新，表现为「点不动」。修复：`refreshPickUI` 同时按 `mq-<qi>` 局部更新选中/排除态（不整页 `renderRunner`，延续防闪动口径）。headless 验证：打开 2027 执法卷资料分析组点 A，`mq-110` 与 `q-110` 同步 `selected`、`picked=A`。
+2. **公考加权估分（对齐粉笔）**：新增 `lib/examScoring.ts`——模块固定单题权重（资料1.0 > 数量0.9 > 政治/言语0.8 > 判断0.7 > 常识0.6，未知0.7），`computeWeightedScore` 按「Σ(答对×权重)/Σ(总题×权重)×100」归一，**全对恒100、全错恒0**。Web `computePaperReportStats` 增可选第5参 `myModules`，传入则 myScore 走加权、否则回退正确率；`PaperExamRunner` 交卷报告传 moduleStats。iPad 内联同口径 `EXAM_MODULE_WEIGHTS`/`examScoreOfMods`，练习报告顶部新增粉笔风**得分环卡**（半环仪表 SVG 渐变 + 得分 X/100 + 难度胶囊 + 练习类型/交卷时间），`submitExam` 记 `reportFinishedAt`、历史记录报告恢复时间。难度沿用 `5 - 正确率/20` clamp 1~5。
+   - **评分依据**：官方从未公布行测单题分值，粉笔采用固定权重模型按模块估分并归一到100（与官方动态加权有2-3分系统偏差属正常）；权重取相对值即可，归一后满分恒100。
+   - **验证**：`test-paper-report.mjs` 新增3条加权用例（全对100 / 高价值模块权重高于常识 / 全错0与回退），全绿；`test:refine` 全绿、`npm run build` 通过；iPad headless：得分显示=期望、得分环/难度/练习类型/交卷时间均渲染，截图目视对齐粉笔。
