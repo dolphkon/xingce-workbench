@@ -1854,3 +1854,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **规范同步**：`三端排版与材料布局规范.md` 第4节补「材料白底黑字无灰底无阴影 + 点击选项走 refreshPickUI 不整页重建」口径；vault check-split.py 22 类仍全绿。
 - **验证**：iPad `node --check` 通过；注入 self-test 13/13 全绿（题卡/选项/答题卡/题号节点 isSameNode 全 true=无重建，选中/改选/去重/计数正确，材料无灰底且文字显示）；真源+发布副本 `npm run build` 通过、`test:refine` 16/0+官方143；线上主 CSS 217KB 含粉笔风覆盖、iPad 页 SHA1 `cfab0b13…` 三处一致且含 refreshPickUI；iframe 面板环境完整渲染无白屏。
 - **发布**：dist→webroot 同步后静态托管 deploy（web-page，dev注入0），链接/sharecode 不变。
+
+**本轮（2026-12-13 22:0x · 材料排版 1:1 粉笔收口）**：用户给出粉笔截图与前台截图，要求材料按自然段首行缩进、白底正文，不要无缩进整块。
+- **Web**（`src/styles/global.css`）：`.pe-q-material` 显式 `border:0/text-indent:2em`，对直接子 `p/div/section` 及后台继承的 `.bank-item-material(-rich) p` 用高优先级锁住 `text-indent:2em !important`、段间 8px；图片单独取消缩进，避免富文本材料被后台卡片样式带偏。
+- **iPad**（`public/ipad-app.html`）：新增 `materialParagraphHtml(text)`，与 Web `formatMaterialText` 同口径（已有换行逐段保留；单行长材料按段首标志断段），替换答题卡、资料分析材料卡、弹出材料分栏、交卷回顾四处 `<br>` 渲染；配套 CSS 让 `.exam-q-material/.ms-material-text/.pr-material` 下每段 `text-indent:2em`、段间 8px，交卷回顾材料同步去灰底。
+- **自动化沉淀**：`三端排版与材料布局规范.md` 第4节补齐粉笔视觉口径与 iPad 分段口径；skill `xingce-taojuan-extract` 的 pitfalls 增「材料排版不像粉笔」坑位、evolution-log 记 v1.2。
+- **验证**：`test:refine` 全绿（种子780题/官方答案143/16组目录映射等）、`npm run build` 通过（CSS `index-DiDRlBG1.css`）；iPad 内联脚本 `node --check` 通过；2027国考执法卷 Q62 headless 注入核验：材料 2 段、每段 computed `text-indent:32px`、白底 `rgba(0,0,0,0)`、题干顶格，截图目视与粉笔排版一致。
+- **发布**：dist→发布副本/webroot 同步后静态托管 deploy（web-page），链接/sharecode 不变。

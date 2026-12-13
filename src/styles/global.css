@@ -1480,11 +1480,15 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-q-tools button:last-child.on { background: #fff2e8; color: var(--accent); }
 .pe-q-text { font-size: calc(16px * var(--font-scale)); line-height: 1.85; }
 /* 非资料分析题（片段阅读/定义判断等）的题内材料：粉笔风白底黑字、无灰底无阴影，显示在题干上方 */
-.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.9; color: var(--text); margin: 2px 0 12px; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
-.pe-q-material.bank-item-material { white-space: pre-wrap; font-size: calc(15px * var(--font-scale)) !important; color: var(--text) !important; }
-.pe-q-material.bank-item-material-rich { background: transparent !important; padding: 0 !important; border-radius: 0 !important; }
-.pe-q-material p { margin: 0 0 8px; text-indent: 2em; }
-.pe-q-material p:last-child { margin-bottom: 0; }
+/* 粉笔材料排版：白底正文、每段首行缩进 2 字、段间留白，题干顶格不被带偏 */
+.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.9; color: var(--text); margin: 2px 0 12px; background: transparent !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-indent: 2em; }
+.pe-q-material.bank-item-material { white-space: normal !important; font-size: calc(15px * var(--font-scale)) !important; color: var(--text) !important; }
+.pe-q-material.bank-item-material-rich { background: transparent !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
+.pe-q-material > p, .pe-q-material > div, .pe-q-material > section,
+.pe-q-material.bank-item-material p, .pe-q-material.bank-item-material-rich p { margin: 0 0 8px !important; text-indent: 2em !important; }
+.pe-q-material > p:last-child, .pe-q-material > div:last-child, .pe-q-material > section:last-child,
+.pe-q-material.bank-item-material p:last-child, .pe-q-material.bank-item-material-rich p:last-child { margin-bottom: 0 !important; }
+.pe-q-material img { display: block; text-indent: 0 !important; }
 /* 粉笔风：题型标签只在题号行显示一次，题干顶格与题号对齐 */
 .pe-q-text.stem-with-category { display: block; }
 .pe-q-text .stem-category { display: none; }

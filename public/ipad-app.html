@@ -596,7 +596,10 @@
   .exam-q-tools button.on:last-child .icon { fill: var(--accent); }
   /* 粉笔 po-pin / po-edit / po-star：24px 线性图标，选中态填充 */
   .exam-q-tools .icon { width: 19px; height: 19px; stroke-width: 1.6; }
-    .exam-q-material { margin: 6px 0 14px; color: var(--text); font-size: 1em; line-height: 1.9; }
+  /* 粉笔材料排版：白底正文，每段首行缩进 2 字，段间留白；不加灰底/阴影 */
+  .exam-q-material { margin: 6px 0 14px; color: var(--text); font-size: 1em; line-height: 1.9; background: transparent; border: 0; padding: 0; }
+  .exam-q-material p, .ms-material-text p, .pr-material p { margin: 0 0 8px; text-indent: 2em; }
+  .exam-q-material p:last-child, .ms-material-text p:last-child, .pr-material p:last-child { margin-bottom: 0; }
   .material-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .material-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); font-size: .8125em; font-weight: 600; }
   .material-pop { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--primary); font-family: inherit; font-size: .8125em; font-weight: 600; cursor: pointer; }
@@ -606,7 +609,7 @@
   .exam-material-group .exam-q-material { margin: 12px 16px 4px; }
   .exam-material-group .exam-q { margin: 0; border: 0; border-radius: 0; }
   .exam-material-group .exam-q + .exam-q { border-top: 1px solid var(--border); }
-  .ms-material { white-space: pre-wrap; }
+  .ms-material { white-space: normal; }
   .mat-images img, .q-images img, .pr-material img, .pr-q-text img, .eb-q-images img { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; }
   .eb-q-images img { border: 1px solid var(--border, #e8ecf2); }
   .mat-images img, .pr-material img { background: #fff; padding: 8px; border: 1px solid #eceff3; }
@@ -622,7 +625,7 @@
   .ms-body { flex: 1; min-height: 0; display: flex; }
   .ms-left { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 80px; background: #f7f8fa; border-right: 1px solid var(--border); }
   .ms-right { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 90px; background: #fff; }
-  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; }
+  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; text-indent: 2em; }
   .ms-q { padding: 4px 0 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
   .ms-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .ms-q-head .q-no { font-size: 1.125em; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -778,7 +781,7 @@
   .pr-question.ok { border-left: 3px solid #12b76a; }
   .pr-question.bad { border-left: 3px solid #f04438; }
   .pr-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .pr-material { margin: 0 0 14px; padding: 12px 14px; border-radius: 8px; background: #f7f8fa; color: var(--text); font-size: 16px; line-height: 1.85; }
+  .pr-material { margin: 0 0 14px; padding: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 16px; line-height: 1.85; }
   .pr-material .material-tag { margin-right: 8px; }
   .pr-q-index { font-size: 22px; font-weight: 700; }
   .pr-q-type { padding: 3px 8px; border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-size: 14px; }
@@ -1871,6 +1874,29 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     })
   }
+  /** 材料按自然段渲染，口径与 Web formatMaterialText 一致：已有换行逐段保留，单行长材料按段首标志断段；粉笔风每段首行缩进由 CSS 负责。 */
+  function materialParagraphHtml(text) {
+    var MATERIAL_PARAGRAPH_START_RE = /^(?:分[^，。；]{1,8}看[，,]|(?:20|19)\d{2}年(?:\d{1,2}[-~～至]\d{1,2}月|\d{1,2}月份?|[，,])|(?:其中|另外|此外|同时|与此同时|其次|再次|最后|从[^，。；]{1,12}(?:看|来看|方面|情况)|截至|截止)[，,]|[一二三四五六七八九十]+[、.]|(?:图|表)\s*\d)/
+    var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n')
+      .map(function (line) { return line.replace(/[\u3000\t]+/g, ' ').replace(/ {2,}/g, ' ').trim() })
+      .filter(Boolean)
+    if (lines.length === 1) {
+      var only = lines[0]
+      if (only.length >= 140 && /[。！？]/.test(only)) {
+        var sentences = only.match(/[^。！？]+[。！？]+/g) || [only]
+        var split = [], buffer = ''
+        for (var i = 0; i < sentences.length; i += 1) {
+          var sentence = sentences[i].trim()
+          if (!sentence) continue
+          if (buffer && MATERIAL_PARAGRAPH_START_RE.test(sentence)) { split.push(buffer); buffer = sentence }
+          else buffer += sentence
+        }
+        if (buffer) split.push(buffer)
+        if (split.length > 1) lines = split
+      }
+    }
+    return lines.map(function (line) { return '<p>' + escHtml(line) + '</p>' }).join('')
+  }
   function setAvailableYears() {
     var out = {}
     REAL_SETS.forEach(function (set) {
@@ -2301,7 +2327,7 @@
     var left = document.getElementById('msLeft'), right = document.getElementById('msRight')
     var ls = resetScroll ? 0 : (left ? left.scrollTop : 0)
     var rs = resetScroll ? 0 : (right ? right.scrollTop : 0)
-    document.getElementById('msMaterial').innerHTML = escHtml(g.material).replace(/\n/g, '<br>') + imageHtml(materialImages(gi), 'mat-images')
+    document.getElementById('msMaterial').innerHTML = materialParagraphHtml(g.material) + imageHtml(materialImages(gi), 'mat-images')
     document.getElementById('materialClock').textContent = formatClock(runnerState.seconds)
     document.getElementById('msQuestions').innerHTML = g.indices.map(function (i) {
       var q = set.questions[i]
@@ -2361,7 +2387,7 @@
           closeMaterialGroup()
           listHtml += '<div class="exam-material-group">'
           matOpen = true
-          listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + escHtml(gtext).replace(/\n/g, '<br>') + imageHtml(gimgs, 'mat-images') + '</div></div>'
+          listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + materialParagraphHtml(gtext) + imageHtml(gimgs, 'mat-images') + '</div></div>'
           prevMat = gtext
         }
       }
@@ -2381,7 +2407,7 @@
           '<button class="' + (sketchId === i ? 'on' : '') + '" data-sketch="' + i + '" title="在题目上写草稿" aria-label="手写草稿"><svg class="icon sm"><use href="#i-edit"/></svg></button>' +
           '<button class="' + (fav ? 'on' : '') + '" data-fav="' + i + '" title="收藏本题" aria-label="收藏本题"><svg class="icon sm"><use href="#i-star"/></svg></button>' +
         '</span></div>' +
-        (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + escHtml(q.material).replace(/\n/g, '<br>') + '</div>' : '') +
+        (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +
@@ -2529,7 +2555,7 @@
           prevMod = r.mod
         }
         html += '<article class="pr-question ' + (r.ok ? 'ok' : 'bad') + '" id="pq-' + r.i + '"><div class="pr-q-head"><span class="pr-q-index">' + escHtml(r.q.no || r.i + 1) + '.</span><span class="pr-q-type">' + escHtml(r.q.category || '单选题') + '</span></div>'
-        if (r.q.material) html += '<div class="pr-material"><span class="material-tag">材料</span>' + escHtml(r.q.material).replace(/\n/g, '<br>') + imageHtml(materialImages(materialGroupIndexOf(r.i)), 'mat-images') + '</div>'
+        if (r.q.material) html += '<div class="pr-material"><span class="material-tag">材料</span>' + materialParagraphHtml(r.q.material) + imageHtml(materialImages(materialGroupIndexOf(r.i)), 'mat-images') + '</div>'
         html += '<div class="pr-q-text">' + escHtml(r.q.stem).replace(/\n/g, '<br>') + imageHtml(questionImages(r.i), 'q-images') + '</div><div class="exam-options">'
         ;(r.q.options || []).forEach(function (o, oi) {
           var L = 'ABCD'[oi], cls = 'pr-option'
