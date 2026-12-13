@@ -1823,3 +1823,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **依据**：`BankQuestion` 带 `createdAt`/`updatedAt`；`BankSet` 无自身时间戳，故按卷内题目聚合出编辑时间。种子数据实测顺序：2026云南(12-13)→2027国考(12-12)→2025云南→2024/2023/2022→四海，符合「编辑时间越新越靠上」。
 - **默认选中套卷**：`activeSet = sets[0]` 随新排序，默认选中最近编辑的套卷。
 - **验证**：`npm run test:refine`、`npm run build`（tsc 严格）通过；排序结果用种子数据复刻算法核对；E2E 题库管理段仅逐套推送、不依赖排序，无需改断言。
+
+**本轮（2026-12-13 20:2x · 题库管理精简：移除答案管理/导出PDF + 校对免弹窗直存）**：用户要求①套卷列表取消「答案管理」「导出PDF」；②题目校对取消「是否添加到拆题策略优化流程」确认弹窗，校对后直接保存并同步数据。
+- **需求①**：`QuestionBankPage.tsx` 套卷列表删除「答案管理」「导出PDF」两个按钮，并清理其全部下游死代码（exportSetPdf 函数、printSet 状态与打印区渲染块、answerSetId/answerManagerOpen 状态与 AnswerManager 渲染及 import、AnswerReview import）。因 tsc 开启 noUnusedLocals/Parameters，所有关联符号必须一并清理；`AnswerManager` 组件本身在 PaperWorkbench 仍保留，仅移除题库管理入口。
+- **需求②**：`BankForm.tsx` 移除 pendingSave 状态、finishSave 函数、确认弹窗 JSX、Modal import、onConfirmOpenChange prop；submit 中编辑题目不再弹窗，直接 `onSaved(question)`。onSaved 签名由 `(q, addToStrategy)` 简化为 `(q)`；父级 `QuestionBankPage.tsx` 同步移除 confirmOpen 状态、onSaved 中的 buildStrategyFromEdit/saveStrategy 分支（及其 import）与相关 onCancel/onClose 处理。校对保存主链路 `put('bank') → syncPublishedPapers() → refresh()` 不变，仍即时同步数据。
+- **验证**：真源与发布副本 `npm run build`（tsc 严格）均通过；新主 chunk 中「答案管理/导出PDF/是否添加到拆题策略优化流程/保存并添加」4 个字符串均为 0，题库管理页面标识仍在；iframe 复现面板环境截图完整渲染、无白屏。
+- **发布**：真源 commit 后 push；发布副本 dist→webroot 同步，按静态托管参数（language=static + http.server 3000 --directory webroot + port=3000）重新 deploy，deployedAs=web-page，链接/sharecode 不变。

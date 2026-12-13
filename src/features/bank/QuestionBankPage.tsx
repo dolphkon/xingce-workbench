@@ -10,13 +10,11 @@ import { compressImage, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatMaterialText, formatQuestionText } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
-import { BANK_MODULES, type AnswerReview, type BankQuestion, type Paper } from '../../types'
+import { BANK_MODULES, type BankQuestion, type Paper } from '../../types'
 import { normalizeAnswer, resolveAnswerReview } from '../../lib/answerReconcile'
 import { normalizeBankImport } from '../../lib/bankImport'
 import { BANK_REGIONS, BANK_YEARS, bankSetToPaper, compareByQuestionNo, groupBankIntoSets, parseBankSetMeta, rebuildPublishedPapers, type BankSet } from '../../lib/bankSets'
-import { buildStrategyFromEdit, saveStrategy } from '../../lib/refineStrategy'
 import { downloadVaultMarkdown, type SyncResult } from '../../lib/obsidianSync'
-import AnswerManager from './AnswerManager'
 import BankForm from './BankForm'
 
 // 考区与年份筛选项统一维护在 lib/bankSets.ts，前台题库「历年真题」页复用同一顺序。
@@ -63,27 +61,20 @@ export default function QuestionBankPage() {
   const [bankYear, setBankYear] = useState<string>('推荐')
   // 套卷列表排序模式（点击标题栏排序按钮循环切换），默认最近编辑的排最上
   const [setSort, setSetSort] = useState<SetSortMode>('recent')
-  // 当前答案管理针对的套卷 id
-  const [answerSetId, setAnswerSetId] = useState<string | null>(null)
   // 编辑题目弹窗：题库后台从只读改为可编辑
   const [editingQuestion, setEditingQuestion] = useState<BankQuestion | null>(null)
   // 材料内嵌图片点击后查看原图（列表按容器宽度等比显示，不影响编辑弹层）
   const [materialImageSrc, setMaterialImageSrc] = useState<string | null>(null)
-  // 校对保存的拆题策略确认弹窗打开时，屏蔽编辑弹层的 Esc/遮罩关闭
-  const [confirmOpen, setConfirmOpen] = useState(false)
   // 当前选中的套卷（按 source 聚合），默认取题数最多的一套
   const [activeSetId, setActiveSetId] = useState<string | null>(null)
   // 题目列表改为只读：校对/删除入口已移除，仅保留「查看 JSON」
   const [jsonView, setJsonView] = useState<BankQuestion | null>(null)
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
-  const [answerManagerOpen, setAnswerManagerOpen] = useState(false)
   // 仅看待校验答案（图片识别 + AI 推导冲突）
   const [reviewOnly, setReviewOnly] = useState(false)
   // 图片识别 + AI 推导冲突题的人工校验弹窗
   const [verifying, setVerifying] = useState<BankQuestion | null>(null)
   const [verifyValue, setVerifyValue] = useState('')
-  // 导出 PDF：把套卷题目渲染到独立打印区，调用浏览器打印（另存为 PDF）
-  const [printSet, setPrintSet] = useState<BankSet | null>(null)
   const [page, setPage] = useState(1)
   // 资料分析分栏：每组当前选中的题 id（题号 tab 切换），默认取组内首题
   const [activeGroupStem, setActiveGroupStem] = useState<Record<string, string>>({})
@@ -301,7 +292,7 @@ export default function QuestionBankPage() {
           </button>
         )}
         <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
-        <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析，保存时可选择沉淀为拆题规则" onClick={() => { setEditingQuestion(item); setConfirmOpen(false) }}><Icon name="edit" size={14} /> 校对</button>
+        <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析" onClick={() => setEditingQuestion(item)}><Icon name="edit" size={14} /> 校对</button>
       </div>
     </>
     )
@@ -422,17 +413,6 @@ export default function QuestionBankPage() {
     const existing = papers.find((p) => p.title === set.name) as Paper | undefined
     await put('papers', bankSetToPaper(set, existing))
     refreshPapers()
-  }
-
-  /** 导出套卷为 PDF：借浏览器打印对话框「另存为 PDF」，无新增依赖、中文与图片保真 */
-  const exportSetPdf = (set: BankSet) => {
-    setPrintSet(set)
-    // 等打印区渲染进 DOM 后再唤起打印，打印结束清理状态
-    window.setTimeout(() => {
-      window.print()
-      // 打印对话框关闭后再清理；留足时间避免对话框尚未渲染完打印区就消失
-      window.setTimeout(() => setPrintSet(null), 1000)
-    }, 120)
   }
 
   /** 从当前题库重建所有已发布套卷：校对/补题/种子合并后，保证刷题顺序与题库管理一致 */
@@ -752,12 +732,6 @@ export default function QuestionBankPage() {
                         <Icon name="alert" size={12} /> 待校验 {conflictCountBySet.get(set.id)}
                       </button>
                     )}
-                    <button className="qb-answer-btn" onClick={() => { setAnswerSetId(set.id); setAnswerManagerOpen(true) }} title="批量导入/导出该套卷答案">
-                      <Icon name="check" size={12} /> 答案管理
-                    </button>
-                    <button className="qb-pdf-btn" onClick={() => exportSetPdf(set)} title="导出该套卷为 PDF 文件">
-                      <Icon name="download" size={12} /> 导出PDF
-                    </button>
                     <button className="qb-delete-btn" onClick={() => void deleteSet(set)} title="删除该套卷及其下所有题目（不可恢复）">
                       <Icon name="trash" size={12} /> 删除套卷
                     </button>
@@ -1061,102 +1035,20 @@ export default function QuestionBankPage() {
         </Modal>
       )}
 
-      {answerManagerOpen && (() => {
-        const targetSet = answerSetId ? allSets.find((s) => s.id === answerSetId) : null
-        const targets = (targetSet?.questions ?? items)
-        return (
-          <AnswerManager
-            title={targetSet ? `答案管理 · ${targetSet.name.slice(0, 18)}…` : '题库答案管理'}
-            targets={targets.map((item) => ({
-              id: item.id,
-              no: item.no,
-              title: item.stem,
-              answer: item.answer,
-              material: item.material,
-              options: item.options,
-              imageNote: item.imageNote,
-              hasImage: item.hasImage,
-              aiDerivation: item.aiDerivation,
-            }))}
-            onClose={() => { setAnswerManagerOpen(false); setAnswerSetId(null) }}
-            onApply={async (answers, reviews) => {
-              const now = Date.now()
-              await Promise.all(targets.map((item) => {
-                const answer = answers[item.id]
-                const review: AnswerReview | null | undefined = reviews?.[item.id]
-                if (answer === undefined && review === undefined) return Promise.resolve()
-                const next: BankQuestion = { ...item, updatedAt: now }
-                if (answer !== undefined) next.answer = answer
-                if (review !== undefined) {
-                  if (review === null) delete next.answerReview
-                  else next.answerReview = review
-                }
-                return put('bank', next)
-              }))
-              await syncPublishedPapers()
-              refresh()
-            }}
-          />
-        )
-      })()}
-
       {materialImageSrc && (
         <ImageLightbox src={materialImageSrc} alt="材料图片" onClose={() => setMaterialImageSrc(null)} />
-      )}
-
-      {/* 导出 PDF：独立打印区，@media print 时只显示这里 */}
-      {printSet && (
-        <div className="qb-print-sheet">
-          <h1 className="qb-print-title">{printSet.name}</h1>
-          <div className="qb-print-meta">共 {printSet.count} 题 · 导出时间 {new Date().toLocaleString('zh-CN')}</div>
-          {(() => {
-            // 打印同样按共用材料分组：一段材料只印一次，下面列各题干
-            const sorted = [...printSet.questions].sort(compareByQuestionNo)
-            const blocks: { groupId?: string; material: string; items: BankQuestion[] }[] = []
-            for (const q of sorted) {
-              const last = blocks[blocks.length - 1]
-              if (q.materialGroupId && last && last.groupId === q.materialGroupId) { last.items.push(q); continue }
-              blocks.push({ groupId: q.materialGroupId, material: q.material, items: [q] })
-            }
-            return blocks.map((block) => (
-              <div className="qb-print-q" key={block.groupId ?? block.items[0].id}>
-                {block.groupId && <div className="qb-print-material-head">共同材料（{block.items.length} 题共用）</div>}
-                {block.material && <div className="qb-print-material">{formatQuestionText(block.material)}</div>}
-                {block.items.map((q) => (
-                  <div className="qb-print-stem-block" key={q.id}>
-                    <div className="qb-print-q-head">第 {q.no ?? '—'} 题（{q.category}）</div>
-                    {q.images.length > 0 && (
-                      <div className="qb-print-images">
-                        {q.images.map((src, idx) => <img key={idx} src={src} alt={`第 ${q.no ?? ''} 题图 ${idx + 1}`} />)}
-                      </div>
-                    )}
-                    <div className="qb-print-stem">{formatQuestionText(q.stem)}</div>
-                    <div className="qb-print-options">
-                      {q.options.map((opt, oi) => opt ? <div key={oi}>{String.fromCharCode(65 + oi)}. {sanitizeOptionText(opt)}</div> : null)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))
-          })()}
-        </div>
       )}
 
       {editingQuestion && (
         <Modal
           title={`校对题目 · 第 ${editingQuestion.no ?? '—'} 题`}
-          onClose={() => { if (!confirmOpen) setEditingQuestion(null) }}
+          onClose={() => setEditingQuestion(null)}
           wide
         >
           <BankForm
             initial={editingQuestion}
-            onCancel={() => { setConfirmOpen(false); setEditingQuestion(null) }}
-            onConfirmOpenChange={setConfirmOpen}
-            onSaved={async (q, addToStrategy) => {
-              if (addToStrategy) {
-                const strategy = buildStrategyFromEdit(editingQuestion, q)
-                if (strategy) saveStrategy(strategy)
-              }
+            onCancel={() => setEditingQuestion(null)}
+            onSaved={async (q) => {
               // 人工校对改了答案即视为完成校验，清除待校验标记
               const reviewed = editingQuestion?.answerReview?.status === 'conflict' && q.answer !== editingQuestion.answer
                 ? { ...q, answerReview: resolveAnswerReview(editingQuestion.answerReview!, q.answer) }
@@ -1164,7 +1056,6 @@ export default function QuestionBankPage() {
               await put('bank', reviewed)
               await syncPublishedPapers()
               refresh()
-              setConfirmOpen(false)
               setEditingQuestion(null)
             }}
           />

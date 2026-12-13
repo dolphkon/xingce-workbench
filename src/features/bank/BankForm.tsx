@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
-import { Icon, Modal } from '../../components/ui'
+import { Icon } from '../../components/ui'
 import RichTextEditor from '../../components/RichTextEditor'
 import { cleanBankSource } from '../../lib/bankImport'
 import { mergeImagesIntoRichHtml, plainToRichText, richTextToPlain, sanitizeRichHtml, splitEditorHtml } from '../../lib/richText'
@@ -9,17 +9,15 @@ import { BANK_CATEGORIES, BANK_MODULES, type BankCategory, type BankQuestion } f
 
 interface Props {
   initial?: BankQuestion
-  /** addToStrategy：本次人工校对是否沉淀为后续拆题的优化规则 */
-  onSaved: (question: BankQuestion, addToStrategy: boolean) => void
+  /** 校对后直接保存，由父级同步数据 */
+  onSaved: (question: BankQuestion) => void
   onCancel: () => void
-  /** 确认弹窗开合状态：父级据此屏蔽编辑弹层的 Esc 关闭 */
-  onConfirmOpenChange?: (open: boolean) => void
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
 /** 题库题目手动新增 / 编辑表单 */
-export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChange }: Props) {
+export default function BankForm({ initial, onSaved, onCancel }: Props) {
   const [category, setCategory] = useState<BankCategory>(initial?.category ?? '单选题')
   const [module, setModule] = useState(initial?.module ?? BANK_MODULES[0])
   // 材料与题目原图合并为同一个富文本编辑区：初始化时把 images 里的原图注入编辑器，
@@ -40,8 +38,6 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
   const [analysis, setAnalysis] = useState(formatQuestionText(initial?.analysis ?? ''))
   const [source, setSource] = useState(() => cleanBankSource(initial?.source))
   const [error, setError] = useState('')
-  // 编辑题目保存后的二次确认：是否把本次改动沉淀为拆题优化规则
-  const [pendingSave, setPendingSave] = useState<BankQuestion | null>(null)
   // 记录每个选项 input 的 DOM，符号选择器按当前聚焦项在光标处插入
   const optionRefs = useRef<(HTMLInputElement | null)[]>([])
   const lastFocusedOption = useRef(0)
@@ -93,18 +89,8 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
     }
-    // 新增题目直接入库；编辑已有题目时询问是否沉淀为拆题优化规则
-    if (!initial) { onSaved(question, false); return }
-    setPendingSave(question)
-    onConfirmOpenChange?.(true)
-  }
-
-  const finishSave = (addToStrategy: boolean) => {
-    if (!pendingSave) return
-    const question = pendingSave
-    setPendingSave(null)
-    onConfirmOpenChange?.(false)
-    onSaved(question, addToStrategy)
+    // 校对后直接保存并同步数据，不再弹窗询问是否沉淀为拆题优化规则
+    onSaved(question)
   }
 
   return (
@@ -182,22 +168,6 @@ export default function BankForm({ initial, onSaved, onCancel, onConfirmOpenChan
         <button className="btn" onClick={onCancel}>取消</button>
         <button className="btn btn-primary" onClick={submit}><Icon name="save" size={16} /> {initial ? '保存修改' : '加入题库'}</button>
       </div>
-
-      {pendingSave && (
-        <Modal
-          title="是否添加到拆题策略优化流程"
-          onClose={() => { setPendingSave(null); onConfirmOpenChange?.(false) }}
-        >
-          <p className="form-hint" style={{ marginTop: 0 }}>
-            本次校对改动会被记录为拆题规则：文本修正对所有题目生效，答案 / 模块 / 类别修正仅对同一道题生效。
-            确认后，后续拆题会自动应用这些规则，避免同类错误再次出现。
-          </p>
-          <div className="form-actions">
-            <button className="btn" onClick={() => finishSave(false)}>仅保存</button>
-            <button className="btn btn-primary" onClick={() => finishSave(true)}><Icon name="check" size={15} /> 保存并添加</button>
-          </div>
-        </Modal>
-      )}
     </>
   )
 }
