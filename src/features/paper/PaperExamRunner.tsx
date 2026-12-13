@@ -43,10 +43,10 @@ const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, 
 const questionNo = (item: QuizQuestion, index: number) => item.no ?? index + 1
 
 /**
- * 原卷缺失的占位题：题干写「题目正在……征集」，无任何实质内容。
- * 这类题在网友回忆版原卷里本就缺失（如 2022yn-034 / 2023yn-055 / 2025yn-044），
- * 无法作答也不应计入刷题。仅在刷题池过滤，题库管理仍保留记录供校对/补全。
- * 注意：图形推理题选项虽写「（原文缺失）」但图片里含 ABCD，不属于占位题，不过滤。
+ * 原卷缺失的占位题：题干写「题目正在……征集」（如 2022yn-034 / 2025yn-044 / 2026yn-094）。
+ * 按网友回忆版原样展示：保留原卷题号、题干征集说明与四个「缺失」选项，默认答案 A，
+ * 用户可直接选 A 作答；不再从刷题池过滤，避免 93→95 这种跳号空白。
+ * 题库管理仍保留记录供校对/补全，找到同源真题后转正即可。
  */
 const isPlaceholderQuestion = (item: QuizQuestion) =>
   /题目正在.{0,12}征集/.test(item.title || '')
@@ -128,11 +128,13 @@ export default function PaperExamRunner({
   onFinish: (results: ExamResult[], elapsed: number) => void | Promise<void>
   onExit: () => void
 }) {
-  // 刷题池过滤原卷缺失的占位题（题库管理仍保留，供校对/补全）；后续所有题数/序号校验统一基于此
+  // 原卷缺失的占位题按网友回忆版排版原样展示（征集说明 + 缺失选项 + 默认 A），
+  // 不再从刷题池过滤：题号与原卷一致、总数完整，避免跳号空白。题库管理仍保留记录供校对。
   const effectiveQuestions = useMemo(
-    () => questions.filter((q) => !isPlaceholderQuestion(q)),
+    () => questions,
     [questions],
   )
+  void isPlaceholderQuestion // 保留判定函数供题库管理/后续扩展，刷题池不再过滤
   const [initialSession] = useState<PaperSession | null>(() => {
     if (!sessionKey) return null
     try {
