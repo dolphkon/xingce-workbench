@@ -1480,12 +1480,12 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-q-tools button:last-child.on { background: #fff2e8; color: var(--accent); }
 .pe-q-text { font-size: calc(16px * var(--font-scale)); line-height: 1.85; }
 /* 非资料分析题（片段阅读/定义判断等）的题内材料：粉笔风白底黑字、无灰底无阴影，显示在题干上方 */
-/* 粉笔材料排版：白底正文、每段首行缩进 2 字、段间留白，题干顶格不被带偏 */
-.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.9; color: var(--text); margin: 2px 0 12px; background: transparent !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-indent: 2em; }
+/* 粉笔材料排版：白底正文、段落顶格不缩进、段间留白，题干顶格不被带偏 */
+.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.9; color: var(--text); margin: 2px 0 12px; background: transparent !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-indent: 0; }
 .pe-q-material.bank-item-material { white-space: normal !important; font-size: calc(15px * var(--font-scale)) !important; color: var(--text) !important; }
 .pe-q-material.bank-item-material-rich { background: transparent !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
 .pe-q-material > p, .pe-q-material > div, .pe-q-material > section,
-.pe-q-material.bank-item-material p, .pe-q-material.bank-item-material-rich p { margin: 0 0 8px !important; text-indent: 2em !important; }
+.pe-q-material.bank-item-material p, .pe-q-material.bank-item-material-rich p { margin: 0 0 8px !important; text-indent: 0 !important; }
 .pe-q-material > p:last-child, .pe-q-material > div:last-child, .pe-q-material > section:last-child,
 .pe-q-material.bank-item-material p:last-child, .pe-q-material.bank-item-material-rich p:last-child { margin-bottom: 0 !important; }
 .pe-q-material img { display: block; text-indent: 0 !important; }
@@ -1542,11 +1542,11 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   white-space: normal; word-break: break-word;
   font-size: calc(15px * var(--font-scale)); line-height: 2; color: var(--text);
 }
-/* 材料按自然段分段渲染：每段首行缩进 2 字、段间留白，便于阅读 */
-.pe-material-text p { margin: 0 0 8px; text-indent: 2em; }
+/* 材料按自然段分段渲染：段落顶格不缩进、段间留白，贴近粉笔 */
+.pe-material-text p { margin: 0 0 8px; text-indent: 0; }
 .pe-material-text p:last-child { margin-bottom: 0; }
 .pe-material-rich { font-size: calc(15px * var(--font-scale)); line-height: 2; color: var(--text); }
-.pe-material-rich p { margin: 0 0 10px; text-indent: 2em; }
+.pe-material-rich p { margin: 0 0 10px; text-indent: 0; }
 .pe-material-rich img { max-width: 100%; height: auto; border-radius: 6px; }
 /* 材料图表：组首题的图片在左侧材料卡展示，保持原比例完整可见 */
 /* 套卷左栏共用材料图：撑满栏宽显示（源图分辨率可能较小，仍按栏宽放大 + 灯箱看原图），
@@ -3147,8 +3147,8 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .bank-shared-material-label { display: inline-flex; align-items: center; gap: 5px; color: #3c7dfc; font-weight: 700; font-size: calc(12px * var(--font-scale)); margin-bottom: 8px; }
 .bank-shared-material .bank-item-material-rich,
 .bank-shared-material .bank-item-material { margin: 0; padding: 0; background: transparent; border: 0; }
-/* 材料文字按自然段分段：每段首行缩进 2 字，段间距 */
-.bank-item-material p { margin: 0 0 8px; text-indent: 2em; }
+/* 材料文字按自然段分段：段落顶格不缩进，段间距 */
+.bank-item-material p { margin: 0 0 8px; text-indent: 0; }
 .bank-item-material p:last-child { margin-bottom: 0; }
 .bank-shared-material .bank-item-material { line-height: 2; }
 /* 左栏共用材料图：按原比例放大到撑满左栏宽度（不再受 thumb 的 220px 网格/320px 高度限制） */

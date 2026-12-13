@@ -596,9 +596,9 @@
   .exam-q-tools button.on:last-child .icon { fill: var(--accent); }
   /* 粉笔 po-pin / po-edit / po-star：24px 线性图标，选中态填充 */
   .exam-q-tools .icon { width: 19px; height: 19px; stroke-width: 1.6; }
-  /* 粉笔材料排版：白底正文，每段首行缩进 2 字，段间留白；不加灰底/阴影 */
+  /* 粉笔材料排版：白底正文，段落顶格不缩进，段间留白；不加灰底/阴影 */
   .exam-q-material { margin: 6px 0 14px; color: var(--text); font-size: 1em; line-height: 1.9; background: transparent; border: 0; padding: 0; }
-  .exam-q-material p, .ms-material-text p, .pr-material p { margin: 0 0 8px; text-indent: 2em; }
+  .exam-q-material p, .ms-material-text p, .pr-material p { margin: 0 0 8px; text-indent: 0; }
   .exam-q-material p:last-child, .ms-material-text p:last-child, .pr-material p:last-child { margin-bottom: 0; }
   .material-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .material-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); font-size: .8125em; font-weight: 600; }
@@ -625,7 +625,7 @@
   .ms-body { flex: 1; min-height: 0; display: flex; }
   .ms-left { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 80px; background: #f7f8fa; border-right: 1px solid var(--border); }
   .ms-right { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 90px; background: #fff; }
-  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; text-indent: 2em; }
+  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; text-indent: 0; }
   .ms-q { padding: 4px 0 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
   .ms-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .ms-q-head .q-no { font-size: 1.125em; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1874,7 +1874,7 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     })
   }
-  /** 材料按自然段渲染，口径与 Web formatMaterialText 一致：已有换行逐段保留，单行长材料按段首标志断段；粉笔风每段首行缩进由 CSS 负责。 */
+  /** 材料按自然段渲染，口径与 Web formatMaterialText 一致：已有换行逐段保留，单行长材料按段首标志断段；粉笔风段落顶格不缩进，由 CSS 负责。 */
   function materialParagraphHtml(text) {
     var MATERIAL_PARAGRAPH_START_RE = /^(?:分[^，。；]{1,8}看[，,]|(?:20|19)\d{2}年(?:\d{1,2}[-~～至]\d{1,2}月|\d{1,2}月份?|[，,])|(?:其中|另外|此外|同时|与此同时|其次|再次|最后|从[^，。；]{1,12}(?:看|来看|方面|情况)|截至|截止)[，,]|[一二三四五六七八九十]+[、.]|(?:图|表)\s*\d)/
     var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n')

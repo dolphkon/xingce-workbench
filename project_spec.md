@@ -1861,3 +1861,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **自动化沉淀**：`三端排版与材料布局规范.md` 第4节补齐粉笔视觉口径与 iPad 分段口径；skill `xingce-taojuan-extract` 的 pitfalls 增「材料排版不像粉笔」坑位、evolution-log 记 v1.2。
 - **验证**：`test:refine` 全绿（种子780题/官方答案143/16组目录映射等）、`npm run build` 通过（CSS `index-DiDRlBG1.css`）；iPad 内联脚本 `node --check` 通过；2027国考执法卷 Q62 headless 注入核验：材料 2 段、每段 computed `text-indent:32px`、白底 `rgba(0,0,0,0)`、题干顶格，截图目视与粉笔排版一致。
 - **发布**：dist→发布副本/webroot 同步后静态托管 deploy（web-page），链接/sharecode 不变。
+
+**本轮（2026-12-13 22:1x · 材料排版去首行缩进）**：用户对照粉笔截图指出材料不用缩进，粉笔靠段间留白分段，反转上一轮 2em 缩进口径。
+- **Web**（`src/styles/global.css`）：`.pe-q-material`（含 bank-item-material/-rich 子 p）、`.pe-material-text p`、`.pe-material-rich p`、`.bank-item-material p` 全部由 `text-indent:2em` 改为 `0`（前台用 `0 !important` 覆盖后台继承），保留逐段 `<p>` 分段、段间 8px、白底无边框无阴影；分段函数 `formatMaterialText` 未改。
+- **iPad**（`public/ipad-app.html`）：`.exam-q-material p`/`.ms-material-text p`/`.pr-material p` 及 `.ms-material-text` 由 `text-indent:2em` 改为 `0`，保留 `materialParagraphHtml` 分段。
+- **自动化沉淀**：三端排版规范第 4 节视觉口径改为顶格不缩进；skill `xingce-taojuan-extract` pitfalls 同步、evolution-log 记 v1.3（保留 v1.2 历史）。
+- **验证**：2027 国考执法卷 Q62 headless 核验 iPad 材料 2 段 `text-indent:0px`/段间 8px/白底透明；Web 注入三类材料容器 computed `text-indent:0px`/无边框无阴影；iPad 内联脚本 `node --check` 通过；`test:refine`、`npm run build` 全绿。
