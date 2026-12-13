@@ -3250,6 +3250,7 @@ html[data-theme='dark'] .module-guide-banner { background: linear-gradient(100de
 .pr-score-mini { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 4px; border-radius: 10px; background: var(--surface-muted); }
 .pr-score-mini b { font-size: calc(18px * var(--font-scale)); color: var(--primary); }
 .pr-score-mini span { font-size: calc(11px * var(--font-scale)); color: var(--text-muted); }
+.pr-score-profile { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); font-size: calc(11px * var(--font-scale)); line-height: 1.6; color: var(--text-muted); text-align: center; }
 .pr-review-text { margin: 4px 0 0; padding: 12px 14px; border-radius: 10px; background: linear-gradient(100deg, var(--primary-light), var(--surface-muted)); font-size: calc(13px * var(--font-scale)); line-height: 1.9; color: var(--text); }
 @media (max-width: 900px) {
   .pr-top-cards { grid-template-columns: 1fr; }

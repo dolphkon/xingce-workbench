@@ -1873,3 +1873,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **公考加权估分（对齐粉笔）**：新增 `lib/examScoring.ts`——模块固定单题权重（资料1.0 > 数量0.9 > 政治/言语0.8 > 判断0.7 > 常识0.6，未知0.7），`computeWeightedScore` 按「Σ(答对×权重)/Σ(总题×权重)×100」归一，**全对恒100、全错恒0**。Web `computePaperReportStats` 增可选第5参 `myModules`，传入则 myScore 走加权、否则回退正确率；`PaperExamRunner` 交卷报告传 moduleStats。iPad 内联同口径 `EXAM_MODULE_WEIGHTS`/`examScoreOfMods`，练习报告顶部新增粉笔风**得分环卡**（半环仪表 SVG 渐变 + 得分 X/100 + 难度胶囊 + 练习类型/交卷时间），`submitExam` 记 `reportFinishedAt`、历史记录报告恢复时间。难度沿用 `5 - 正确率/20` clamp 1~5。
    - **评分依据**：官方从未公布行测单题分值，粉笔采用固定权重模型按模块估分并归一到100（与官方动态加权有2-3分系统偏差属正常）；权重取相对值即可，归一后满分恒100。
    - **验证**：`test-paper-report.mjs` 新增3条加权用例（全对100 / 高价值模块权重高于常识 / 全错0与回退），全绿；`test:refine` 全绿、`npm run build` 通过；iPad headless：得分显示=期望、得分环/难度/练习类型/交卷时间均渲染，截图目视对齐粉笔。
+
+**本轮（2026-12-13 23:0x · 按试卷性质精确赋分）**：用户要求评分随试卷性质（国考/省考/事业单位）变化，参考粉笔、花生十三、华图等机构口径，不再用统一权重。
+- **调研与口径**：联网核实——官方从不公布行测单题分值；华图公开国考 130/135 题、广东 100 题、江苏 135 题分值表；粉笔事业单位职测 A/C 类有参考分值（数量/资料 2 分档）；花生十三为 0.7/0.9 压缩分差口径；粉笔 App 另按难度系数+同场正确率动态修正（无稳定表）。最终选定：华图表为主、粉笔职测表为辅，归一到 100 分。
+- **Web**：重写 `src/lib/examScoring.ts`——`ExamPaperType` = national/provincial/institution/mock，`detectExamPaperType` 用 `category`/`region`/标题识别（职测最优先→国考含四海模考→省考→兜底），`resolveScoringProfile` 出 8 张权重表（国考副省135/地市执法130、省考联考/广东/江苏、职测A/C、模拟题），`computeWeightedScore(modules, meta)` 返回 score/fullScore/paperType/profileLabel。`computePaperReportStats` 增第 6 参 `paperMeta`，返回 `scoringProfile`/`paperType`；`PaperExamRunner` 传 `{title}` 并在得分区展示口径；`global.css` 加 `.pr-score-profile`。
+- **iPad**（`public/ipad-app.html`）：内联同口径 `EXAM_WEIGHT_PROFILES`/`EXAM_PROVINCES`/`examPaperTypeOf(set)`/`examScoreOfMods(mods,set)`；报告得分环下显示「赋分口径：XXX · 机构估分非官方分值」+ `.pr-score-profile` 样式。
+- **自动化沉淀**：三端排版规范新增第 8 节「交卷估分口径（按试卷性质）」完整权重表与识别规则，坑位表补「三类试卷共用一张权重表」；skill `xingce-taojuan-extract` evolution-log v1.5；`test-paper-report.mjs` 扩到 6 条赋分用例。
+- **验证**：`test:refine` 全绿（paper-report 6/6、官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless：2027 执法卷报告显示「国考·地市/行政执法（华图口径）」、得分=期望 34，三类识别 provincial/institution/national，同一答题分布得分 29(国考)/27(云南省考)/36(职测A)，截图目视正常。

@@ -1,5 +1,5 @@
 import type { PracticeRecord } from '../types'
-import { computeWeightedScore, type ScoringModule } from './examScoring'
+import { computeWeightedScore, type ExamPaperType, type PaperMetaLike, type ScoringModule } from './examScoring'
 
 /** 一次交卷的得分统计（百分制 + 排名 + 难度） */
 export interface PaperReportStats {
@@ -15,6 +15,10 @@ export interface PaperReportStats {
   difficulty: number
   /** 参与人数（历史记录数，含本次） */
   playerCount: number
+  /** 本次得分使用的赋分口径（如「国考·地市/行政执法（华图口径）」） */
+  scoringProfile: string
+  /** 本次套卷性质 */
+  paperType: ExamPaperType
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -30,11 +34,15 @@ export function computePaperReportStats(
   myTotal: number,
   myAccuracy: number,
   myModules?: ScoringModule[],
+  paperMeta?: PaperMetaLike,
 ): PaperReportStats {
-  // 本次得分：优先按公考模块加权估分（对齐粉笔），无模块明细时回退到正确率折算
-  const myScore = myModules && myModules.length
-    ? computeWeightedScore(myModules).score
+  // 本次得分：按试卷性质选表做模块加权估分，无模块明细时回退到正确率等权折算
+  const weighted = myModules && myModules.length ? computeWeightedScore(myModules, paperMeta) : null
+  const myScore = weighted
+    ? weighted.score
     : myTotal ? Math.round((myCorrect / myTotal) * 100) : 0
+  const scoringProfile = weighted ? weighted.profileLabel : '正确率等权折算'
+  const paperType = weighted ? weighted.paperType : 'mock'
   // 历史得分序列（百分制）
   const historyScores = history
     .filter((record) => record.total > 0)
@@ -62,6 +70,8 @@ export function computePaperReportStats(
     beatPercent: clamp(beatPercent, 0, 100),
     difficulty,
     playerCount: allScores.length,
+    scoringProfile,
+    paperType,
   }
 }
 

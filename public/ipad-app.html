@@ -749,6 +749,7 @@
   .pr-score-meta > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; }
   .pr-score-meta span { color: #9aa6b6; flex: none; }
   .pr-score-meta b { color: #64748b; font-weight: 500; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pr-score-profile { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: #f6f8fb; color: #9aa6b6; font-size: 12px; line-height: 1.6; text-align: center; }
   .pr-stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); padding: 14px 0; border-radius: 8px; background: #f6f8fb; }
   .pr-stat-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-right: 1px solid #e8edf4; }
   .pr-stat-cell:last-child { border-right: 0; }
@@ -2517,17 +2518,55 @@
     results.forEach(function (r) { if (r.ok) correct++; else if (r.p) wrong++ })
     return { total: results.length, correct: correct, wrong: wrong, skipped: results.length - correct - wrong }
   }
-  // 公考估分：与 Web src/lib/examScoring.ts 同口径，模块加权后归一到 100 分（满分恒 100）
-  var EXAM_MODULE_WEIGHTS = { '资料分析': 1.0, '数量关系': 0.9, '政治理论': 0.8, '言语理解': 0.8, '判断推理': 0.7, '常识': 0.6 }
-  function examScoreOfMods(mods) {
+  // 公考估分：与 Web src/lib/examScoring.ts 同口径，按试卷性质选赋分表后归一到 100 分
+  // 机构估分非官方分值：国考/省考用华图分值表，事业单位职测用粉笔 A/C 类参考
+  var EXAM_WEIGHT_PROFILES = {
+    national130: { label: '国考·地市/行政执法（华图口径）', weights: { '政治理论': 0.5, '常识': 0.5, '言语理解': 0.8, '数量关系': 1.0, '判断推理': 0.81, '资料分析': 1.0 } },
+    national135: { label: '国考·副省级（华图口径）', weights: { '政治理论': 0.5, '常识': 0.7, '言语理解': 0.8, '数量关系': 0.8, '判断推理': 0.67, '资料分析': 1.0 } },
+    provincial: { label: '省考（联考口径）', weights: { '政治理论': 0.6, '常识': 0.55, '言语理解': 0.85, '数量关系': 0.95, '判断推理': 0.75, '资料分析': 1.0 } },
+    guangdong: { label: '广东省考（华图口径）', weights: { '政治理论': 0.6, '常识': 0.6, '言语理解': 0.87, '数量关系': 1.2, '判断推理': 1.05, '资料分析': 1.2 } },
+    jiangsu: { label: '江苏省考（华图口径）', weights: { '政治理论': 0.6, '常识': 0.6, '言语理解': 0.71, '数量关系': 0.8, '判断推理': 0.8, '资料分析': 0.7 } },
+    institutionA: { label: '事业单位职测 A 类（粉笔口径）', weights: { '政治理论': 1.0, '常识': 1.0, '言语理解': 1.2, '数量关系': 2.0, '判断推理': 1.0, '资料分析': 2.0 } },
+    institutionC: { label: '事业单位职测 C 类（粉笔口径）', weights: { '政治理论': 1.0, '常识': 1.0, '言语理解': 1.4, '数量关系': 2.0, '判断推理': 1.4, '资料分析': 2.0 } }
+  }
+  EXAM_WEIGHT_PROFILES.mock = { label: '模拟题（国考口径）', weights: EXAM_WEIGHT_PROFILES.national130.weights }
+  var EXAM_PROVINCES = ['北京', '上海', '广东', '江苏', '浙江', '四川', '山东', '河南', '河北', '湖南', '湖北', '福建', '安徽', '江西', '辽宁', '吉林', '黑龙江', '陕西', '山西', '重庆', '天津', '贵州', '广西', '甘肃', '青海', '宁夏', '新疆', '海南', '西藏', '内蒙古', '云南']
+  function examPaperTypeOf(set) {
+    if (!set) return 'mock'
+    var text = (set.category || '') + ' ' + (set.title || '')
+    if (/职测|事业单位|职业能力倾向/.test(text)) return 'institution'
+    if (set.region === '国家' || /国考|国家公务员|国家.*录用考试|四海|模考/.test(text)) return 'national'
+    if ((set.region && set.region !== '推荐') || /公务员录用考试|省考|行测/.test(text)) return 'provincial'
+    return 'mock'
+  }
+  function examScoreOfMods(mods, set) {
+    var type = examPaperTypeOf(set)
+    var title = (set && set.title) || ''
+    var cat = (set && set.category) || ''
+    var region = (set && set.region) || ''
+    var profile
+    if (type === 'national') {
+      profile = /副省|省级以上/.test(title) ? EXAM_WEIGHT_PROFILES.national135 : EXAM_WEIGHT_PROFILES.national130
+    } else if (type === 'provincial') {
+      if (/广东/.test(region + title)) profile = EXAM_WEIGHT_PROFILES.guangdong
+      else if (/江苏/.test(region + title)) profile = EXAM_WEIGHT_PROFILES.jiangsu
+      else {
+        var pv = EXAM_PROVINCES.find(function (p) { return (region + title).indexOf(p) >= 0 })
+        profile = { label: (pv ? pv : '') + '省考（联考口径）', weights: EXAM_WEIGHT_PROFILES.provincial.weights }
+      }
+    } else if (type === 'institution') {
+      profile = /职测\s*C|事业单位\s*C|C类/.test(cat + title) ? EXAM_WEIGHT_PROFILES.institutionC : EXAM_WEIGHT_PROFILES.institutionA
+    } else {
+      profile = EXAM_WEIGHT_PROFILES.mock
+    }
     var earned = 0, full = 0
     for (var name in mods) {
       if (!Object.prototype.hasOwnProperty.call(mods, name)) continue
-      var w = EXAM_MODULE_WEIGHTS[name] != null ? EXAM_MODULE_WEIGHTS[name] : 0.7
+      var w = profile.weights[name] != null ? profile.weights[name] : 0.75
       earned += (mods[name].correct || 0) * w
       full += (mods[name].total || 0) * w
     }
-    return { score: full > 0 ? Math.round(earned / full * 100) : 0, full: full > 0 ? 100 : 0 }
+    return { score: full > 0 ? Math.round(earned / full * 100) : 0, full: full > 0 ? 100 : 0, profileLabel: profile.label, paperType: type }
   }
   function formatDuration(sec) {
     sec = Math.max(0, Math.round(sec || 0))
@@ -2549,7 +2588,7 @@
     if (view === 'report') {
       html += '<div class="pr-topbar"><button class="pr-icon-btn" id="reportBackTop" aria-label="返回"><svg class="icon"><use href="#i-back"/></svg></button><b>练习报告</b><span></span></div>'
       // 得分环：公考模块加权估分（对齐粉笔），满分恒 100
-      var sc = examScoreOfMods(mods)
+      var sc = examScoreOfMods(mods, set)
       var accuracyPct = c.total ? Math.round(c.correct / c.total * 100) : 0
       var difficulty = Math.max(1, Math.min(5, Math.round((5 - accuracyPct / 20) * 10) / 10)).toFixed(1)
       var arcLen = Math.PI * 78
@@ -2567,6 +2606,7 @@
           '<div class="pr-score-center"><b>' + sc.score + '</b><span>/' + sc.full + '</span></div>' +
         '</div>' +
         '<div class="pr-score-meta"><div><span>练习类型</span><b>' + escHtml(set.title) + '</b></div><div><span>交卷时间</span><b>' + dateStr + '</b></div></div>' +
+        '<div class="pr-score-profile">赋分口径：' + escHtml(sc.profileLabel) + ' · 机构估分非官方分值</div>' +
       '</section>'
       html += '<section class="pr-section"><div class="pr-section-head"><h2><span class="pr-section-icon">✎</span>考试情况</h2>'
       if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'

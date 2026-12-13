@@ -92,15 +92,59 @@ test('公考赋分：模块全对得分100', () => {
 })
 
 test('公考赋分：高价值模块（资料/数量）权重高于常识', () => {
-  // 资料20题全对(权重1.0)、常识15题全错(权重0.6)：加权分应显著高于简单正确率
+  // 国考口径：资料20题全对(权重1.0)、常识15题全错(权重0.5)
   const mods = [
     { name: '资料分析', total: 20, correct: 20 },
     { name: '常识', total: 15, correct: 0 },
   ]
-  const s = computePaperReportStats([], 20, 35, 57, mods)
-  // earned=20*1=20, full=20*1+15*0.6=29 → round(20/29*100)=69
-  check(s.myScore === 69, `myScore=${s.myScore}`)
+  const s = computePaperReportStats([], 20, 35, 57, mods, { title: '2027年国家公务员录用考试《行测》题（行政执法卷）', region: '国家' })
+  // earned=20, full=20+15*0.5=27.5 → round(20/27.5*100)=73
+  check(s.myScore === 73, `myScore=${s.myScore}`)
   check(s.myScore > 57, `加权分应高于简单正确率57，实际${s.myScore}`)
+  check(s.paperType === 'national', `paperType=${s.paperType}`)
+  check(/国考/.test(s.scoringProfile), `scoringProfile=${s.scoringProfile}`)
+})
+
+test('公考赋分：国考/省考/事业单位职测三套权重表得分不同', () => {
+  // 数量10题全对、言语30题全错：数量单题权重在三类试卷中差异最大
+  const mods = [
+    { name: '数量关系', total: 10, correct: 10 },
+    { name: '言语理解', total: 30, correct: 0 },
+  ]
+  const national = computePaperReportStats([], 10, 40, 25, mods, { title: '2027年国家公务员录用考试《行测》题（行政执法卷）', region: '国家', category: '行测' })
+  const provincial = computePaperReportStats([], 10, 40, 25, mods, { title: '2025年云南公务员录用考试《行测》题', region: '云南省', category: '行测' })
+  const institution = computePaperReportStats([], 10, 40, 25, mods, { title: '2025年事业单位职测A类', region: '推荐', category: '职测A类' })
+  // 国考: 10*1.0/(10*1.0+30*0.8)=29；省考: 10*0.95/(10*0.95+30*0.85)=27；职测A: 20/(20+30*1.2)=36
+  check(national.myScore === 29, `国考=${national.myScore}`)
+  check(provincial.myScore === 27, `省考=${provincial.myScore}`)
+  check(institution.myScore === 36, `职测=${institution.myScore}`)
+  check(institution.paperType === 'institution' && /职测/.test(institution.scoringProfile), institution.scoringProfile)
+})
+
+test('公考赋分：广东省考判断推理权重特例', () => {
+  const mods = [
+    { name: '判断推理', total: 40, correct: 40 },
+    { name: '常识', total: 15, correct: 0 },
+  ]
+  const gd = computePaperReportStats([], 40, 55, 73, mods, { title: '2025年广东省公务员录用考试《行测》题', region: '广东省', category: '行测' })
+  const lk = computePaperReportStats([], 40, 55, 73, mods, { title: '2025年云南公务员录用考试《行测》题', region: '云南省', category: '行测' })
+  // 广东: 判断1.05、常识0.6 → 42/(42+9)=82；联考: 判断0.75、常识0.55 → 30/(30+8.25)=78
+  check(gd.myScore === 82, `广东=${gd.myScore}`)
+  check(lk.myScore === 78, `联考=${lk.myScore}`)
+  check(/广东/.test(gd.scoringProfile), gd.scoringProfile)
+})
+
+test('公考赋分：国考副省级与地市/执法卷权重不同', () => {
+  const mods = [
+    { name: '数量关系', total: 15, correct: 15 },
+    { name: '常识', total: 15, correct: 0 },
+  ]
+  const province = computePaperReportStats([], 15, 30, 50, mods, { title: '2027年国家公务员录用考试《行测》题（副省级）', region: '国家' })
+  const city = computePaperReportStats([], 15, 30, 50, mods, { title: '2027年国家公务员录用考试《行测》题（行政执法卷）', region: '国家' })
+  // 副省: 数量0.8、常识0.7 → 12/(12+10.5)=53；地市: 数量1.0、常识0.5 → 15/(15+7.5)=67
+  check(province.myScore === 53, `副省=${province.myScore}`)
+  check(city.myScore === 67, `地市=${city.myScore}`)
+  check(/副省/.test(province.scoringProfile), province.scoringProfile)
 })
 
 test('公考赋分：全错得分0、无模块回退到正确率折算', () => {

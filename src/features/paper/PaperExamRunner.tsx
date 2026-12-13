@@ -666,6 +666,7 @@ export default function PaperExamRunner({
     const reportStats = computePaperReportStats(
       history, correctCount, results.length, accuracy,
       moduleStats.map((module) => ({ name: module.name, total: module.total, correct: module.correct })),
+      { title },
     )
     const reviewText = composePaperReview({
       accuracy, elapsed, total: results.length,
@@ -697,6 +698,7 @@ export default function PaperExamRunner({
                   <div className="pr-score-mini"><b>{reportStats.averageScore}</b><span>平均分</span></div>
                   <div className="pr-score-mini"><b>{reportStats.beatPercent}%</b><span>已击败考生</span></div>
                 </div>
+                <div className="pr-score-profile">赋分口径：{reportStats.scoringProfile} · 机构估分非官方分值</div>
               </section>
               <section className="pr-section pr-review-section pr-top-card">
                 <div className="pr-section-head"><h2><span className="pr-section-icon">▤</span>卷面点评</h2></div>
