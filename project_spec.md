@@ -1761,3 +1761,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **自检补修**：check-split 22 类命中 3 处并修到 0——Q85 类比题干补「对于/相当于」空格；Q64 图推与 mat106 R&D 表底边贴边重裁留白（y2 315→340 / 1215→1245）；另统一补 110 题 `created: 2026-12-13`。Q3/Q6/Q94 为原卷征集占位题，打「题目缺失」标签、answer=A、前端过滤。
 - **验证与数据链**：finalize 落盘 110 md + 11 图 → auto-file 归档 → check-split 22 类 0 命中 → build 670→780 题（2026yn 题号 1-110 连续、内链 0 缺失、3 组共用材料哈希一致）；sync-obsidian-bank 种子签名 → `ea27824775301b65`，图片 144→163；test:refine（143 官方答案断言全过）与 build 全绿。
 - **skill 进化**：evolution-log 记 v1.1，确认「stem 图内链、图形下边界、图片贴边/字母行」为最高频坑，现有 22 类自检已覆盖，无需新增检测类。改动已同步发布副本并提交。
+
+**本轮（2026-12-13 · 修复分享链接白屏——发布入口必须用 dist 构建版）**：用户反馈分享链接 `?sharecode=QEQEGZR6PN` 打开空白无反应。
+- **根因**：今早几次发布用了 `language:static + entryHtml:index.html`，指向发布副本**根目录**的开发版 `index.html`（引用 `/src/main.tsx`）。静态托管下 `/src/main.tsx` 返回 403（"链接不完整"页），浏览器拿不到 JS → 白屏。对照历史：iPad 单文件页 `/ipad-app.html?sharecode=`（资源全内联）一直正常，说明 Vite SPA 的分块资源必须走构建产物。
+- **诊断关键**：① 线上首页 `src="/src/main.tsx"` 而非 `./assets/xxx.js`；② 裸资源请求 403、`?sharecode=` 或带会话时 200——确认是入口选错，不是 sharecode 机制问题。曾误判为"平台要求所有子资源显式带sharecode"，实测带 cookie 会话后裸路径资源 200，排除。
+- **修复**：改用 `directory=<发布副本>/dist`、`language:static`、`entryHtml:index.html` 重新发布（dist 版入口引用 `./assets/index-*.js`）。完整会话验证主页/JS(1.2MB)/CSS(216KB)/officialBank(18MB)/pdf(365KB) 全部 200，链接恢复、sharecode 与 appId 不变。
+- **重要维护约定（务必遵守）**：本 WorkBuddy 分享应用发布时 `directory` 必须是 **`/Users/kondolph/WorkBuddy/xingce-workbench-ai/dist`**（构建产物目录），**不能用发布副本根目录**——根目录 index.html 是 Vite 开发入口（`/src/main.tsx`），静态托管下必白屏。标准流程：主项目 `npm run build` → `rsync src/dist/public` 同步到发布副本 → 从发布副本的 `dist/` 目录 deploy。工作区 genie 的 localDir 已随之指向 `.../dist`。
