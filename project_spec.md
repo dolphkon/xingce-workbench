@@ -1793,3 +1793,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **根因2（云端归组）**：云端题目无 `materialGroupId`（officialBank.json 2026yn 全为 null），`xcPaperToSet` 旧逻辑只按该字段归组图片，表图被错当题专属图。修复：按与 `materialGroups()` 一致的「连续资料分析满5题/材料文字变化」顺序分组，组内每道题都带的图归 `imgM[gi]`，仅个别题带的图（如 Q109 柱状图）留作题专属图并从材料图剔除。
 - **根因3（同步兜底）**：`applyCloudPapers` 无条件清除该卷旧 `imgM/imgQ`，而缓存为避免超 5MB 剥离了 `images`——精简同步会把材料图彻底清空。修复：云端无图片时以 `BUILTIN_IMG_M/BUILTIN_IMG_Q` 的该卷图片为兜底保留，有图片时才覆盖。
 - **验证**：主逻辑 `node --check` 通过；headless 三组实测——① 内置基线材料组 1→3、101-105 组 1 张表图 / 106-110 组 1 张表图（Q109 柱状图归题专属）且弹出分栏显示 5 题；② 模拟云端精简同步（题目无 images/gid）后 3 组材料与图仍完整；③ 0 JS 错误。5 份 ipad-app.html SHA1 全 `6f95ea516862`，备份 `.backup/before-material-sync-fix-20261213`。
+
+**本轮（2026-12-13 · 补齐题库缺失真题 2026 云南卷 Q3/Q6）**：用户截图反馈 2026 云南卷政治理论「1、2、4…」跳号、总数 108。定位：截图题干即 2026 云南卷 Q1，Q3/Q6 在网友回忆版原卷里是「题目正在全力以赴征集」占位题，Web 端 `isPlaceholderQuestion` 过滤占位题导致题号跳号、110−2=108，iPad 端不过滤直接显示占位。
+- **全库扫描结论**：三端（Web officialBank / Obsidian / iPad）共 5 道占位题——2022 云南 Q34、2025 云南 Q44、2026 云南 Q3/Q6/Q94。Web 过滤正则是 `/题目正在.{0,12}征集/`，注意 Q6 原文「正在全力以赴征集」无「题目」前缀，**旧逻辑未过滤 Q6**（会以无内容题混入刷题），补齐后该隐患自然消除。
+- **可补齐性核查**：① 2026 Q3（网络生态治理长效机制，选非题）与 Q6（中国—中亚精神，①②④⑤）在初心教育/云岭编制帮/航帆网校等多个公开考生回忆版里有完整真题，交叉核对一致，**已补齐**；② 2026 Q94、2025 Q44、2022 Q34——所有公开回忆版均仍是「题目正在…征集」占位（多来源题号从 93 直接跳到 95、蝙蝠题与复原力题直接相邻），系网友回忆版固有缺失，**无法补齐**，保留占位（与既有处理一致，非回归）。
+- **补齐内容**：Q3 答案 A（官方表述「创新第一动力/普惠价值追求」，A 项颠倒故错）、Q6 答案 B（①②④⑤）。Obsidian md → `build.js` → `questions.json` → `sync-obsidian-bank.mjs` → Web `officialBank.json`（changed=true，updated=[ob-q-2026yn-003, ob-q-2026yn-006]）→ iPad `realSetsData`（脚本 `/tmp/fill_ipad_2026yn.py`）。
+- **验证**：`node --check` 通过；headless 实测 iPad Q3/Q6 题干/答案/4 选项正确、上一轮材料修复未回归（材料组 3 + 按钮 3）、0 JS 错误；`test:refine` 16 通过 0 失败、`test-official-answers` 143 全过、`npm run build` 全绿。5 份 ipad-app.html SHA1 全 `419528c2732a`，备份 `.backup/before-fill-missing-20261213`。
