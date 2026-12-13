@@ -1479,9 +1479,10 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .pe-q-tools button.on { background: var(--primary-light); color: var(--primary); }
 .pe-q-tools button:last-child.on { background: #fff2e8; color: var(--accent); }
 .pe-q-text { font-size: calc(16px * var(--font-scale)); line-height: 1.85; }
-/* 非资料分析题（片段阅读/定义判断等）的题内材料：与题库后台同款灰底卡片，显示在题干上方 */
-.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.8; margin: 4px 0 12px; }
-.pe-q-material.bank-item-material { white-space: pre-wrap; }
+/* 非资料分析题（片段阅读/定义判断等）的题内材料：粉笔风白底黑字、无灰底无阴影，显示在题干上方 */
+.pe-q-material { font-size: calc(15px * var(--font-scale)); line-height: 1.9; color: var(--text); margin: 2px 0 12px; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.pe-q-material.bank-item-material { white-space: pre-wrap; font-size: calc(15px * var(--font-scale)) !important; color: var(--text) !important; }
+.pe-q-material.bank-item-material-rich { background: transparent !important; padding: 0 !important; border-radius: 0 !important; }
 .pe-q-material p { margin: 0 0 8px; text-indent: 2em; }
 .pe-q-material p:last-child { margin-bottom: 0; }
 /* 粉笔风：题型标签只在题号行显示一次，题干顶格与题号对齐 */
@@ -1525,7 +1526,7 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   overflow-y: auto; overscroll-behavior: auto;
   padding: 14px 18px 18px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+  box-shadow: none;
 }
 .pe-material-label {
   display: inline-flex; align-items: center;

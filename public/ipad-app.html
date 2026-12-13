@@ -596,14 +596,14 @@
   .exam-q-tools button.on:last-child .icon { fill: var(--accent); }
   /* 粉笔 po-pin / po-edit / po-star：24px 线性图标，选中态填充 */
   .exam-q-tools .icon { width: 19px; height: 19px; stroke-width: 1.6; }
-    .exam-q-material { margin: 10px 0 16px; padding: 14px 16px 16px; border-radius: 8px; background: #f7f8fa; color: var(--text); font-size: 1em; line-height: 1.9; }
+    .exam-q-material { margin: 6px 0 14px; color: var(--text); font-size: 1em; line-height: 1.9; }
   .material-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .material-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); font-size: .8125em; font-weight: 600; }
   .material-pop { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--primary); font-family: inherit; font-size: .8125em; font-weight: 600; cursor: pointer; }
   .material-pop:hover { background: var(--primary-soft); }
   .material-pop .icon { width: 15px; height: 15px; }
   .exam-material-group { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
-  .exam-material-group .exam-q-material { margin: 12px 16px 4px; border-radius: 8px; }
+  .exam-material-group .exam-q-material { margin: 12px 16px 4px; }
   .exam-material-group .exam-q { margin: 0; border: 0; border-radius: 0; }
   .exam-material-group .exam-q + .exam-q { border-top: 1px solid var(--border); }
   .ms-material { white-space: pre-wrap; }
@@ -2416,6 +2416,29 @@
     document.getElementById('sheetProgress').textContent = (idx + 1) + '/' + arr.length
     renderMaterialSplit(false)
   }
+  // 局部更新答题 UI：点击选项/排除只改对应题卡与答题卡，避免整页 innerHTML 重建造成 iPad 闪动
+  function refreshPickUI(qi) {
+    var card = document.getElementById('q-' + qi)
+    if (card) {
+      var picked = runnerState.picked[qi]
+      var excluded = runnerState.excluded[qi] || []
+      card.querySelectorAll('.exam-option').forEach(function (opt) {
+        var L = opt.dataset.pick
+        opt.classList.toggle('selected', picked === L)
+        opt.classList.toggle('excluded', excluded.indexOf(L) >= 0)
+      })
+    }
+    var btn = document.querySelector('#answerSheet .sheet-num[data-qindex="' + qi + '"]')
+    if (btn) btn.classList.toggle('answered', !!runnerState.picked[qi])
+    var set = REAL_SETS[runnerState.setIndex]
+    var legend = document.querySelector('#answerSheet .sheet-legend')
+    if (legend && set) {
+      var answered = Object.keys(runnerState.picked).filter(function (k) { return !!runnerState.picked[k] }).length
+      var spans = legend.querySelectorAll('span')
+      if (spans[0]) spans[0].innerHTML = '<i class="answered"></i>已作答 ' + answered
+      if (spans[1]) spans[1].innerHTML = '<i></i>未作答 ' + (set.questions.length - answered)
+    }
+  }
   function scrollToQuestion(i) {
     var card = document.getElementById('q-' + i)
     if (card) {
@@ -3830,7 +3853,7 @@
       if (runnerState.picked[lq] === ll) delete runnerState.picked[lq]
       window.__lpSuppress = true
       setTimeout(function () { window.__lpSuppress = false }, 400)
-      renderRunner()
+      refreshPickUI(lq)
     }, 500)
   }, true)
   document.addEventListener('pointermove', function (e) {
@@ -3964,7 +3987,7 @@
       } else {
         runnerState.picked[pq] = pl
       }
-      renderRunner()
+      refreshPickUI(pq)
       return
     }
     var mk = e.target.closest('[data-mark]')

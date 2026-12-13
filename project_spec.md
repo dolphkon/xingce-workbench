@@ -1846,3 +1846,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **自动化沉淀**：①`99-模板/三端排版与材料布局规范.md` 第4节三端对照表新增「非资料分析材料」行、第5.2节显示层清单新增可见性检查、第7节历史坑位新增本坑；②skill `SKILL.md` 阶段4自检项、`references/pitfalls-and-qc.md` 材料排版节与质控清单均加入「片段阅读等带 material 题须在 Web/iPad 前台可见」。**未改 check-split.py**：言语理解 195 篇中 43 篇「无材料段但含这段文字」实为逻辑填空自然题干，数据层规则会误报，本坑属渲染层，故只在规范+skill 沉淀。
 - **验证**：vault `check-split.py` 22类全绿（780笔记/83图）；`test:refine` 16/0 + 官方答案143全过；真源与发布副本 `npm run build` 均通过；iPad 注入自测（带材料言语题→材料渲染✓、材料卡存在✓、无材料题不误渲染✓）；线上主 JS 含 `pe-q-material`、iPad 页 SHA1 `6e35cfc8…` 与本地三处一致；iframe 模拟面板完整渲染无白屏。
 - **发布**：修复了发布副本 `PaperExamRunner.tsx` 长期落后真源的分叉（旧版仍过滤占位题）一并纠正为不过滤原样显示；dist→webroot 同步后按静态托管参数 deploy（web-page，dev注入0），链接/sharecode 不变。
+
+**本轮（2026-12-13 21:4x · iPad 答题去闪动 + 两端材料粉笔风去灰底/阴影）**：用户反馈①iPad 点选项屏幕闪一下（类似刷新）；②iPad/Web 材料块有灰底卡片/阴影，要复刻粉笔白底显示。
+- **闪动根因**：选项点击与长按排除的委托处理器都调 `renderRunner()`，其 `runnerList.innerHTML = listHtml` 把 130 题整页销毁重建、答题卡也全量重建；iPad Safari 重排大 DOM + 内嵌图产生重绘闪烁。
+- **修复**（`public/ipad-app.html`）：新增 `refreshPickUI(qi)` 局部更新——只在被点题卡内切 `.selected`/`.excluded`、答题卡对应 `[data-qindex]` 切 `.answered`、重算 `sheet-legend` 计数；点击选项（原3967行）与长按排除（原3833行）由 `renderRunner()` 改调 `refreshPickUI`，零 innerHTML 重建。收藏/标记/争议等低频操作仍走整页重绘（用户未反馈且状态复杂，保留）。
+- **材料粉笔风**：iPad `.exam-q-material` 去 `background:#f7f8fa`/`padding`/`border-radius`（改白底纯文字、行距1.9），资料分析材料卡内同去圆角；Web `global.css` 的 `.pe-q-material` 加 `background:transparent!important/padding:0!important/box-shadow:none!important` 覆盖题库后台 `.bank-item-material` 的灰底继承，字号统一 15px 黑字，资料分析左栏 `.pe-material-pane` 去 box-shadow（保留边框分栏）。
+- **规范同步**：`三端排版与材料布局规范.md` 第4节补「材料白底黑字无灰底无阴影 + 点击选项走 refreshPickUI 不整页重建」口径；vault check-split.py 22 类仍全绿。
+- **验证**：iPad `node --check` 通过；注入 self-test 13/13 全绿（题卡/选项/答题卡/题号节点 isSameNode 全 true=无重建，选中/改选/去重/计数正确，材料无灰底且文字显示）；真源+发布副本 `npm run build` 通过、`test:refine` 16/0+官方143；线上主 CSS 217KB 含粉笔风覆盖、iPad 页 SHA1 `cfab0b13…` 三处一致且含 refreshPickUI；iframe 面板环境完整渲染无白屏。
+- **发布**：dist→webroot 同步后静态托管 deploy（web-page，dev注入0），链接/sharecode 不变。
