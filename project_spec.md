@@ -1780,3 +1780,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：6 套卷 0 字段差异（答案/题干/选项/材料全对）、m[5] 3 组[0,1,1]、q[5-*] 9 题、主逻辑 JS 133KB `node --check` 通过；headless 实测 6 套卷渲染、2026 卷 110 题、答案抽查对、JS 0 报错、套卷页显示「共 6 套」。
 - **② 排序按钮**：`QuestionBankPage.tsx` 套卷列表标题栏新增排序按钮（`sort` 图标），点击在「题数多→少(默认)/年份新→旧/年份旧→新/题数少→多/名称排序」5 模式间循环；`sets` 改 useMemo 派生排序，年份取 `setMetaMap.year`。`global.css` 新增 `.qb-set-sort-btn` 样式（与筛选 chip 同风格、hover 高亮）。5 种排序逻辑单测全过、tsc 与 build 全绿。
 - 改动已 `rsync src/dist/public` 同步发布副本（入口 `index-Co70Hwkq.js`、iPad 6 套 SHA1 `58f29acaa0f6`）。线上发布等待用户当轮确认。
+
+**本轮（2026-12-13 · iPad 端登录后自动同步云端题库套卷）**：用户期望「以后题库管理推送后 iPad 能自动更新」。确立方案：iPad 页已内置 WorkBuddy 云 SDK + 微信登录 + 读 `workbench_items` 能力（原只读 mistakes），扩展为读 `store=papers`（题库管理推送的套卷），无需再手动改 HTML + 重新发布。
+- **前提确认**：云端数据按用户隔离，匿名读返回空（实测 SDK 无 session 时 papers 为空），必须登录。故方案定「登录后自动拉取」，与用户选择一致。
+- **合并策略**：智能去重——按 title 匹配，同名用云端覆盖内置、云端独有追加到末尾；每次从 `BUILTIN_SETS`（内置快照深拷贝基线）重建，避免重复累积。未登录/离线时用 localStorage 缓存兜底。
+- **实现**（注入脚本 `/tmp/inject_ipad_autosync.py`，7 份 HTML 同步）：`xcParseSetMeta` 从标题解析年份/地区；`xcPaperToSet` 把 QuizQuestion 转 iPad 题格式并按 materialGroupId 分组图片到 IMAGE_BANK.m[idx]、题专属图到 q[idx-no]；`applyCloudPapers` 合并+重渲染；`xcPullPapers` 从云端读 papers。三处刷新时机：登录完成后、进入真题页 `show('s-sets')`、真题页下拉手势（>70px）。
+- **关键坑（已修）**：① 注入注释 `*/` 后跟中文导致语法错；② 两处 IIFE 前缺分号触发 ASI 粘连（`XC_PAPERS_CACHE_KEY(...)` / `renderSetList(...)` 被当函数调用）；③ 缓存恢复 IIFE 放太早，`XC_REGION_KW` 未赋值（var 不提升）报 length 错——移到 IIFE 末尾；④ 完整含图缓存 16.6MB 超 localStorage 5MB——写入时剥离 `images`（图片在线拉取时重取，缓存仅保题目文本 0.67MB）。
+- **验证**：主逻辑 JS `node --check` 通过；headless 实测基线 6 套 → 模拟云端 1 替换+1 独有 → 合并后 7 套、独有卷成功追加、0 JS 错误；5 份 ipad-app.html SHA1 全 `1ee0b75ac314`，design/web-design 各注入 1 次。build 全绿，rsync src/dist/public 同步发布副本。备份 `.backup/before-ipad-autosync-114129`。线上发布等待用户当轮确认。

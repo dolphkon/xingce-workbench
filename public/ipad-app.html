@@ -1629,6 +1629,8 @@
     railButtons.forEach(function (b) { b.classList.toggle('active', b.dataset.go === id) })
     device.classList.toggle('hide-tabs', parent !== id)
     app.scrollTop = 0
+    // 进入历年真题页：已登录时自动拉取云端最新套卷（题库管理推送后无感同步）
+    if (id === 's-sets' && xcUser && typeof xcPullPapers === 'function') xcPullPapers()
   }
   function say(text) {
     toast.textContent = text
@@ -1715,6 +1717,13 @@
   }
   /* 历年真题：与 Web 端同源的题目数据（officialBank.json 按 Web 规则聚合） */
   var REAL_SETS = JSON.parse(document.getElementById('realSetsData').textContent)
+  /* === XC_PAPERS_AUTOSYNC v1 === */
+  /* 内置套卷基线（云端合并每次从基线重建，避免重复累积） */
+  var BUILTIN_SETS = JSON.parse(JSON.stringify(REAL_SETS))
+  var BUILTIN_IMG_M = JSON.parse(JSON.stringify((function(){ try { return JSON.parse(document.getElementById('materialImagesData').textContent).m } catch(e){ return {} } })()))
+  var BUILTIN_IMG_Q = JSON.parse(JSON.stringify((function(){ try { return JSON.parse(document.getElementById('materialImagesData').textContent).q } catch(e){ return {} } })()))
+  var XC_PAPERS_CACHE_KEY = 'xingce-ipad-cloud-papers-v1'
+  /* 启动时套用上次同步的本地缓存：调用放在 IIFE 末尾，确保 XC_REGION_KW 等已初始化 */
   var TYPE_KEY_OF = { '政治理论': 'zhengzhi', '常识': 'changshi', '言语理解': 'yuyan', '数量关系': 'shuliang', '判断推理': 'panduan', '资料分析': 'ziliao' }
   function buildTypeModules() {
     var map = {}
@@ -2829,6 +2838,176 @@
   }
 
   /* 认证：处理微信 OAuth 回调 + 恢复会话；有会话则自动拉云端错题 */
+  /* ===== 云端套卷自动同步：题库管理推送 -> 云端 workbench_items(store=papers) -> iPad ===== */
+  var XC_PAPERS_SYNCING = false
+  var XC_REGION_KW = [
+    ['国家', '国家'], ['云南', '云南省'], ['北京', '北京市'], ['天津', '天津市'], ['上海', '上海市'],
+    ['重庆', '重庆市'], ['广东', '广东省'], ['江苏', '江苏省'], ['浙江', '浙江省'], ['山东', '山东省'],
+    ['河南', '河南省'], ['四川', '四川省'], ['湖北', '湖北省'], ['湖南', '湖南省'], ['河北', '河北省'],
+    ['福建', '福建省'], ['安徽', '安徽省'], ['陕西', '陕西省'], ['江西', '江西省'], ['广西', '广西'],
+    ['辽宁', '辽宁省'], ['吉林', '吉林省'], ['黑龙江', '黑龙江'], ['山西', '山西省'], ['贵州', '贵州省'],
+    ['甘肃', '甘肃省'], ['海南', '海南省'], ['青海', '青海省'], ['宁夏', '宁夏'], ['新疆', '新疆'],
+    ['西藏', '西藏'], ['内蒙古', '内蒙古']
+  ]
+  function xcParseSetMeta(title) {
+    var year = '推荐'
+    var ym = /(20\d{2})/.exec(title || '')
+    if (ym) year = ym[1]
+    var region = '推荐'
+    for (var i = 0; i < XC_REGION_KW.length; i++) {
+      if ((title || '').indexOf(XC_REGION_KW[i][0]) >= 0) { region = XC_REGION_KW[i][1]; break }
+    }
+    return { year: year, region: region }
+  }
+  /* Paper.questions(QuizQuestion) -> iPad 题对象；图片按 materialGroupId 分组归入 imgM，其余归 imgQ */
+  function xcPaperToSet(paper, setIdx) {
+    var meta = xcParseSetMeta(paper.title || '')
+    var srcQs = paper.questions || []
+    var qs = []
+    var imgM = {}
+    var imgQ = {}
+    // 先按 materialGroupId 聚合共用图出现次数：出现次数==组内题数 视为材料图
+    var groupImgs = {}
+    var groupCounts = {}
+    srcQs.forEach(function (qq) {
+      var gid = qq.materialGroupId || ''
+      if (!gid || !qq.images || !qq.images.length) return
+      groupCounts[gid] = (groupCounts[gid] || 0) + 1
+      if (!groupImgs[gid]) groupImgs[gid] = []
+      qq.images.forEach(function (u) { if (groupImgs[gid].indexOf(u) < 0) groupImgs[gid].push(u) })
+    })
+    // 资料分析分组顺序（与 materialGroups 一致）：按出现顺序，满 5 题或材料变化开新组
+    var zlGroupSeq = 0
+    var zlLastMaterial = null
+    var zlLastCount = 0
+    var gidToZlGroup = {}
+    srcQs.forEach(function (qq) {
+      if ((qq.type || '') !== '资料分析') return
+      var mat = qq.material || ''
+      var newGroup = (zlLastCount === 0) || (zlLastCount >= 5) || (mat && zlLastMaterial && mat !== zlLastMaterial)
+      if (newGroup) { zlGroupSeq++; zlLastCount = 0; zlLastMaterial = mat }
+      zlLastCount++
+      if (qq.materialGroupId) gidToZlGroup[qq.materialGroupId] = zlGroupSeq - 1
+    })
+    // 材料图写入 imgM
+    Object.keys(groupImgs).forEach(function (gid) {
+      var urls = groupImgs[gid]
+      if (!urls.length) return
+      // 组内每道题都带同一张图 -> 材料图
+      var allHave = urls.every(function (u) {
+        return srcQs.filter(function (qq) { return qq.materialGroupId === gid }).every(function (qq) {
+          return (qq.images || []).indexOf(u) >= 0
+        })
+      })
+      if (allHave && gidToZlGroup[gid] !== undefined) {
+        var gi = gidToZlGroup[gid]
+        if (!imgM[gi]) imgM[gi] = []
+        urls.forEach(function (u) { if (imgM[gi].indexOf(u) < 0) imgM[gi].push(u) })
+      }
+    })
+    // 逐题转换 + 题专属图
+    srcQs.forEach(function (qq, qi) {
+      var no = qq.no !== undefined && qq.no !== null ? qq.no : (qi + 1)
+      var gid = qq.materialGroupId || ''
+      var isMat = false
+      if (gid && imgM[gidToZlGroup[gid]]) {
+        isMat = (qq.images || []).every(function (u) { return imgM[gidToZlGroup[gid]].indexOf(u) >= 0 })
+      }
+      var ownImgs = isMat ? [] : (qq.images || [])
+      if (ownImgs.length) imgQ[setIdx + '-' + no] = ownImgs.slice()
+      qs.push({
+        no: no,
+        module: qq.type || '常识',
+        category: '单选题',
+        subModule: qq.subModule || '',
+        stem: qq.title || '',
+        material: qq.material || '',
+        options: qq.options || [],
+        answer: qq.answer || '',
+        analysis: qq.analysis || '',
+        img: (ownImgs.length || isMat) ? 1 : 0
+      })
+    })
+    qs.sort(function (a, b) { return Number(a.no || 0) - Number(b.no || 9999) })
+    return {
+      set: { title: paper.title || '(未命名套卷)', category: '行测', region: meta.region, year: meta.year, count: qs.length, questions: qs, cloudSynced: true, updatedAt: paper.updatedAt || 0 },
+      imgM: imgM, imgQ: imgQ
+    }
+  }
+  /* 用云端卷覆盖/追加到 REAL_SETS（从内置基线重建） */
+  function applyCloudPapers(byTitle, cloudImgM, cloudImgQ) {
+    if (!byTitle || typeof byTitle !== 'object') return
+    var titles = Object.keys(byTitle)
+    if (!titles.length) return
+    REAL_SETS = JSON.parse(JSON.stringify(BUILTIN_SETS))
+    var m = JSON.parse(JSON.stringify(BUILTIN_IMG_M))
+    var q = JSON.parse(JSON.stringify(BUILTIN_IMG_Q))
+    titles.forEach(function (t) {
+      var paper = byTitle[t]
+      var existIdx = -1
+      for (var i = 0; i < REAL_SETS.length; i++) if (REAL_SETS[i].title === t) { existIdx = i; break }
+      // 目标 setIndex：同名替换用原位置，独有追加到末尾
+      var idx = existIdx >= 0 ? existIdx : REAL_SETS.length
+      var conv = xcPaperToSet(paper, idx)
+      if (existIdx >= 0) REAL_SETS[existIdx] = conv.set
+      else REAL_SETS.push(conv.set)
+      // 图片：清除该 idx 旧键再写入
+      Object.keys(m).forEach(function (k) { if (Number(k) === idx) delete m[k] })
+      Object.keys(q).forEach(function (k) { if (k.indexOf(idx + '-') === 0) delete q[k] })
+      Object.keys(conv.imgM).forEach(function (gi) { m[idx] = m[idx] || []; m[idx][Number(gi)] = conv.imgM[gi] })
+      Object.keys(conv.imgQ).forEach(function (k) { q[k] = conv.imgQ[k] })
+      // 云端快照里的图片（若有）合并
+      if (cloudImgM && Array.isArray(cloudImgM[idx])) cloudImgM[idx].forEach(function (arr, gi) { if (arr && arr.length) { m[idx] = m[idx] || []; m[idx][gi] = arr } })
+      if (cloudImgQ) Object.keys(cloudImgQ).forEach(function (k) { if (k.indexOf(idx + '-') === 0) q[k] = cloudImgQ[k] })
+    })
+    IMAGE_BANK.m = m
+    IMAGE_BANK.q = q
+    try { renderSetFilters() } catch (e) {}
+    try { renderSetList() } catch (e) {}
+  }
+  /* 从云端拉取 papers 并合并；返回是否有变更 */
+  function xcPullPapers() {
+    var cloud = xcGetCloud()
+    if (!cloud || !xcUser || XC_PAPERS_SYNCING) return Promise.resolve(false)
+    XC_PAPERS_SYNCING = true
+    return cloud.database.from('workbench_items')
+      .select('item_id, payload, updated_at, deleted')
+      .eq('store', 'papers')
+      .then(function (res) {
+        XC_PAPERS_SYNCING = false
+        if (res && res.error) return false
+        var rows = (res && res.data) || []
+        var byTitle = {}
+        rows.forEach(function (row) {
+          if (row.deleted) return
+          var p = row.payload || {}
+          if (!p || !p.title || !p.questions || !p.questions.length) return
+          // 同名取 updated_at 最新
+          var prev = byTitle[p.title]
+          if (!prev || Number(row.updated_at || 0) > prev._ts) {
+            byTitle[p.title] = Object.assign({}, p, { _ts: Number(row.updated_at || 0) })
+          }
+        })
+        var titles = Object.keys(byTitle)
+        if (!titles.length) return false
+        applyCloudPapers(byTitle, {}, {})
+        // 写本地缓存（剥离图片避免超 localStorage 5MB；题目文本够用，图片在线拉取时才有）
+        var clean = {}
+        titles.forEach(function (t) {
+          var p = byTitle[t]
+          var qs = (p.questions || []).map(function (qq) {
+            var c = {}
+            for (var k in qq) if (k !== 'images') c[k] = qq[k]
+            return c
+          })
+          clean[t] = Object.assign({}, p, { questions: qs })
+        })
+        try { localStorage.setItem(XC_PAPERS_CACHE_KEY, JSON.stringify({ questionsByTitle: clean })) } catch (e) {}
+        return true
+      })
+      .catch(function () { XC_PAPERS_SYNCING = false; return false })
+  }
+
   function xcInitCloud() {
     var cloud = xcGetCloud()
     if (!cloud) { xcUpdateSyncBar(); return }
@@ -2854,6 +3033,8 @@
       try { localStorage.setItem(XC_SYNC_KEY, '1') } catch (e) {}
       xcSyncing = true; xcUpdateSyncBar()
       return xcPullMistakes().then(function () {
+        return xcPullPapers()
+      }).then(function () {
         xcSyncing = false; xcLastSyncAt = Date.now(); xcUpdateSyncBar()
         xcStartAutoSync()
       })
@@ -4006,6 +4187,34 @@
   renderTypeGrid()
   renderSetFilters()
   renderSetList()
+  /* 真题页下拉刷新：在考试列表容器上监听 touch，下拉超过阈值触发云端拉取 */
+  ;(function bindSetPullRefresh() {
+    var list = document.getElementById('setList')
+    if (!list) return
+    var startY = 0, pulling = false
+    list.addEventListener('touchstart', function (e) {
+      if (app.scrollTop <= 0 && e.touches && e.touches[0]) { startY = e.touches[0].clientY; pulling = true }
+    }, { passive: true })
+    list.addEventListener('touchend', function (e) {
+      if (!pulling) return
+      pulling = false
+      var endY = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientY : startY
+      if (endY - startY > 70 && xcUser && typeof xcPullPapers === 'function') {
+        say('正在同步云端套卷…')
+        xcPullPapers().then(function (changed) { say(changed ? '套卷已更新' : '已是最新') })
+      }
+    }, { passive: true })
+  })()
+  /* 套用上次同步的云端套卷缓存（在所有变量初始化完成后） */
+  ;(function restoreCloudPapersCache() {
+    try {
+      var raw = localStorage.getItem(XC_PAPERS_CACHE_KEY)
+      if (!raw) return
+      var cache = JSON.parse(raw)
+      if (!cache || !cache.questionsByTitle) return
+      applyCloudPapers(cache.questionsByTitle, cache.imgM || {}, cache.imgQ || {})
+    } catch (e) {}
+  })()
 })()
 </script>
 </body>
