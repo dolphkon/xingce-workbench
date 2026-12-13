@@ -2381,6 +2381,7 @@
           '<button class="' + (sketchId === i ? 'on' : '') + '" data-sketch="' + i + '" title="在题目上写草稿" aria-label="手写草稿"><svg class="icon sm"><use href="#i-edit"/></svg></button>' +
           '<button class="' + (fav ? 'on' : '') + '" data-fav="' + i + '" title="收藏本题" aria-label="收藏本题"><svg class="icon sm"><use href="#i-star"/></svg></button>' +
         '</span></div>' +
+        (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + escHtml(q.material).replace(/\n/g, '<br>') + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +

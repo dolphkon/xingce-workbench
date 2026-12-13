@@ -367,6 +367,33 @@ export default function PaperExamRunner({
     })
   }
 
+  /**
+   * 题内材料片段（片段阅读/定义判断等）：material 字段存在但非资料分析时，
+   * 材料必须显示在题干上方。题库后台有独立 renderMaterial，刷题页此前只渲染 stem，
+   * 导致这类题的材料在前台丢失（如 2027 国考 51/52 片段阅读）。
+   * 资料分析题的材料走左侧分栏（renderMaterialGroup），不在此重复渲染。
+   */
+  const renderInlineMaterial = (item: QuizQuestion) => {
+    const { material } = questionParts(item)
+    if (!material && !item.materialHtml) return null
+    if (item.type === '资料分析') return null
+    if (item.materialHtml) {
+      return (
+        <div
+          className="pe-q-material bank-item-material-rich"
+          dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.materialHtml) }}
+        />
+      )
+    }
+    return (
+      <div className="pe-q-material bank-item-material">
+        {formatMaterialText(material).split('\n').filter(Boolean).map((paragraph, i) => (
+          <p key={i}>{paragraph}</p>
+        ))}
+      </div>
+    )
+  }
+
   /** 单题卡片：普通题和资料分析题组共用，保证作答/标记/草稿行为一致 */
   const renderQuestionCard = (item: QuizQuestion, index: number, grouped = false, hideImages = false, groupImages: string[] = []) => {
     const options = visibleOptions(item)
@@ -384,6 +411,7 @@ export default function PaperExamRunner({
             <button className={bookmarks[item.id] ? 'on' : ''} onClick={() => toggleBookmark(item)} title="收藏本题"><Icon name="star" size={16} /></button>
           </span>
         </div>
+        {!grouped && renderInlineMaterial(item)}
         <QuestionStem text={stem} answer={item.answer} images={hideImages ? [] : images} altPrefix="题目图片" className="pe-q-text" />
         {options.length > 0 ? (
           <div className="pe-options">

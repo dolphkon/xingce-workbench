@@ -1838,3 +1838,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
   - **上云**：已登录(xcUser)时 upsert 到 `workbench_items(store='mistakes')`，与 Web 端共享同一份错题库；失败仅本机并提示。
 - **验证**：JS `node --check` 通过；Chrome 加载无运行时错误；注入 self-test 模拟交卷（答对/答错/未作答各1题）→ 仅答错1题入库、webId/userAnswer 正确、localStorage 1 条；重复交卷同题 → 仍 1 条、times 1→2（去重生效）。真源 build 通过；三处 iPad 文件（真源 public/发布副本 dist/webroot）SHA1 一致 `a4ddfec9ea2b`。
 - **发布**：静态托管参数 deploy（web-page），线上核验 iPad 页含新函数/本地key/上云写入，首页无 dev 注入。分享码 `QEQEGZR6PN` 不变。
+
+**本轮（2026-12-13 21:3x · 修复 Web/iPad 前台非资料分析题材料缺失 + 自动化自检更新）**：用户反馈 iPad/Web 套卷部分题（如 2027 国考 51/52 言语片段阅读）看不到材料，题库管理后台正常。
+- **根因**：三端材料渲染此前只覆盖「资料分析」模块（`renderMaterialGroup` 左分栏 / iPad `exam-material-group`）；言语片段阅读、定义判断等**带 `material` 字段的非资料分析题**，Web `renderQuestionCard` 与 iPad `renderRunner` 题干卡只渲染 `stem`，从未显示 `material`——题库管理有独立 `renderMaterial` 故正常。数据链 `material` 字段完好，属纯渲染层遗漏。
+- **Web**（`PaperExamRunner.tsx` + `global.css`）：新增 `renderInlineMaterial(item)`，对 `type≠资料分析` 且存在 `material`/`materialHtml` 的题，在题干上方渲染材料块（`pe-q-material`，富文本走 `richHtmlForPreview`+DOMPurify，纯文本 `formatMaterialText` 逐段 `<p>` 首行缩进）；资料分析仍走左分栏不重复。补 `.pe-q-material` 灰底卡片样式。
+- **iPad**（`public/ipad-app.html`）：`renderRunner` 题干卡拼接处对 `mod!=='资料分析'` 且 `q.material` 存在时插入 `<div class="exam-q-material">`（复用既有灰底卡片样式，`escHtml`+`<br>` 换行）。
+- **自动化沉淀**：①`99-模板/三端排版与材料布局规范.md` 第4节三端对照表新增「非资料分析材料」行、第5.2节显示层清单新增可见性检查、第7节历史坑位新增本坑；②skill `SKILL.md` 阶段4自检项、`references/pitfalls-and-qc.md` 材料排版节与质控清单均加入「片段阅读等带 material 题须在 Web/iPad 前台可见」。**未改 check-split.py**：言语理解 195 篇中 43 篇「无材料段但含这段文字」实为逻辑填空自然题干，数据层规则会误报，本坑属渲染层，故只在规范+skill 沉淀。
+- **验证**：vault `check-split.py` 22类全绿（780笔记/83图）；`test:refine` 16/0 + 官方答案143全过；真源与发布副本 `npm run build` 均通过；iPad 注入自测（带材料言语题→材料渲染✓、材料卡存在✓、无材料题不误渲染✓）；线上主 JS 含 `pe-q-material`、iPad 页 SHA1 `6e35cfc8…` 与本地三处一致；iframe 模拟面板完整渲染无白屏。
+- **发布**：修复了发布副本 `PaperExamRunner.tsx` 长期落后真源的分叉（旧版仍过滤占位题）一并纠正为不过滤原样显示；dist→webroot 同步后按静态托管参数 deploy（web-page，dev注入0），链接/sharecode 不变。
