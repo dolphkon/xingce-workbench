@@ -2535,6 +2535,76 @@
     }
     document.getElementById('examReport').scrollTop = 0
   }
+  /* 交卷后把答错的题自动加入错题库：与 Web 端 practiceSession 同口径（已作答且答错、按题去重）。
+     本地写入 eb.qs + 持久化，已登录则上云 store='mistakes'，与 Web/iPad 共享同一份错题库。 */
+  function addExamMistakesFromExam(set, results) {
+    var now = Date.now()
+    var payloads = []
+    ;(results || []).forEach(function (r) {
+      if (!r || !r.q || !r.p || r.ok) return   // 未作答/答对不入错题库，与 Web 一致
+      var q = r.q
+      var mid = q.webId ? String(q.webId) : ((set.title || '') + '#' + q.no)
+      var fullTitle = q.material ? ('【共用材料】' + q.material + '【题目】' + (q.stem || '')) : (q.stem || '')
+      var payload = {
+        id: mid,
+        title: fullTitle,
+        type: q.module || '其他',
+        subType: q.subModule || '',
+        options: Array.isArray(q.options) ? q.options.slice() : [],
+        answer: q.answer || '',
+        userAnswer: r.chosen || r.p || '',
+        analysis: q.analysis || '',
+        tags: ['套卷练习'],
+        images: [],
+        createdAt: now, updatedAt: now, lastReviewedAt: now,
+        reviewCount: 1, correctCount: 0,
+        source: (set.title || '') + '（套卷练习）',
+        reviewStatus: 'unmastered'
+      }
+      payloads.push({ mid: mid, payload: payload })
+      // 本地错题库去重加入：已有同题则累计错误次数并重置为未掌握，不重复建条目
+      var exist = (eb.qs || []).filter(function (x) { return String(x.webId || '') === mid })[0]
+      if (!exist) {
+        var ebq = xcMistakeToEB(payload)
+        ebq.id = (eb.qs || []).reduce(function (m, x) { return Math.max(m, Number(x.id) || 0) }, 0) + 1
+        eb.qs.unshift(ebq)
+      } else {
+        exist.times = (exist.times || 0) + 1
+        exist.my = payload.userAnswer
+        exist.archived = false; exist.stage = 0; exist.dueIn = 0; exist.regressed = false
+        exist.ebLastReview = null
+      }
+    })
+    if (!payloads.length) return
+    // 本地持久化：离线/未登录可恢复，payload 与 Web 备份同格式
+    try {
+      var saved = []
+      try { saved = JSON.parse(localStorage.getItem('xingce-exam-mistakes') || '[]') || [] } catch (e) {}
+      var byId = {}
+      saved.forEach(function (p, i) { if (p && p.id) byId[String(p.id)] = i })
+      payloads.forEach(function (x) {
+        if (byId[x.mid] !== undefined) saved[byId[x.mid]] = x.payload
+        else saved.push(x.payload)
+      })
+      localStorage.setItem('xingce-exam-mistakes', JSON.stringify(saved))
+    } catch (e) {}
+    ebLoadDaily(false)
+    ebRender()
+    if (typeof refreshOverviewStats === 'function') refreshOverviewStats()
+    // 已登录则上云：Web 端与另一台设备都能看到这些错题
+    if (xcUser) {
+      var cloud = xcGetCloud()
+      if (cloud) {
+        var rows = payloads.map(function (x) {
+          return { store: 'mistakes', item_id: x.mid, payload: x.payload, updated_at: now, deleted: false }
+        })
+        cloud.database.from('workbench_items').upsert(rows).then(function () {
+          xcCloudReady = true
+          if (typeof xcUpdateSyncBar === 'function') xcUpdateSyncBar()
+        }).catch(function () { say('错题已存入本机错题库，上云失败可稍后重试') })
+      }
+    }
+  }
   function submitExam() {
     var set = REAL_SETS[runnerState.setIndex], arr = set.questions
     runnerState.submitted = true
@@ -2557,6 +2627,7 @@
     runnerState.reportOrder = order
     runnerState.moduleSeconds = runnerState.moduleSeconds || {}
     pushPracticeRecord(set, reportCounts())
+    addExamMistakesFromExam(set, results)
     renderReportView('report')
     // 交卷后停留在报告页；是否进入艾宾浩斯复盘完全由用户点击「进入艾宾浩斯复盘」按钮决定（不自动进入）
   }
@@ -2917,6 +2988,7 @@
       var isMat = shared.length > 0
       qs.push({
         no: no,
+        webId: qq.id ? String(qq.id) : '',
         module: qq.type || '常识',
         category: '单选题',
         subModule: qq.subModule || '',
@@ -3321,9 +3393,12 @@
     if (xcCloudReady) return // 已加载云端/导入的真实错题，重置不覆盖
     var imported = null
     try { imported = JSON.parse(localStorage.getItem('xingce-web-mistakes-import') || 'null') } catch (e) {}
-    eb.qs = Array.isArray(imported)
-      ? imported.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
-      : []
+    var examM = null
+    try { examM = JSON.parse(localStorage.getItem('xingce-exam-mistakes') || 'null') } catch (e) {}
+    var pool = (Array.isArray(imported) ? imported.slice() : []).concat(Array.isArray(examM) ? examM : [])
+    var seen = {}, uniq = []
+    pool.forEach(function (p) { var k = String((p && p.id) || ''); if (p && k && !seen[k]) { seen[k] = 1; uniq.push(p) } })
+    eb.qs = uniq.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
     ebLoadDaily(true)
     eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
     document.getElementById('ebModal').classList.remove('show')

@@ -1829,3 +1829,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **需求②**：`BankForm.tsx` 移除 pendingSave 状态、finishSave 函数、确认弹窗 JSX、Modal import、onConfirmOpenChange prop；submit 中编辑题目不再弹窗，直接 `onSaved(question)`。onSaved 签名由 `(q, addToStrategy)` 简化为 `(q)`；父级 `QuestionBankPage.tsx` 同步移除 confirmOpen 状态、onSaved 中的 buildStrategyFromEdit/saveStrategy 分支（及其 import）与相关 onCancel/onClose 处理。校对保存主链路 `put('bank') → syncPublishedPapers() → refresh()` 不变，仍即时同步数据。
 - **验证**：真源与发布副本 `npm run build`（tsc 严格）均通过；新主 chunk 中「答案管理/导出PDF/是否添加到拆题策略优化流程/保存并添加」4 个字符串均为 0，题库管理页面标识仍在；iframe 复现面板环境截图完整渲染、无白屏。
 - **发布**：真源 commit 后 push；发布副本 dist→webroot 同步，按静态托管参数（language=static + http.server 3000 --directory webroot + port=3000）重新 deploy，deployedAs=web-page，链接/sharecode 不变。
+
+**本轮（2026-12-14 · iPad 端套卷错题自动入错题库）**：用户要求 iPad/Web 两端套卷错题自动加入错题库。
+- **结论**：Web 端早已实现（`practiceSession.ts` 的 `savePracticeSession` 交卷时把"已作答且答错"的题按题 id 去重写入 `mistakes` 并 `put` 上云，题库首页与独立真题页两个 finishExam 入口都调用），无需改动。缺口在 iPad 端：`submitExam()` 原本只调 `pushPracticeRecord`，虽有"答错的题将自动加入错题库"文案却从未真正写入。
+- **iPad 实现**（`public/ipad-app.html`）：新增 `addExamMistakesFromExam(set, results)`，`submitExam()` 交卷时调用。口径与 Web 一致——只收"已作答(p)且答错(!ok)"题，未作答/答对不入。每题构造 Web Mistake 格式 payload（title 含「共用材料/题目」、type/subType/options/answer/userAnswer/analysis/tags/tags/images/source/reviewStatus:'unmastered'）。
+  - **去重键 mid**：云端题用 `q.webId`（在 `xcPaperToSet` 转换时保留 `qq.id`），内置题用 `套卷标题#题号`；与 Web 端按题 id 去重对齐。已存在则累加 times、重置 stage/dueIn/archived 为未掌握，不重复建条目。
+  - **本地**：`eb.qs.unshift` 即时加入 + `localStorage('xingce-exam-mistakes')` 持久化（离线/未登录恢复）；`ebReset()` 合并该 key 与 `xingce-web-mistakes-import` 并按 id 去重。
+  - **上云**：已登录(xcUser)时 upsert 到 `workbench_items(store='mistakes')`，与 Web 端共享同一份错题库；失败仅本机并提示。
+- **验证**：JS `node --check` 通过；Chrome 加载无运行时错误；注入 self-test 模拟交卷（答对/答错/未作答各1题）→ 仅答错1题入库、webId/userAnswer 正确、localStorage 1 条；重复交卷同题 → 仍 1 条、times 1→2（去重生效）。真源 build 通过；三处 iPad 文件（真源 public/发布副本 dist/webroot）SHA1 一致 `a4ddfec9ea2b`。
+- **发布**：静态托管参数 deploy（web-page），线上核验 iPad 页含新函数/本地key/上云写入，首页无 dev 注入。分享码 `QEQEGZR6PN` 不变。
