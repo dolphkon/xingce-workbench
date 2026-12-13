@@ -2831,6 +2831,16 @@ html[data-theme='dark'] .paper-q-confirmed { color: #6ee7b7; }
 .qb-sidebar-title { justify-content: space-between; }
 .qb-sidebar-heading { display: inline-flex; align-items: center; gap: 7px; }
 .qb-sidebar-hint { font-size: calc(11px * var(--font-scale)); color: var(--text-light); font-weight: 400; }
+/* 套卷列表排序按钮：点击循环切换（题数/年份/名称），与筛选 chip 同风格 */
+.qb-set-sort-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); color: var(--text-light);
+  font-size: calc(11px * var(--font-scale)); font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s, background .15s;
+}
+.qb-set-sort-btn:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-light); }
+.qb-set-sort-btn svg { flex: none; }
 
 .qb-set-item.active { background: #eaf1ff; border-color: #d6e4fb; box-shadow: none; }
 .qb-set-main {

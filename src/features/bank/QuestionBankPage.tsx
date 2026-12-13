@@ -34,6 +34,16 @@ function matchesMeta(meta: FilterMeta | undefined, category: string, region: str
   return true
 }
 
+/** 套卷列表排序模式：默认沿用 groupBankIntoSets 的题数降序，其余按年份/题数/名称 */
+type SetSortMode = 'default' | 'year-desc' | 'year-asc' | 'count-asc' | 'name'
+const SET_SORT_OPTIONS: { key: SetSortMode; label: string }[] = [
+  { key: 'default', label: '题数多→少' },
+  { key: 'year-desc', label: '年份新→旧' },
+  { key: 'year-asc', label: '年份旧→新' },
+  { key: 'count-asc', label: '题数少→多' },
+  { key: 'name', label: '名称排序' },
+]
+
 interface DraftImage { stored: string; ocr: string }
 
 export default function QuestionBankPage() {
@@ -45,6 +55,8 @@ export default function QuestionBankPage() {
   const [bankCategory, setBankCategory] = useState<string>('全部')
   const [bankRegion, setBankRegion] = useState<string>('推荐')
   const [bankYear, setBankYear] = useState<string>('推荐')
+  // 套卷列表排序模式（点击标题栏排序按钮循环切换）
+  const [setSort, setSetSort] = useState<SetSortMode>('default')
   // 当前答案管理针对的套卷 id
   const [answerSetId, setAnswerSetId] = useState<string | null>(null)
   // 编辑题目弹窗：题库后台从只读改为可编辑
@@ -121,7 +133,19 @@ export default function QuestionBankPage() {
       .filter((v): v is string => Boolean(v))),
     [allSets, setMetaMap, bankCategory, bankRegion],
   )
-  const sets = allSets.filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, bankRegion, bankYear))
+  const sets = useMemo(() => {
+    const filtered = allSets.filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, bankRegion, bankYear))
+    if (setSort === 'default') return filtered
+    const yearOf = (s: BankSet) => setMetaMap.get(s.id)?.year || ''
+    const sorted = filtered.slice()
+    switch (setSort) {
+      case 'year-desc': sorted.sort((a, b) => yearOf(b).localeCompare(yearOf(a)) || b.count - a.count); break
+      case 'year-asc': sorted.sort((a, b) => yearOf(a).localeCompare(yearOf(b)) || b.count - a.count); break
+      case 'count-asc': sorted.sort((a, b) => a.count - b.count || a.name.localeCompare(b.name, 'zh')); break
+      case 'name': sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh')); break
+    }
+    return sorted
+  }, [allSets, setMetaMap, bankCategory, bankRegion, bankYear, setSort])
   const activeSet = sets.find((s) => s.id === activeSetId) ?? sets[0] ?? null
 
   // 列表数据源 = 当前套卷的题目（无套卷时回退全库）
@@ -512,6 +536,14 @@ export default function QuestionBankPage() {
     }
   }
 
+  /** 循环切换套卷排序模式 */
+  const cycleSetSort = () => {
+    setSetSort((prev) => {
+      const idx = SET_SORT_OPTIONS.findIndex((o) => o.key === prev)
+      return SET_SORT_OPTIONS[(idx + 1) % SET_SORT_OPTIONS.length].key
+    })
+  }
+
   const clearFilters = () => {
     setKeyword('')
     setModuleFilter('全部')
@@ -658,6 +690,16 @@ export default function QuestionBankPage() {
           <aside className="qb-sidebar">
             <div className="qb-sidebar-title">
               <span className="qb-sidebar-heading"><Icon name="layers" size={14} /> 套卷列表 <span className="op-count">{sets.length}</span></span>
+              <button
+                type="button"
+                className="qb-set-sort-btn"
+                onClick={cycleSetSort}
+                title={`当前排序：${SET_SORT_OPTIONS.find((o) => o.key === setSort)?.label}（点击切换）`}
+                aria-label="切换套卷排序"
+              >
+                <Icon name="sort" size={13} />
+                <span>{SET_SORT_OPTIONS.find((o) => o.key === setSort)?.label}</span>
+              </button>
             </div>
             <div className="qb-set-list">
               {sets.length === 0 ? (
