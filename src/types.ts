@@ -139,6 +139,8 @@ export interface Mistake {
   userAnswer: string
   analysis: string
   tags: string[]
+  /** 共用材料图表（与 images 题干专属图分开，避免重复渲染） */
+  materialImages?: string[]
   images: string[]
   createdAt: number
   updatedAt: number

@@ -29,6 +29,10 @@ export async function savePracticeSession(
     const index = results.indexOf(result)
     const question = paper.questions[index]
     const found = cachedMistakes.get(question.id)
+    // 资料分析的图片是共用材料（图表），单独落到 materialImages；
+    // 其他模块的图才是题干专属图，避免错题库把图表重复挂到题干上。
+    const isMaterialQuestion = question.type === '资料分析'
+    const questionImages = isMaterialQuestion ? [] : (question.images ?? [])
     const record: Mistake = found
       ? {
         ...found,
@@ -37,6 +41,12 @@ export async function savePracticeSession(
         lastReviewedAt: now,
         updatedAt: now,
         source: found.source || `${paper.title}（在线试卷）`,
+        material: found.material || question.material || '',
+        materialHtml: found.materialHtml || question.materialHtml || '',
+        materialImages: found.materialImages?.length
+          ? found.materialImages
+          : (isMaterialQuestion ? (question.images ?? []) : []),
+        images: found.images?.length ? found.images : questionImages,
       }
       : {
         id: question.id,
@@ -47,7 +57,10 @@ export async function savePracticeSession(
         userAnswer: result.chosen,
         analysis: question.analysis || '',
         tags: ['在线试卷'],
-        images: question.images ?? [],
+        material: question.material || '',
+        materialHtml: question.materialHtml || '',
+        materialImages: isMaterialQuestion ? (question.images ?? []) : [],
+        images: questionImages,
         createdAt: now,
         updatedAt: now,
         lastReviewedAt: now,

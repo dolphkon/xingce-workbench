@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { readCachedById, remove } from '../../lib/db'
 import { readCategories } from '../../lib/categories'
-import { extractImagesAtDisplaySize, richTextToPlain } from '../../lib/richText'
+import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
 import { dateKey, formatQuestionText, pluralDays, stripImagePlaceholder, uid } from '../../lib/utils'
@@ -26,8 +26,8 @@ export default function MistakesPage() {
       void extractImagesAtDisplaySize(q.materialHtml || '').then((materialImages) => {
         setBankInitial({
           id: uid(),
-          // 图片已单独提取到 images，去掉富文本转纯文本遗留的「[图]」占位符
-          title: stripImagePlaceholder([richTextToPlain(q.materialHtml || q.material), q.stem].filter(Boolean).join('\n')),
+          // 材料与图片单独落字段，题干只保留 stem，避免详情/刷题页材料重复显示
+          title: stripImagePlaceholder(q.stem),
           type: q.module,
           // 保存时按 bankId 更新原题库记录，而非重复新建
           bankId: q.id,
@@ -35,12 +35,13 @@ export default function MistakesPage() {
           module: q.module,
           material: q.material,
           materialHtml: q.materialHtml,
+          materialImages: materialImages,
           options: q.options,
           answer: q.answer,
           userAnswer: '',
           analysis: q.analysis,
           tags: [],
-          images: Array.from(new Set([...q.images, ...materialImages])),
+          images: q.images.slice(),
           createdAt: now,
           updatedAt: now,
           reviewCount: 0,

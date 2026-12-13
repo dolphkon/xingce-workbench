@@ -245,6 +245,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
         module,
         material: richTextToPlain(safeHtml),
         materialHtml: safeHtml || undefined,
+        materialImages: initial?.materialImages,
       }
       await put('mistakes', record)
       onSaved()

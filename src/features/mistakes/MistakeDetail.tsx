@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { QuestionNavigator } from '../../components/QuestionNavigator'
 import QuestionStem from '../../components/QuestionStem'
+import QuestionMaterial from '../../components/QuestionMaterial'
 import { getById, put, readCachedById, remove } from '../../lib/db'
 import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
@@ -169,11 +170,12 @@ export default function MistakeDetail() {
             {item.subType && <span className="chip">{item.subType}</span>}
             {item.point && <span className="chip chip-warning">考点：{item.point}</span>}
             {revealed && item.accuracy != null && <span className="chip chip-success">正确率 {item.accuracy}%</span>}
-            {item.source && <span className="chip chip-warning">来源：{item.source}</span>}
+            {revealed && item.source && <span className="chip chip-warning">来源：{item.source}</span>}
             {item.tags.map((tag) => <span className="chip" key={tag}>#{tag}</span>)}
           </div>
         </div>
         <div className="card-body">
+          <QuestionMaterial item={item} />
           <QuestionStem text={item.title} answer={item.answer} images={item.images} altPrefix="题目图片" />
 
           {visibleOptions.length > 0 ? (

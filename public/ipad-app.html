@@ -2282,12 +2282,19 @@
     renderRunner()
     var app = document.getElementById('app'); if (app) app.scrollTop = 0
   }
-  function materialImages(gi) { return (IMAGE_BANK.m[runnerState.setIndex] || [])[gi] || [] }
-  function questionImages(qi) {
-    var set = REAL_SETS[runnerState.setIndex]
+  function materialImages(gi, setIndex) {
+    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
+    var set = REAL_SETS[si]
+    // 错题重刷等动态卷没有 IMAGE_BANK.m 索引，材料图随动态卷一起构造
+    if (set && Array.isArray(set.materialImages) && set.materialImages[gi]) return set.materialImages[gi]
+    return ((IMAGE_BANK.m[si] || [])[gi] || [])
+  }
+  function questionImages(qi, setIndex) {
+    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
+    var set = REAL_SETS[si]
     var q = set && set.questions ? set.questions[qi] : null
     if (!q) return []
-    var bankImgs = IMAGE_BANK.q[runnerState.setIndex + '-' + q.no]
+    var bankImgs = IMAGE_BANK.q[si + '-' + q.no]
     if (bankImgs && bankImgs.length) return bankImgs
     // 动态套卷（今日复盘重刷等）在 IMAGE_BANK.q 无对应 key，用题目自带的错题图兜底
     return (q.imgs && q.imgs.length) ? q.imgs : []
@@ -2296,25 +2303,29 @@
     if (!list || !list.length) return ''
     return '<div class="' + cls + '">' + list.map(function (src) { return '<img src="' + src + '" alt="题图" loading="lazy">' }).join('') + '</div>'
   }
-  function materialGroups() {
-    var set = REAL_SETS[runnerState.setIndex]
+  function materialGroups(setIndex) {
+    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
+    var set = REAL_SETS[si]
     if (!set || !set.questions) return []
     var out = []
     set.questions.forEach(function (q, i) {
       var mat = q.material || ''
       if ((q.module || '其他') !== '资料分析') return
       var last = out[out.length - 1]
+      // 错题重刷会把不同套卷的题拼到同一动态卷，来源变化也必须切组，避免串用别的卷材料图。
+      var src = (set.region === '错题重刷') ? (q.source || '') : ''
+      var sourceChanged = src && last && last.source && last.source !== src
       // 与 Web 前台/题库一致：连续资料分析按 5 题一组分栏；材料文字变化或满 5 题即开新组。
       // 材料可为空（纯图表题，如图/表本身即材料），不能因 mat 为空而漏掉该组，
       // 否则该组题看不到共用图表材料（2027 国考 121-125 踩坑）。
       var materialChanged = mat && last && last.material && last.material !== mat
-      if (!last || last.indices.length >= 5 || materialChanged) out.push({ material: mat, indices: [] })
+      if (!last || last.indices.length >= 5 || materialChanged || sourceChanged) out.push({ material: mat, source: src, indices: [] })
       out[out.length - 1].indices.push(i)
     })
     return out
   }
-  function materialGroupIndexOf(qi) {
-    var groups = materialGroups()
+  function materialGroupIndexOf(qi, setIndex) {
+    var groups = materialGroups(setIndex)
     for (var j = 0; j < groups.length; j++) if (groups[j].indices.indexOf(qi) >= 0) return j
     return -1
   }
@@ -2427,7 +2438,6 @@
         '</span></div>' +
         (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
-        (q.source ? '<div class="exam-q-source">来源：' + escHtml(q.source) + '</div>' : '') +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +
         '</div>'
@@ -2690,12 +2700,19 @@
   function addExamMistakesFromExam(set, results) {
     var now = Date.now()
     var payloads = []
+    var setIdx = REAL_SETS.indexOf(set)
+    if (setIdx < 0) setIdx = runnerState.setIndex
     ;(results || []).forEach(function (r) {
       if (!r || !r.q || !r.p || r.ok) return   // 未作答/答对不入错题库，与 Web 一致
       var q = r.q
+      var qIdx = (typeof r.i === 'number') ? r.i : -1
+      var gi = qIdx >= 0 ? materialGroupIndexOf(qIdx, setIdx) : -1
+      var matImgs = gi >= 0 ? materialImages(gi, setIdx).slice() : []
+      var ownImgs = (qIdx >= 0 ? questionImages(qIdx, setIdx) : []).filter(function (u) { return u && matImgs.indexOf(u) < 0 })
       var mid = q.webId ? String(q.webId) : ((set.title || '') + '#' + q.no)
       // 题干与材料分字段存储：不再把材料拼进 title（否则错题列表/复盘页出现【共用材料】【题目】标记，
       // 且资料分析材料丢失）。来源精确到套卷 + 题号，供错题列表与复盘题卡展示。
+      // 资料分析的图表是「共用材料图」，必须单独保留，不能塞进题干专属图里重复渲染。
       var fullTitle = (q.stem || '')
       var payload = {
         id: mid,
@@ -2707,8 +2724,9 @@
         userAnswer: r.chosen || r.p || '',
         analysis: q.analysis || '',
         material: q.material || '',
+        materialImages: matImgs,
         tags: ['套卷练习'],
-        images: [],
+        images: ownImgs,
         createdAt: now, updatedAt: now, lastReviewedAt: now,
         reviewCount: 1, correctCount: 0,
         source: (set.title || '') + (q.no ? ' · 第' + q.no + '题' : '') + '（套卷练习）',
@@ -2724,6 +2742,10 @@
       } else {
         exist.times = (exist.times || 0) + 1
         exist.my = payload.userAnswer
+        // 旧错题可能没存材料图，重新做错时按当前题库补齐
+        if (payload.material) exist.embed = payload.material
+        if (matImgs.length) exist.materialImgs = matImgs
+        if (!exist.imgs || !exist.imgs.length) exist.imgs = ownImgs
         exist.archived = false; exist.stage = 0; exist.dueIn = 0; exist.regressed = false
         exist.ebLastReview = null
       }
@@ -2979,6 +3001,7 @@
       ans: p.answer || '',
       my: p.userAnswer || '',
       embed: split.material,
+      materialImgs: Array.isArray(p.materialImages) ? p.materialImages.filter(function (x) { return !!x }).slice() : [],
       imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
       tag: tag || '',
@@ -3071,8 +3094,11 @@
       .maybeSingle()
       .then(function (res) {
         if (res && res.error) return
-        var old = (res && res.data && res.data.payload) || {}
+            var old = (res && res.data && res.data.payload) || {}
         var merged = Object.assign({}, old, { reviewStatus: mastery, updatedAt: now })
+        // 复盘状态回写时保留材料字段，避免旧云端错题缺图表后无法自动修复
+        if (q.embed) merged.material = q.embed
+        if (q.materialImgs && q.materialImgs.length) merged.materialImages = q.materialImgs.slice()
         xcApplyEBStateToPayload(merged, q)
         return cloud.database.from('workbench_items')
           .update({ payload: merged, updated_at: now })
@@ -3696,6 +3722,65 @@
     mx.addEventListener('input', function () { upd('mx') })
     upd('init')
   }
+  /* 从错题来源反查原套卷资料分析材料图：旧错题入库时未保存共用图表，仍可按来源/题号/题干找回 */
+  function bankMaterialForMistake(q) {
+    var empty = { material: '', images: [], ownImages: [] }
+    if (!q) return empty
+    var src = ebSrcOf(q) || ''
+    var meta = { title: '', no: 0 }
+    var m = /^(.*?)\s*·\s*第(\d+)题/.exec(src)
+    if (m) { meta.title = m[1].trim(); meta.no = parseInt(m[2], 10) || 0 }
+    var wid = String(q.webId || '')
+    var h = /^(.*)#(\d+)$/.exec(wid)
+    if (h && !meta.title) { meta.title = h[1]; meta.no = parseInt(h[2], 10) || 0 }
+    if (!meta.title) meta.title = src.replace(/（套卷练习）.*$/, '').trim()
+
+    var setIdx = -1, qIdx = -1
+    // ①云端题 ID 精确匹配（Web 错题）；②题干精确匹配；③来源标题 + 题号（iPad 套卷错题）
+    for (var si = 0; si < REAL_SETS.length && qIdx < 0; si++) {
+      var set = REAL_SETS[si]
+      if (!set || !set.questions) continue
+      if (wid) {
+        for (var wi = 0; wi < set.questions.length; wi++) {
+          if (set.questions[wi].webId && String(set.questions[wi].webId) === wid) { setIdx = si; qIdx = wi; break }
+        }
+      }
+      var stem = String(q.stem || '').replace(/\s/g, '')
+      if (qIdx < 0 && stem) {
+        for (var ti = 0; ti < set.questions.length; ti++) {
+          if (String(set.questions[ti].stem || '').replace(/\s/g, '') === stem) { setIdx = si; qIdx = ti; break }
+        }
+      }
+    }
+    if (qIdx < 0 && meta.title) {
+      for (var sj = 0; sj < REAL_SETS.length; sj++) {
+        if (REAL_SETS[sj].title === meta.title) { setIdx = sj; break }
+      }
+      if (setIdx >= 0 && meta.no) {
+        for (var ni = 0; ni < REAL_SETS[setIdx].questions.length; ni++) {
+          if (Number(REAL_SETS[setIdx].questions[ni].no) === meta.no) { qIdx = ni; break }
+        }
+      }
+    }
+    if (setIdx < 0 || qIdx < 0) return empty
+    var original = REAL_SETS[setIdx].questions[qIdx]
+    var gi = materialGroupIndexOf(qIdx, setIdx)
+    return {
+      material: q.embed || (original.material || ''),
+      images: gi >= 0 ? materialImages(gi, setIdx).slice() : [],
+      ownImages: questionImages(qIdx, setIdx).slice()
+    }
+  }
+  function ebEnsureMaterial(q) {
+    if (!q || q._materialResolved) return q
+    q._materialResolved = true
+    if (q.module !== 'm5') return q
+    var found = bankMaterialForMistake(q)
+    if (!q.embed && found.material) q.embed = found.material
+    if (found.images.length && (!q.materialImgs || !q.materialImgs.length)) q.materialImgs = found.images
+    if (found.ownImages.length && (!q.imgs || !q.imgs.length)) q.imgs = found.ownImages.slice()
+    return q
+  }
   function ebDrillStart(ctx) {
     var isToday = ctx === 'today'
     var arr, label
@@ -3735,12 +3820,26 @@
     }
     REAL_SETS.push({
       title: label, category: '行测', region: '错题重刷', year: '2026', count: arr.length,
-      questions: arr.map(function (q, i) {
-        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem || '', material: q.embed || '', source: ebSrcOf(q), options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : [] }
+      questions: arr.map(function (q0, i) {
+        var q = ebEnsureMaterial(q0)
+        // 动态卷没有 IMAGE_BANK.m 索引：材料图随卷保存，按分组回填到材料卡与弹出面板
+        return {
+          no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断',
+          category: '单选题', subModule: q.tag || '', stem: q.stem || '',
+          material: q.embed || '', materialImgs: (q.materialImgs || []).slice(),
+          source: ebSrcOf(q), options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q),
+          img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : []
+        }
       })
     })
+    var drillIdx = REAL_SETS.length - 1
+    var drillSet = REAL_SETS[drillIdx]
+    drillSet.materialImages = materialGroups(drillIdx).map(function (g) {
+      var head = drillSet.questions[g.indices[0]]
+      return (head && head.materialImgs) ? head.materialImgs.slice() : []
+    })
     ebRedrillClose()
-    openRunner(REAL_SETS.length - 1)
+    openRunner(drillIdx)
     runnerState.entryFrom = 'mistakes'
     runnerState.todayDrill = isToday
     show('s-runner')
@@ -3782,11 +3881,13 @@
     })
   }
   function ebRow(q) {
+    ebEnsureMaterial(q)
     var overdue = !q.archived && q.dueIn < 0
     return '<div class="eb-row eb-static' + (q.archived ? ' eb-done' : '') + '">' +
       '<span class="eb-stage">' + EB_LABELS[q.stage] + '</span>' +
       '<div class="eb-rowbody">' +
         (q.embed ? '<span class="embed">' + escHtml(q.embed).replace(/\n/g, '<br>') + '</span>' : '') +
+        (q.materialImgs && q.materialImgs.length ? imageHtml(q.materialImgs, 'eb-q-images') : '') +
         '<span class="q">' + escHtml(q.stem || '') + '</span>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         '<div class="eb-opts-plain">' +

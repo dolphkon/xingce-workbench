@@ -1887,3 +1887,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **复盘链路**：`ebDrillStart` 构造题时传 `material=q.embed`、`source=ebSrcOf(q)`；复盘题卡题干卡新增 `.exam-q-source` 来源行（仅错题复盘题有 source，正式套卷不受影响）。headless 验证资料分析错题材料 680 字符完整保留、分组与弹出面板正常。
 4. **复盘记录隔离**：`pushPracticeRecord` 给错题库入口（`runnerState.entryFrom==='mistakes'`）产生的记录打 `origin:'mistake-drill'`；学习记录列表与学习计划统计统一过滤，记录本身保留供报告恢复/艾宾浩斯复盘使用。
 5. **验证**：`test:refine` 全绿（含官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless 验证旧格式拆分、来源优先、列表无标记且材料/题干/来源齐全、复盘记录不出现在学习记录列表、资料分析材料分组面板正常。
+
+**本轮（2026-12-13 23:4x · 错题资料分析材料图回填 + 做题页隐藏来源）**：
+1. **根因**：iPad 套卷答错入库时 `images: []`，资料分析共用图表只存在于套卷的 `IMAGE_BANK.m[setIndex][groupIndex]`；错题重刷构造的是动态卷（新 setIndex），旧逻辑仍按 `IMAGE_BANK.m[dynamicIndex]` 取图，必然取不到。上一轮只修了材料文字与来源，漏了图表。
+2. **iPad 修复**：`addExamMistakesFromExam` 保存 `materialImages`（共用材料图）与 `images`（题干专属图）；`materialImages(gi, setIndex)` / `materialGroups(setIndex)` / `questionImages(qi, setIndex)` 支持显式 setIndex；错题重刷时按 `webId`→题干→来源标题+题号反查原套卷，回填材料文字/共用图/专属图，动态卷自带 `materialImages` 分组供材料卡与弹出面板使用；跨套卷错题按 `source` 切组，避免串材料。
+3. **来源显示**：`renderRunner` 移除 `.exam-q-source`（做题时不显示来源）；错题库列表 `ebRow` 仍保留来源与刷新后的材料图，HTML 转义与旧数据兼容不变。
+4. **Web 同步**：`Mistake` 增 `materialImages`；`practiceSession` 把资料分析题图落 `materialImages`、其他题图落 `images`，修复旧错题缺材料字段；新增 `QuestionMaterial` 组件在错题详情/专项练习/报告页展示材料文字与图表；详情页做题模式隐藏来源、揭示后显示；题库推送错题干净为纯题干，材料与图各归其位。
+5. **自动化沉淀**：三端排版规范坑位表 + 第 9 节、拆题 skill pitfalls/evolution-log v1.7 同步。
+6. **验证**：`test:refine` 全绿（含官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless 以 2027 行政执法卷第 118 题构造旧格式错题，复盘卷取回 2 张共用图表、材料卡/弹出按钮正常、做题页来源行 0、列表来源标注仍在；截图目视图表显示正常。
