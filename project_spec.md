@@ -1900,3 +1900,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **列表样式净水**：`public/ipad-app.html` 的 `.eb-list` 去边框/圆角/背景、`.eb-row` 仅保留细分隔线、`.eb-optline` 去灰底与边框改透明、`.eb-q-images img` 去边框，材料与题干不再靠底色块而靠字号/间距分层（题干 `font-weight:650`、材料 `.875em`/行高1.8）。
 2. **材料完整分段**：`ebRow` 把 `<span class="embed">`（灰底小字、单行 `<br>`）改为 `<div class="eb-material">` + `materialParagraphHtml(q.embed)`，与 Web/做题页同口径逐段顶格、段间留白；`.eb-material` 样式通用化，复盘弹窗同步改为「材料在前白底分段 + 材料图 → 题干 → 选项」，去掉原来的「材料」灰底边框块。
 3. **验证**：headless 计算样式断言——材料全文 159 字符完整、段落 `p` 渲染、阴影 `none`、背景透明、`text-indent:0px`、字号 14px，选项/列表边框 0，灰底 `.embed` 为 0，来源与 D0 档位保留；`node --check` 通过；截图目视干净简洁。
+
+**本轮（2026-12-14 00:0x · 「进入艾宾浩斯复盘」按钮收敛到今日待复盘）**：用户截图反馈普通套卷练习（130 题）报告页也出现该按钮，要求仅「处于艾宾浩斯模块且当前复盘的是今日待复盘题目」时显示，其余场景隐藏。
+1. **根因**：按钮条件仅 `entryFrom === 'mistakes'`。已归档错题重刷（`ebDrillStart('archive')`）也是该值；`openRecordReport` 历史恢复报告不重置 `entryFrom`，残留 mistakes 时普通套卷报告也显示按钮；且 `todayDrill` 在交卷 `pushPracticeRecord` 中被重置为 false，不能直接用于报告页判断。
+2. **修复**（`public/ipad-app.html`）：`submitExam` 在 `pushPracticeRecord` 之前固化 `runnerState.reportIsTodayDrill = entryFrom==='mistakes' && todayDrill && eb.drillIds.length`；按钮条件收紧为 `reportIsTodayDrill && entryFrom==='mistakes' && reportFrom!=='record'`；`openRunner`/`openRecordReport`/按钮点击后均清理该标记，`runnerState` 初始结构补字段。
+3. **验证**：headless 六场景断言（今日复盘显示、已归档重刷/普通套卷/历史恢复/自定义/标记残留但历史恢复均隐藏）全 OK；真实链路 `submitExam` 今日复盘标记 true 且显示、普通套卷交卷与历史恢复均隐藏；`test:refine` 全绿（官方答案 143）、`build` 通过、`node --check` 通过。

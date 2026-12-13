@@ -1567,6 +1567,8 @@
     runnerState.moduleSeconds = r.moduleSeconds || {}
     runnerState.seconds = r.seconds || 0
     runnerState.reportFrom = 'record'
+    // 历史记录恢复的报告不是「当前正在进行的今日复盘」，隐藏进入艾宾浩斯复盘按钮
+    runnerState.reportIsTodayDrill = false
     show('s-runner')
     renderReportView('report')
   }
@@ -1890,7 +1892,7 @@
     })
   })()
 
-  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, fontIndex: 1, materialGroup: -1 }
+  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, reportIsTodayDrill: false, fontIndex: 1, materialGroup: -1 }
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -2259,6 +2261,7 @@
   }
   function openRunner(index) {
     runnerState.todayDrill = false
+    runnerState.reportIsTodayDrill = false
     runnerState.reportFrom = ''
     runnerState.entryFrom = 'sets'
     runnerState.setIndex = index
@@ -2626,7 +2629,8 @@
         '<div class="pr-score-profile">赋分口径：' + escHtml(sc.profileLabel) + ' · 机构估分非官方分值</div>' +
       '</section>'
       html += '<section class="pr-section"><div class="pr-section-head"><h2><span class="pr-section-icon">✎</span>考试情况</h2>'
-      if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
+      // 仅「艾宾浩斯模块 + 今日待复盘重刷」场景显示；历史记录恢复、已归档重刷、普通套卷、自定义练习一律隐藏
+      if (runnerState.reportIsTodayDrill && runnerState.entryFrom === 'mistakes' && runnerState.reportFrom !== 'record') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
       html += '</div>'
       html += '<div class="pr-stat-strip">' +
         '<div class="pr-stat-cell"><span>一共</span><b class="blue">' + c.total + '题</b></div>' +
@@ -2806,6 +2810,10 @@
     runnerState.reportOrder = order
     runnerState.reportFinishedAt = Date.now()
     runnerState.moduleSeconds = runnerState.moduleSeconds || {}
+    // 固化「本次报告是否来自今日待复盘重刷」，供报告页按钮判断。
+    // 必须在 pushPracticeRecord（会重置 todayDrill）之前读取，否则交卷后标记丢失。
+    // 仅今日待复盘（ebDrillStart('today')）为 true；已归档重刷/普通套卷/自定义均 false。
+    runnerState.reportIsTodayDrill = !!(runnerState.entryFrom === 'mistakes' && runnerState.todayDrill && eb.drillIds && eb.drillIds.length)
     pushPracticeRecord(set, reportCounts())
     addExamMistakesFromExam(set, results)
     renderReportView('report')
@@ -4210,6 +4218,7 @@
     }
     if (e.target.closest('#reportReview')) {
       closeExamReport()
+      runnerState.reportIsTodayDrill = false
       var revIds = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
       eb.drillIds = null
       show('s-mistakes'); ebRender()
