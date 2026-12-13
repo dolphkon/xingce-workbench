@@ -34,15 +34,21 @@ function matchesMeta(meta: FilterMeta | undefined, category: string, region: str
   return true
 }
 
-/** 套卷列表排序模式：默认沿用 groupBankIntoSets 的题数降序，其余按年份/题数/名称 */
-type SetSortMode = 'default' | 'year-desc' | 'year-asc' | 'count-asc' | 'name'
+/** 套卷列表排序模式：默认按编辑时间新→旧（最近拆题/校对的套卷置顶），其余按年份/题数/名称 */
+type SetSortMode = 'recent' | 'default' | 'year-desc' | 'year-asc' | 'count-asc' | 'name'
 const SET_SORT_OPTIONS: { key: SetSortMode; label: string }[] = [
+  { key: 'recent', label: '最近编辑' },
   { key: 'default', label: '题数多→少' },
   { key: 'year-desc', label: '年份新→旧' },
   { key: 'year-asc', label: '年份旧→新' },
   { key: 'count-asc', label: '题数少→多' },
   { key: 'name', label: '名称排序' },
 ]
+
+/** 套卷编辑时间：取卷内题目的最新 updatedAt（校对/补图会刷新），无则用 createdAt 兜底 */
+function setEditedAt(set: BankSet): number {
+  return set.questions.reduce((max, q) => Math.max(max, q.updatedAt || q.createdAt || 0), 0)
+}
 
 interface DraftImage { stored: string; ocr: string }
 
@@ -55,8 +61,8 @@ export default function QuestionBankPage() {
   const [bankCategory, setBankCategory] = useState<string>('全部')
   const [bankRegion, setBankRegion] = useState<string>('推荐')
   const [bankYear, setBankYear] = useState<string>('推荐')
-  // 套卷列表排序模式（点击标题栏排序按钮循环切换）
-  const [setSort, setSetSort] = useState<SetSortMode>('default')
+  // 套卷列表排序模式（点击标题栏排序按钮循环切换），默认最近编辑的排最上
+  const [setSort, setSetSort] = useState<SetSortMode>('recent')
   // 当前答案管理针对的套卷 id
   const [answerSetId, setAnswerSetId] = useState<string | null>(null)
   // 编辑题目弹窗：题库后台从只读改为可编辑
@@ -135,14 +141,16 @@ export default function QuestionBankPage() {
   )
   const sets = useMemo(() => {
     const filtered = allSets.filter((s) => matchesMeta(setMetaMap.get(s.id), bankCategory, bankRegion, bankYear))
-    if (setSort === 'default') return filtered
     const yearOf = (s: BankSet) => setMetaMap.get(s.id)?.year || ''
     const sorted = filtered.slice()
     switch (setSort) {
+      // 最近编辑优先：编辑时间新→旧，同一时间按年份新→旧、题数多→少兜底
+      case 'recent': sorted.sort((a, b) => setEditedAt(b) - setEditedAt(a) || yearOf(b).localeCompare(yearOf(a)) || b.count - a.count); break
       case 'year-desc': sorted.sort((a, b) => yearOf(b).localeCompare(yearOf(a)) || b.count - a.count); break
       case 'year-asc': sorted.sort((a, b) => yearOf(a).localeCompare(yearOf(b)) || b.count - a.count); break
       case 'count-asc': sorted.sort((a, b) => a.count - b.count || a.name.localeCompare(b.name, 'zh')); break
       case 'name': sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh')); break
+      case 'default': break // 沿用 groupBankIntoSets 的题数降序
     }
     return sorted
   }, [allSets, setMetaMap, bankCategory, bankRegion, bankYear, setSort])

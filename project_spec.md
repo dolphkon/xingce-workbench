@@ -1811,3 +1811,15 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **落盘文档**：新增 vault `99-模板/三端排版与材料布局规范.md`（146 行/7 节）——术语字段、资料分析材料↔题干布局与分组、共用图vs专属图、三端实现对照表、拆题后同步套卷自检清单（5.1 数据层 check-split / 5.2 三端显示层 / 5.3 回归测试）、混乱定位顺序、历史坑位速查。
 - **接入 skill**：`xingce-taojuan-extract` 的 SKILL.md 阶段4 增「三端排版自检（资料分析必做）」+ 资源登记 + 异常处理里征集题口径改「原样显示不过滤」；workflow.md 阶段4 落盘顺序插入自检；pitfalls-and-qc.md 质量控制清单与材料排版节增引用；evolution-log.md 记 v1.1。
 - **验证**：check-split.py 22 类全绿（780 笔记/83 图），py_compile 通过；新文档 7 节完整、skill 6 处引用路径均存在。本轮仅文档/skill 规范沉淀，无前端代码与线上配置变化，不触发 build/发布。
+
+**本轮（2026-12-13 15:2x · Web/iPad 套卷列表默认展示云南省考套卷）**：用户要求 web 端与 iPad 端题库套卷列表默认显示云南省考套卷。
+- **Web 端**：`BankSetListPage.tsx` 历年真题页地区筛选默认值由「推荐」改为「云南省」（`moduleKey === 'real' ? '云南省' : '推荐'`）；专项/模拟模块无考区概念仍用「推荐」。年份默认「推荐」不变。
+- **iPad 端**：`public/ipad-app.html` 套卷列表 `setFilter.region` 默认值由「推荐」改为「云南省」。该页用内存态无 localStorage 持久化，刷新即用新默认值。
+- **同步**：`dist/ipad-app.html` 与 `public/` 副本一致；`npm run build`（tsc 严格）通过，打包产物确认 Web 端默认逻辑与 iPad 新 setFilter 均生效；E2E `e2e-real-exam.mjs` 默认地区断言改为「云南省」并新增「默认列表全为云南卷」校验；Chrome headless 实测 iPad 页默认高亮云南省、列表 5 套云南卷。
+- **发布**：从发布副本 `xingce-workbench-ai` 复用 appId 重新 deploy（verified），分享码 `QEQEGZR6PN` 不变。
+
+**本轮（2026-12-13 15:3x · 题库管理套卷列表默认按编辑时间新→旧排序）**：用户要求套卷列表默认「越往上编辑时间越新」，或退而用「年份新→旧」。
+- **默认排序改为「最近编辑」**：`QuestionBankPage.tsx` 新增 `SetSortMode='recent'` 并设为默认（原为 `default` 题数多→少）；排序按钮循环第一项改为「最近编辑」。`recent` 取套卷内题目最大 `updatedAt`（校对/补图会刷新；无则用 `createdAt`）降序，同一时间按年份新→旧、题数多→少兜底。保留题数/年份/名称等其他模式可切换。
+- **依据**：`BankQuestion` 带 `createdAt`/`updatedAt`；`BankSet` 无自身时间戳，故按卷内题目聚合出编辑时间。种子数据实测顺序：2026云南(12-13)→2027国考(12-12)→2025云南→2024/2023/2022→四海，符合「编辑时间越新越靠上」。
+- **默认选中套卷**：`activeSet = sets[0]` 随新排序，默认选中最近编辑的套卷。
+- **验证**：`npm run test:refine`、`npm run build`（tsc 严格）通过；排序结果用种子数据复刻算法核对；E2E 题库管理段仅逐套推送、不依赖排序，无需改断言。

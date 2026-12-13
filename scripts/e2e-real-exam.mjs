@@ -367,10 +367,11 @@ const ok =
   && r.yunnanAvailableYears.includes('推荐')
   && r.yunnan2023Titles.every((t) => /云南/.test(t) && /2023/.test(t))
   && r.backRegionYearActive === '2023'
-  && r.activeRegion === '推荐'
+  && r.activeRegion === '云南省'
   && /^共\d+套$/.test(r.countText)
   && r.realExamItems >= 3
   && r.realExamHasYunnan
+  && r.realExamTitles.every((t) => /云南/.test(t))
   && r.difficultyTexts.every((t) => /^难度\d\.\d$/.test(t))
   && r.statusTexts.every((t) => /未完成|完成\d+次/.test(t))
   && r.yunnanOnly.length > 0

@@ -30,7 +30,8 @@ export default function BankSetListPage() {
 
   const { items: papers, refresh: refreshPapers } = useCollection('papers')
   const { items: records, refresh: refreshRecords } = useCollection('practiceRecords')
-  const [region, setRegion] = useState<string>('推荐')
+  // 默认展示云南省考套卷：历年真题按考区划分，云南省卷最常用；专项/模拟模块无考区概念仍用「推荐」
+  const [region, setRegion] = useState<string>(moduleKey === 'real' ? '云南省' : '推荐')
   const [year, setYear] = useState<string>('推荐')
   const [activePaper, setActivePaper] = useState<Paper | null>(null)
 
