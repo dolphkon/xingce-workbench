@@ -638,6 +638,7 @@
     .ms-right { flex: 1 1 58%; }
   }
   .exam-q-stem { font-size: 1.125em; line-height: 1.85; margin: 0; white-space: pre-wrap; }
+  .exam-q-source { margin-top: 10px; font-size: .75em; line-height: 1.5; color: var(--muted); }
   .exam-options { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
   .exam-option { display: flex; align-items: center; gap: 14px; width: 100%; padding: 7px 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; font-size: 1.125em; line-height: 1.6; text-align: left; cursor: pointer; transition: background .15s; }
   .exam-option:hover { background: var(--soft); }
@@ -1507,7 +1508,7 @@
   function pushPracticeRecord(set, c) {
     var now = new Date()
     var date = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0')
-    var rec = { id: 'pr-' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
+    var rec = { id: 'pr-' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', origin: runnerState.entryFrom === 'mistakes' ? 'mistake-drill' : 'practice', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
     if (runnerState.todayDrill && eb.drillIds && eb.drillIds.length) { rec.pendingReview = true; rec.reviewIds = eb.drillIds.slice() }
     runnerState.todayDrill = false
     practiceRecords.unshift(rec)
@@ -1517,7 +1518,8 @@
   function renderPracticeRecords() {
     var box = document.getElementById('recordPracticeList')
     if (!box) return
-    box.innerHTML = practiceRecords.map(function (r) {
+    // 错题库「开始复盘/错题重做」产生的记录仅供报告恢复，不计入学习记录列表与统计
+    box.innerHTML = practiceRecords.filter(function (r) { return r.origin !== 'mistake-drill' }).map(function (r) {
       var meta = r.correct !== undefined ? ('答对' + r.correct + ' · 答错' + r.wrong + ' · 用时' + formatDuration(r.seconds)) : ('难度 ' + (r.difficulty || '4.5'))
       return '<div class="record-card' + (recordSelected[r.id] ? ' selected' : '') + '" data-record-id="' + r.id + '" data-sub="' + r.sub + '" data-status="' + r.status + '" data-recent="' + r.recent + '">' +
         '<span class="rec-check' + (recordSelected[r.id] ? ' checked' : '') + '" data-rec-pick="' + r.id + '"></span>' +
@@ -2425,6 +2427,7 @@
         '</span></div>' +
         (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
+        (q.source ? '<div class="exam-q-source">来源：' + escHtml(q.source) + '</div>' : '') +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +
         '</div>'
@@ -2691,7 +2694,9 @@
       if (!r || !r.q || !r.p || r.ok) return   // 未作答/答对不入错题库，与 Web 一致
       var q = r.q
       var mid = q.webId ? String(q.webId) : ((set.title || '') + '#' + q.no)
-      var fullTitle = q.material ? ('【共用材料】' + q.material + '【题目】' + (q.stem || '')) : (q.stem || '')
+      // 题干与材料分字段存储：不再把材料拼进 title（否则错题列表/复盘页出现【共用材料】【题目】标记，
+      // 且资料分析材料丢失）。来源精确到套卷 + 题号，供错题列表与复盘题卡展示。
+      var fullTitle = (q.stem || '')
       var payload = {
         id: mid,
         title: fullTitle,
@@ -2701,11 +2706,12 @@
         answer: q.answer || '',
         userAnswer: r.chosen || r.p || '',
         analysis: q.analysis || '',
+        material: q.material || '',
         tags: ['套卷练习'],
         images: [],
         createdAt: now, updatedAt: now, lastReviewedAt: now,
         reviewCount: 1, correctCount: 0,
-        source: (set.title || '') + '（套卷练习）',
+        source: (set.title || '') + (q.no ? ' · 第' + q.no + '题' : '') + '（套卷练习）',
         reviewStatus: 'unmastered'
       }
       payloads.push({ mid: mid, payload: payload })
@@ -2947,19 +2953,32 @@
     return 'm1'
   }
   /* Web Mistake payload -> iPad EB item（保留 webId 用于回写定位） */
+  /* 兼容历史错题：旧版把材料拼进 title（【共用材料】…【题目】…），拆回材料/题干两个字段 */
+  function splitLegacyMistakeText(title, material) {
+    var t = String(title || '')
+    var m = String(material || '')
+    var hit = /^【共用材料】([\s\S]*?)【题目】([\s\S]*)$/.exec(t)
+    if (hit) {
+      if (!m) m = hit[1]
+      t = hit[2]
+    }
+    if (m && t.indexOf(m) === 0) t = t.slice(m.length).replace(/^[\s\n]+/, '')
+    return { stem: t.trim(), material: m.trim() }
+  }
   function xcMistakeToEB(p) {
     var ms = xcMasteryToStage(p.reviewStatus)
     var tag = p.point || (Array.isArray(p.tags) && p.tags.length ? p.tags.join('·') : (p.subType || ''))
     var dateStr = p.createdAt ? new Date(p.createdAt).toISOString().slice(0, 10) : ''
+    var split = splitLegacyMistakeText(p.title, p.material)
     return {
       id: 0, // 由加载流程按顺序分配数字 id（iPad 内部以数字索引）
       webId: p.id,
       module: xcModuleOf(p.module || p.type || p.categoryId),
-      stem: (p.material ? p.material + '\n' : '') + (p.title || ''),
+      stem: split.stem,
       opt: Array.isArray(p.options) ? p.options.slice() : [],
       ans: p.answer || '',
       my: p.userAnswer || '',
-      embed: (p.material || ''),
+      embed: split.material,
       imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
       tag: tag || '',
@@ -2976,7 +2995,7 @@
       regressFrom: typeof p.ebRegressFrom === 'number' ? p.ebRegressFrom : null,
       regressCount: p.ebRegressCount || 0,
       ebLastReview: p.ebLastReview || null,
-      source: p.source || ''
+      source: p.source || (((p.tip || '').match(/（真题来源：([^）]+)）/) || [])[1] || '')
     }
   }
 
@@ -3478,16 +3497,17 @@
       week.innerHTML = html
     }
     var todayStr = fmtDate(new Date())
-    var todayRecs = practiceRecords.filter(function (r) { return r.date === todayStr })
+    var countableRecs = practiceRecords.filter(function (r) { return r.origin !== 'mistake-drill' })
+    var todayRecs = countableRecs.filter(function (r) { return r.date === todayStr })
     var weekAgo = Date.now() - 7 * 86400000
-    var weekRecs = practiceRecords.filter(function (r) {
+    var weekRecs = countableRecs.filter(function (r) {
       var d = new Date(String(r.date).replace(/\./g, '-'))
       return !isNaN(d.getTime()) && d.getTime() >= weekAgo
     })
     var sec = weekRecs.reduce(function (n, r) { return n + (Number(r.seconds) || 0) }, 0)
     function setTxt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v }
     setTxt('planTaskToday', String(ebDue().length))
-    setTxt('planWeekDone', weekRecs.length + ' / ' + practiceRecords.length)
+    setTxt('planWeekDone', weekRecs.length + ' / ' + countableRecs.length)
     setTxt('planWeekHours', (sec / 3600).toFixed(1) + ' h')
     var totalQ = REAL_SETS.reduce(function (n, st) { return n + st.questions.length }, 0)
     var modCnt = {}
@@ -3596,7 +3616,12 @@
     h += '<i class="arc' + (q.archived ? ' on' : '') + '"></i></span>'
     return h
   }
-  function ebSrcOf(q) { var m = (q.tip.match(/（真题来源：([^）]+)）/) || [])[1]; return m || '未标注来源' }
+  function ebSrcOf(q) {
+    if (q && q.source) return String(q.source)
+    var tip = (q && q.tip) || ''
+    var m = (tip.match(/（真题来源：([^）]+)）/) || [])[1]
+    return m || '未标注来源'
+  }
   function ebTipOf(q) { return q.tip.replace(/（真题来源：[^）]+）/, '') }
   function ebYearOf(q) { var m = ebSrcOf(q).match(/(20\d{2})/); return m ? parseInt(m[1], 10) : 0 }
   function ebProvOf(q) { return /云南/.test(ebSrcOf(q)) ? '云南省' : '其他来源' }
@@ -3711,7 +3736,7 @@
     REAL_SETS.push({
       title: label, category: '行测', region: '错题重刷', year: '2026', count: arr.length,
       questions: arr.map(function (q, i) {
-        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem, material: q.embed || '', options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : [] }
+        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem || '', material: q.embed || '', source: ebSrcOf(q), options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : [] }
       })
     })
     ebRedrillClose()
@@ -3761,8 +3786,8 @@
     return '<div class="eb-row eb-static' + (q.archived ? ' eb-done' : '') + '">' +
       '<span class="eb-stage">' + EB_LABELS[q.stage] + '</span>' +
       '<div class="eb-rowbody">' +
-        (q.embed ? '<span class="embed">材料　' + q.embed + '</span>' : '') +
-        '<span class="q">' + q.stem + '</span>' +
+        (q.embed ? '<span class="embed">' + escHtml(q.embed).replace(/\n/g, '<br>') + '</span>' : '') +
+        '<span class="q">' + escHtml(q.stem || '') + '</span>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         '<div class="eb-opts-plain">' +
           q.opt.map(function (o, i) { return '<div class="eb-optline"><span class="l">' + 'ABCD'[i] + '</span><span>' + o + '</span></div>' }).join('') +
@@ -3929,7 +3954,7 @@
         '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + ebModBadge(q.module, true) + '<span class="eb-chip">' + q.tag + '</span><span class="eb-chip warn">' + q.wrong + '</span><span class="eb-chip blue">' + EB_LABELS[q.stage] + '</span>' + ebDots(q) + '</div>' +
         '<p style="font-size:.95em;font-weight:600;line-height:1.6;margin:12px 0">' + q.stem + '</p>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
-        (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + q.embed + '</div>' : '') +
+        (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + escHtml(q.embed).replace(/\n/g, '<br>') + '</div>' : '') +
         opts +
         '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">' + (q.sec ? ('用时 ' + q.sec + 's' + (q.sec_target ? ' / 目标 ' + q.sec_target + 's' : '') + (slow ? ' · 超时' : '')) : '未记录用时') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
         '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +

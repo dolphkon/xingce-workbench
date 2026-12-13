@@ -1880,3 +1880,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **iPad**（`public/ipad-app.html`）：内联同口径 `EXAM_WEIGHT_PROFILES`/`EXAM_PROVINCES`/`examPaperTypeOf(set)`/`examScoreOfMods(mods,set)`；报告得分环下显示「赋分口径：XXX · 机构估分非官方分值」+ `.pr-score-profile` 样式。
 - **自动化沉淀**：三端排版规范新增第 8 节「交卷估分口径（按试卷性质）」完整权重表与识别规则，坑位表补「三类试卷共用一张权重表」；skill `xingce-taojuan-extract` evolution-log v1.5；`test-paper-report.mjs` 扩到 6 条赋分用例。
 - **验证**：`test:refine` 全绿（paper-report 6/6、官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless：2027 执法卷报告显示「国考·地市/行政执法（华图口径）」、得分=期望 34，三类识别 provincial/institution/national，同一答题分布得分 29(国考)/27(云南省考)/36(职测A)，截图目视正常。
+
+**本轮（2026-12-13 23:1x · iPad 错题库材料/题干/来源修复 + 复盘记录隔离）**：
+1. **错题数据不再拼接材料标记**：`addExamMistakesFromExam` 原把材料拼成 `【共用材料】…【题目】…` 写进 `title`，导致列表与复盘题卡出现标记文字、资料分析材料丢失、来源显示「未标注来源」。改为 `title` 只存题干、新增 `material` 字段、`source` 精确到「套卷标题 · 第 N 题（套卷练习）」。
+2. **旧数据兼容**：新增 `splitLegacyMistakeText`，`xcMistakeToEB` 从旧 title 拆回 stem/embed；`ebSrcOf` 优先结构化 `q.source`，再回退 tip 里的「真题来源：」，最后才显示「未标注来源」。`ebRow` 材料/题干分开渲染并转义，去掉「材料　」前缀和标记文字；错题弹窗材料同步转义换行。
+3. **复盘链路**：`ebDrillStart` 构造题时传 `material=q.embed`、`source=ebSrcOf(q)`；复盘题卡题干卡新增 `.exam-q-source` 来源行（仅错题复盘题有 source，正式套卷不受影响）。headless 验证资料分析错题材料 680 字符完整保留、分组与弹出面板正常。
+4. **复盘记录隔离**：`pushPracticeRecord` 给错题库入口（`runnerState.entryFrom==='mistakes'`）产生的记录打 `origin:'mistake-drill'`；学习记录列表与学习计划统计统一过滤，记录本身保留供报告恢复/艾宾浩斯复盘使用。
+5. **验证**：`test:refine` 全绿（含官方答案 143）、`npm run build` 通过、iPad `node --check` 通过；headless 验证旧格式拆分、来源优先、列表无标记且材料/题干/来源齐全、复盘记录不出现在学习记录列表、资料分析材料分组面板正常。
