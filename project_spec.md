@@ -1787,3 +1787,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **实现**（注入脚本 `/tmp/inject_ipad_autosync.py`，7 份 HTML 同步）：`xcParseSetMeta` 从标题解析年份/地区；`xcPaperToSet` 把 QuizQuestion 转 iPad 题格式并按 materialGroupId 分组图片到 IMAGE_BANK.m[idx]、题专属图到 q[idx-no]；`applyCloudPapers` 合并+重渲染；`xcPullPapers` 从云端读 papers。三处刷新时机：登录完成后、进入真题页 `show('s-sets')`、真题页下拉手势（>70px）。
 - **关键坑（已修）**：① 注入注释 `*/` 后跟中文导致语法错；② 两处 IIFE 前缺分号触发 ASI 粘连（`XC_PAPERS_CACHE_KEY(...)` / `renderSetList(...)` 被当函数调用）；③ 缓存恢复 IIFE 放太早，`XC_REGION_KW` 未赋值（var 不提升）报 length 错——移到 IIFE 末尾；④ 完整含图缓存 16.6MB 超 localStorage 5MB——写入时剥离 `images`（图片在线拉取时重取，缓存仅保题目文本 0.67MB）。
 - **验证**：主逻辑 JS `node --check` 通过；headless 实测基线 6 套 → 模拟云端 1 替换+1 独有 → 合并后 7 套、独有卷成功追加、0 JS 错误；5 份 ipad-app.html SHA1 全 `1ee0b75ac314`，design/web-design 各注入 1 次。build 全绿，rsync src/dist/public 同步发布副本。备份 `.backup/before-ipad-autosync-114129`。线上发布等待用户当轮确认。
+
+**本轮（2026-12-13 · 修复 iPad 数据同步后资料分析「纯图片材料」丢失）**：用户截图反馈 2026 云南卷 101/102 题没有「弹出材料」按钮、题干页看不到材料。定位到三处缺陷叠加，均只影响 iPad 静态单文件页：
+- **根因1（渲染）**：`renderRunner` 材料卡片渲染条件为 `mod==='资料分析' && mat && mat!==prevMat`，只在 `material` 文字非空时出卡片。2026 云南卷 101-110 是纯图片材料（`material` 为空、共用表图存 `IMAGE_BANK.m[5][1]/[2]`），整组卡片被吞——无弹出按钮、题干页无材料。修复：按 `materialGroups()` 组首（`indices[0]===i`）判断，文字材料或组内图片材料任一存在即渲染卡片与「弹出材料」按钮。
+- **根因2（云端归组）**：云端题目无 `materialGroupId`（officialBank.json 2026yn 全为 null），`xcPaperToSet` 旧逻辑只按该字段归组图片，表图被错当题专属图。修复：按与 `materialGroups()` 一致的「连续资料分析满5题/材料文字变化」顺序分组，组内每道题都带的图归 `imgM[gi]`，仅个别题带的图（如 Q109 柱状图）留作题专属图并从材料图剔除。
+- **根因3（同步兜底）**：`applyCloudPapers` 无条件清除该卷旧 `imgM/imgQ`，而缓存为避免超 5MB 剥离了 `images`——精简同步会把材料图彻底清空。修复：云端无图片时以 `BUILTIN_IMG_M/BUILTIN_IMG_Q` 的该卷图片为兜底保留，有图片时才覆盖。
+- **验证**：主逻辑 `node --check` 通过；headless 三组实测——① 内置基线材料组 1→3、101-105 组 1 张表图 / 106-110 组 1 张表图（Q109 柱状图归题专属）且弹出分栏显示 5 题；② 模拟云端精简同步（题目无 images/gid）后 3 组材料与图仍完整；③ 0 JS 错误。5 份 ipad-app.html SHA1 全 `6f95ea516862`，备份 `.backup/before-material-sync-fix-20261213`。

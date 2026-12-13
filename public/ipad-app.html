@@ -2348,13 +2348,22 @@
         prevMat = ''
       }
       var mat = q.material || ''
-      if (mod === '资料分析' && mat && mat !== prevMat) {
-        closeMaterialGroup()
+      // 资料分析材料卡片：文字材料或图片材料任一存在即需渲染。
+      // 2026 云南卷 101-110 等题 material 为空、共用表图在 imgM，旧条件 `mat &&` 会把整组卡片吞掉，
+      // 导致没有「弹出材料」按钮、题干页也看不到材料（同步后同样复发）。
+      if (mod === '资料分析') {
         var gi = materialGroupIndexOf(i)
-        listHtml += '<div class="exam-material-group">'
-        matOpen = true
-        listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + escHtml(mat).replace(/\n/g, '<br>') + imageHtml(materialImages(gi), 'mat-images') + '</div></div>'
-        prevMat = mat
+        var gmat = materialGroups()[gi]
+        var gtext = (gmat && gmat.material) || ''
+        var gimgs = materialImages(gi)
+        var isGroupHead = gmat && gmat.indices && gmat.indices[0] === i
+        if (isGroupHead && (gtext || (gimgs && gimgs.length))) {
+          closeMaterialGroup()
+          listHtml += '<div class="exam-material-group">'
+          matOpen = true
+          listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + escHtml(gtext).replace(/\n/g, '<br>') + imageHtml(gimgs, 'mat-images') + '</div></div>'
+          prevMat = gtext
+        }
       }
       var picked = runnerState.picked[i]
       var marked = runnerState.marked[i]
@@ -2866,55 +2875,46 @@
     var qs = []
     var imgM = {}
     var imgQ = {}
-    // 先按 materialGroupId 聚合共用图出现次数：出现次数==组内题数 视为材料图
-    var groupImgs = {}
-    var groupCounts = {}
-    srcQs.forEach(function (qq) {
-      var gid = qq.materialGroupId || ''
-      if (!gid || !qq.images || !qq.images.length) return
-      groupCounts[gid] = (groupCounts[gid] || 0) + 1
-      if (!groupImgs[gid]) groupImgs[gid] = []
-      qq.images.forEach(function (u) { if (groupImgs[gid].indexOf(u) < 0) groupImgs[gid].push(u) })
-    })
-    // 资料分析分组顺序（与 materialGroups 一致）：按出现顺序，满 5 题或材料变化开新组
+    // 资料分析分组顺序（与 iPad materialGroups 完全一致）：按出现顺序，满 5 题或材料文字变化开新组。
+    // 注意：云端题目大多没有 materialGroupId（如 2026 云南卷 101-110），不能只靠该字段归组，
+    // 否则共用表图会被错当题专属图，题干页看不到材料。
     var zlGroupSeq = 0
     var zlLastMaterial = null
     var zlLastCount = 0
-    var gidToZlGroup = {}
-    srcQs.forEach(function (qq) {
+    var qiToGroup = {}
+    var groupMembers = {}
+    srcQs.forEach(function (qq, qi) {
       if ((qq.type || '') !== '资料分析') return
       var mat = qq.material || ''
       var newGroup = (zlLastCount === 0) || (zlLastCount >= 5) || (mat && zlLastMaterial && mat !== zlLastMaterial)
-      if (newGroup) { zlGroupSeq++; zlLastCount = 0; zlLastMaterial = mat }
+      if (newGroup) { zlGroupSeq++; zlLastCount = 0; zlLastMaterial = mat; groupMembers[zlGroupSeq - 1] = [] }
       zlLastCount++
-      if (qq.materialGroupId) gidToZlGroup[qq.materialGroupId] = zlGroupSeq - 1
+      qiToGroup[qi] = zlGroupSeq - 1
+      groupMembers[zlGroupSeq - 1].push(qq)
     })
-    // 材料图写入 imgM
-    Object.keys(groupImgs).forEach(function (gid) {
-      var urls = groupImgs[gid]
-      if (!urls.length) return
-      // 组内每道题都带同一张图 -> 材料图
-      var allHave = urls.every(function (u) {
-        return srcQs.filter(function (qq) { return qq.materialGroupId === gid }).every(function (qq) {
-          return (qq.images || []).indexOf(u) >= 0
-        })
+    // 组内共用图 = 组内每道题都带的图 -> imgM；仅个别题带的图留作题专属图（如 Q109 柱状图）。
+    // 显式 materialGroupId 存在时以其为分组键，与顺序分组一致（同一组）。
+    var matImgKeys = {}
+    Object.keys(groupMembers).forEach(function (gk) {
+      var members = groupMembers[gk]
+      if (!members || !members.length) return
+      var imgs0 = members[0].images || []
+      var shared = imgs0.filter(function (u) {
+        return !!u && members.every(function (mq) { return (mq.images || []).indexOf(u) >= 0 })
       })
-      if (allHave && gidToZlGroup[gid] !== undefined) {
-        var gi = gidToZlGroup[gid]
-        if (!imgM[gi]) imgM[gi] = []
-        urls.forEach(function (u) { if (imgM[gi].indexOf(u) < 0) imgM[gi].push(u) })
-      }
+      if (shared.length) matImgKeys[gk] = shared
     })
-    // 逐题转换 + 题专属图
+    Object.keys(matImgKeys).forEach(function (gk) {
+      imgM[Number(gk)] = matImgKeys[gk].slice()
+    })
+    // 逐题转换 + 题专属图（剔除已作为材料共用图的图，避免重复显示）
     srcQs.forEach(function (qq, qi) {
       var no = qq.no !== undefined && qq.no !== null ? qq.no : (qi + 1)
-      var gid = qq.materialGroupId || ''
-      var isMat = false
-      if (gid && imgM[gidToZlGroup[gid]]) {
-        isMat = (qq.images || []).every(function (u) { return imgM[gidToZlGroup[gid]].indexOf(u) >= 0 })
-      }
-      var ownImgs = isMat ? [] : (qq.images || [])
+      var gi = qiToGroup[qi]
+      var shared = (gi !== undefined && matImgKeys[gi]) ? matImgKeys[gi] : []
+      var ownImgs = (qq.images || []).filter(function (u) { return !!u && shared.indexOf(u) < 0 })
       if (ownImgs.length) imgQ[setIdx + '-' + no] = ownImgs.slice()
+      var isMat = shared.length > 0
       qs.push({
         no: no,
         module: qq.type || '常识',
@@ -2951,9 +2951,18 @@
       var conv = xcPaperToSet(paper, idx)
       if (existIdx >= 0) REAL_SETS[existIdx] = conv.set
       else REAL_SETS.push(conv.set)
-      // 图片：清除该 idx 旧键再写入
+      // 图片：先清旧键再写入；但云端题目不带 images 时（缓存/精简推送）须保留内置基线图片，
+      // 否则 2026 云南卷 101-110 等纯图片材料组会被同步清空，材料按钮与材料图一并消失。
+      var cloudHasImg = (Object.keys(conv.imgM).length > 0) || (Object.keys(conv.imgQ).length > 0)
+      var baseM = JSON.parse(JSON.stringify((BUILTIN_IMG_M[idx] || [])))
+      var baseQ = {}
+      Object.keys(BUILTIN_IMG_Q).forEach(function (k) { if (k.indexOf(idx + '-') === 0) baseQ[k] = BUILTIN_IMG_Q[k] })
       Object.keys(m).forEach(function (k) { if (Number(k) === idx) delete m[k] })
       Object.keys(q).forEach(function (k) { if (k.indexOf(idx + '-') === 0) delete q[k] })
+      if (!cloudHasImg) {
+        if (baseM && baseM.length) m[idx] = baseM
+        Object.keys(baseQ).forEach(function (k) { q[k] = baseQ[k] })
+      }
       Object.keys(conv.imgM).forEach(function (gi) { m[idx] = m[idx] || []; m[idx][Number(gi)] = conv.imgM[gi] })
       Object.keys(conv.imgQ).forEach(function (k) { q[k] = conv.imgQ[k] })
       // 云端快照里的图片（若有）合并
