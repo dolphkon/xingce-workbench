@@ -1767,3 +1767,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **诊断关键**：① 线上首页 `src="/src/main.tsx"` 而非 `./assets/xxx.js`；② 裸资源请求 403、`?sharecode=` 或带会话时 200——确认是入口选错，不是 sharecode 机制问题。曾误判为"平台要求所有子资源显式带sharecode"，实测带 cookie 会话后裸路径资源 200，排除。
 - **修复**：改用 `directory=<发布副本>/dist`、`language:static`、`entryHtml:index.html` 重新发布（dist 版入口引用 `./assets/index-*.js`）。完整会话验证主页/JS(1.2MB)/CSS(216KB)/officialBank(18MB)/pdf(365KB) 全部 200，链接恢复、sharecode 与 appId 不变。
 - **重要维护约定（务必遵守）**：本 WorkBuddy 分享应用发布时 `directory` 必须是 **`/Users/kondolph/WorkBuddy/xingce-workbench-ai/dist`**（构建产物目录），**不能用发布副本根目录**——根目录 index.html 是 Vite 开发入口（`/src/main.tsx`），静态托管下必白屏。标准流程：主项目 `npm run build` → `rsync src/dist/public` 同步到发布副本 → 从发布副本的 `dist/` 目录 deploy。工作区 genie 的 localDir 已随之指向 `.../dist`。
+
+**本轮（2026-12-13 · 修复 2026 云南卷资料分析共用材料表过度裁剪）**：用户反馈 101-105 题共用材料表 `2026yn-mat101-table.png` 底边过度裁剪（最后一行「鞋类-时尚 1218.2」贴边、底边框线被切）。
+- **像素级定位**：PDF 第 28 页方案描表格横线 y=425/461/.../851/886，底边线在 **y=886**，而原 crop `y2=885` 恰好切掉底边线；表格下方 101 题题干起点在 y=943，中间有 57px 安全区。标题顶 y≈401、表格左右竖边 x=189/798 原框留白已够，无需动。
+- **修复**：crop `y2` 从 885 下调到 **900**（底边线下留 14px 白、距题干仍 43px），重裁得 635×510（原 635×495）。同步更新 `final.json` 中 101-105 共 **5 处** crop 记录。目视确认：标题/表头/全部行列/底边框线完整、底部不串入 101 题题干。
+- **数据链与验证**：check-split 22 类自检全绿（780 篇/83 唯一图）→ `node build.js`（780 题、5 题引用该表）→ `sync-obsidian-bank.mjs` 种子签名 `ea27824775301b65` → `271b0fe8d485dd0f`（5 题更新、图片 163、base64 内联验证尺寸 635×510）→ `npm run build` 全绿。改动已 `rsync src/dist/public` 同步发布副本。iPad 单文件页为独立快照、不含 2026yn 题，本次无需同步 iPad。线上发布等待用户当轮确认。
