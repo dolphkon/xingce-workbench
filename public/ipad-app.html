@@ -1839,6 +1839,7 @@
     if (!items || !items.length) { say('当前条件下没有可练习的题目'); return }
     var arr = items.map(function (it, i) {
       var q = it.q || it
+      normalizeQuestionForDisplay(q)
       var imgs = (it.imgs && it.imgs.length) ? it.imgs.slice() : []
       return {
         no: i + 1, module: q.module || '常识判断', category: q.category || '单选题',
@@ -2476,6 +2477,7 @@
     var listHtml = '', prevMod = '', prevMat = '', matOpen = false
     function closeMaterialGroup() { if (matOpen) { listHtml += '</div>'; matOpen = false } }
     arr.forEach(function (q, i) {
+      normalizeQuestionForDisplay(q)
       var mod = q.module || '其他'
       if (mod !== prevMod) {
         closeMaterialGroup()
@@ -2742,6 +2744,7 @@
       var prevMod = ''
       results.forEach(function (r) {
         if (view === 'wrong' && r.ok) return
+        normalizeQuestionForDisplay(r.q)
         if (r.mod !== prevMod) {
           var g = MODULE_GUIDES[r.mod] || [r.mod, '根据题目要求，在四个选项中选出一个最恰当的答案。']
           var modCount = view === 'wrong' ? results.filter(function (x) { return x.mod === r.mod && !x.ok }).length : mods[r.mod].total
@@ -3070,13 +3073,53 @@
   function splitLegacyMistakeText(title, material) {
     var t = String(title || '')
     var m = String(material || '')
-    var hit = /^【共用材料】([\s\S]*?)【题目】([\s\S]*)$/.exec(t)
-    if (hit) {
-      if (!m) m = hit[1]
-      t = hit[2]
+    // 云端卷/旧版题把材料与题目拼进 title：【共用材料】…【题目】…，而 material 字段又单独存了一份。
+    // 标记不一定在开头（题号/前缀可能混入），用 indexOf 定位，避免漏拆后题干页重复显示同一段材料。
+    var start = t.indexOf('【共用材料】')
+    var end = start >= 0 ? t.indexOf('【题目】', start + 6) : -1
+    if (start >= 0 && end > start) {
+      var embedded = t.slice(start + 6, end).trim()
+      t = t.slice(end + 4).trim()
+      if (!m) m = embedded
     }
-    if (m && t.indexOf(m) === 0) t = t.slice(m.length).replace(/^[\s\n]+/, '')
+    // 无标记的历史数据：题干开头直接重复了 material 全文，也按纯文本去掉前缀。
+    var mt = m.trim()
+    if (mt && t) {
+      var tPure = t.replace(/\s/g, '')
+      var mPure = mt.replace(/\s/g, '')
+      var hit = tPure.indexOf(mPure)
+      if (hit === 0) {
+        // 逐字符回退到原串中的结束位置（纯文本索引不等于原串索引）
+        var consumed = 0, counted = 0
+        while (consumed < t.length && counted < mPure.length) {
+          if (!/\s/.test(t.charAt(consumed))) counted++
+          consumed++
+        }
+        t = t.slice(consumed).replace(/^[\s\n，,；;：:]+/, '')
+      } else if (hit > 0 && hit <= 8 && tPure.length > hit + mPure.length) {
+        // 前缀带少量题号杂质时，按「前缀 + 材料」整体去掉，只保留真正的提问部分。
+        var used = 0, before = 0, inside = 0
+        while (used < t.length && (before < hit || inside < mPure.length)) {
+          if (!/\s/.test(t.charAt(used))) { if (before < hit) before++; else inside++ }
+          used++
+        }
+        t = t.slice(used).replace(/^[\s\n，,；;：:]+/, '')
+      }
+    }
     return { stem: t.trim(), material: m.trim() }
+  }
+  /* 渲染前的兜底归一化：云端卷/历史缓存可能绕过入库转换直接带着拼合题干进入做题页，
+     这里做一次有标记的拆分，保证 material 只显示一次、题干只保留提问部分。 */
+  function normalizeQuestionForDisplay(q) {
+    if (!q || q._textNormalized) return q
+    q._textNormalized = true
+    var split = splitLegacyMistakeText(q.stem, q.material || q.embed || '')
+    q.stem = split.stem
+    if (split.material) {
+      if (q.material !== undefined) q.material = split.material
+      if (q.embed !== undefined) q.embed = split.material
+    }
+    return q
   }
   function xcMistakeToEB(p) {
     var ms = xcMasteryToStage(p.reviewStatus)
@@ -3270,14 +3313,17 @@
       var ownImgs = (qq.images || []).filter(function (u) { return !!u && shared.indexOf(u) < 0 })
       if (ownImgs.length) imgQ[setIdx + '-' + no] = ownImgs.slice()
       var isMat = shared.length > 0
+      // 云端题可能把材料拼进 title（【共用材料】…【题目】…），material 字段又单独存了一份。
+      // 入库时先拆开，避免做题页同一段材料显示两次（语句排序专项踩坑）。
+      var splitText = splitLegacyMistakeText(qq.title, qq.material)
       qs.push({
         no: no,
         webId: qq.id ? String(qq.id) : '',
         module: qq.type || '常识',
         category: '单选题',
         subModule: qq.subModule || '',
-        stem: qq.title || '',
-        material: qq.material || '',
+        stem: splitText.stem,
+        material: splitText.material,
         options: qq.options || [],
         answer: qq.answer || '',
         analysis: qq.analysis || '',
@@ -3864,7 +3910,9 @@
     }
   }
   function ebEnsureMaterial(q) {
-    if (!q || q._materialResolved) return q
+    if (!q) return q
+    normalizeQuestionForDisplay(q)
+    if (q._materialResolved) return q
     q._materialResolved = true
     if (q.module !== 'm5') return q
     var found = bankMaterialForMistake(q)
