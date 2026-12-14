@@ -780,7 +780,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 ### 9.3 错题库与专项刷题（mistakes/）
 
-- **MistakesPage.tsx**：模块 tab + 关键词/题型/正确率/日期多维筛选；只显示未掌握题；chip 展示状态/模块/题型/正确率/来源/答案/图片数/练习次数/标签。
+- **MistakesPage.tsx**：模块 tab + 关键词/题型/正确率/日期多维筛选；只显示未掌握题；chip 展示状态/模块/题型/正确率/图片数/练习次数/标签。**2026-12-14 列表改版**：隐藏「来源 / 答案 / 当时选」三类 chip（搜索仍可按来源匹配，详情页不受影响）；录入时间由相对时间（今天/N 天前）改为 `utils.formatFullDateTime` 输出的 `YYYY-MM-DD HH:mm:ss` 完整时间；列表分页每页 20 条，复用题库后台 `.bank-pagination`（上一页 / 下一页 + 「第 X / Y 页 · 共 N 题」），筛选条件变化自动回第 1 页，触屏横向滑动亦可翻页。
 - **MistakeForm.tsx**：排版与题库后台 `BankForm` 对齐——① 共有区：类别 + 模块（两列）→ 材料富文本（`RichTextEditor`）→ 题干（失焦自动 `formatQuestionText`）→ 选项（`SymbolPicker` 插入序号）→ 正确答案 + 来源 → 解析 → 图片（最多 8 张，支持 Ctrl/⌘+V 粘贴自动 OCR）；② `.form-section-divider`「错题库补充信息」区：复盘状态、三级分类/关联母题/指定母题、我的答案、自评正确率、标签。**保存时自动同步题库后台**：新建/编辑都写 `bank` store，通过 `mistake.bankId` 关联原记录，编辑时保留题库记录 `createdAt`，从题库推送过来的题带原 `bankId` 直接更新原记录。
 - **MistakeDetail.tsx**：做题模式（默认隐藏答案/解析）、作答累计 reviewCount/correctCount、归档库里答错自动移回错题库并置掌握度为「掌握中」、「移入归档库」、QuestionNavigator 翻页、关联母题列表。
 - **ArchivePage.tsx**：归档库（原掌握库，功能一致），掌握度='已掌握'的题目，移回错题库（置为「掌握中」）/编辑/彻底删除；编辑时把掌握度改非「已掌握」保存后自动回到错题库。

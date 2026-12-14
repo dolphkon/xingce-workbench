@@ -67,6 +67,13 @@ export function formatDate(ts: number): string {
   })
 }
 
+/** 完整录入时间：YYYY-MM-DD HH:mm:ss（本地时间，精确到秒） */
+export function formatFullDateTime(ts: number): string {
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 export function daysAgo(ts: number): number {
   return Math.floor((Date.now() - ts) / 86_400_000)
 }

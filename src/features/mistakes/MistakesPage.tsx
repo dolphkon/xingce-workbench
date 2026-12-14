@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { readCachedById, remove } from '../../lib/db'
@@ -7,7 +7,7 @@ import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
-import { dateKey, detailPath, formatQuestionText, pluralDays, stripImagePlaceholder, uid } from '../../lib/utils'
+import { dateKey, detailPath, formatFullDateTime, formatQuestionText, stripImagePlaceholder, uid } from '../../lib/utils'
 import { masteryChip, masteryLabel, masteryOf, type BankQuestion, type Mistake, type QuestionType } from '../../types'
 import MistakeForm from './MistakeForm'
 
@@ -75,6 +75,10 @@ export default function MistakesPage() {
   const [accuracy, setAccuracy] = useState<AccuracyRange>('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  // 错题库分页：每页 20 条，与题库后台一致；触屏左右滑动也可翻页
+  const PAGE_SIZE = 20
+  const [page, setPage] = useState(1)
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState<Mistake | 'new' | null>(null)
   useEffect(() => { if (bankInitial) setEditing(bankInitial) }, [bankInitial])
   const [deleting, setDeleting] = useState<Mistake | null>(null)
@@ -126,6 +130,12 @@ export default function MistakesPage() {
     setEndDate('')
   }
   const hasFilters = Boolean(keyword.trim()) || subType !== '全部' || days !== 'all' || accuracy !== 'all' || Boolean(startDate) || Boolean(endDate)
+
+  // 筛选条件变化后回到第一页，避免停在第 N 页却没结果；页码始终收敛在有效范围内
+  useEffect(() => { setPage(1) }, [keyword, type, subType, days, accuracy, startDate, endDate])
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
   const handleDelete = async () => {
     if (!deleting) return
@@ -254,8 +264,26 @@ export default function MistakesPage() {
               }
             />
           ) : (
-            <div className="list">
-              {filtered.map((item) => (
+            <div
+              className="list"
+              onTouchStart={(e) => {
+                const t = e.touches[0]
+                touchStart.current = { x: t.clientX, y: t.clientY }
+              }}
+              onTouchEnd={(e) => {
+                const start = touchStart.current
+                touchStart.current = null
+                if (!start) return
+                const t = e.changedTouches[0]
+                const dx = t.clientX - start.x
+                const dy = t.clientY - start.y
+                // 只响应明显的横向滑动，避免与上下滚动冲突
+                if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+                if (dx < 0 && currentPage < pageCount) setPage(currentPage + 1)
+                if (dx > 0 && currentPage > 1) setPage(currentPage - 1)
+              }}
+            >
+              {paged.map((item) => (
                 <div className="list-item" key={item.id}>
                   <div className="list-item-main">
                     <Link to={detailPath('/mistakes', item.id)} className="item-title" style={{ display: 'block' }}>
@@ -266,14 +294,9 @@ export default function MistakesPage() {
                       <span className="chip chip-primary">{item.type}</span>
                       {item.subType && <span className="chip">{item.subType}</span>}
                       {item.accuracy != null && <span className="chip chip-success">正确率 {item.accuracy}%</span>}
-                      {item.source && <span className="chip chip-warning">来源：{item.source}</span>}
-                      {item.answer && <span className="chip chip-success">答案 {item.answer}</span>}
-                      {item.userAnswer && item.userAnswer !== item.answer && (
-                        <span className="chip chip-danger">当时选 {item.userAnswer}</span>
-                      )}
                       {item.images.length > 0 && <span className="chip"><Icon name="image" size={11} /> {item.images.length}</span>}
                       {item.reviewCount > 0 && <span className="chip">已练 {item.reviewCount} 次</span>}
-                      <span className="small light">{pluralDays(item.createdAt)}</span>
+                      <span className="small light">{formatFullDateTime(item.createdAt)}</span>
                       {item.tags.slice(0, 3).map((tag) => <span className="chip" key={tag}>#{tag}</span>)}
                     </div>
                   </div>
@@ -287,6 +310,14 @@ export default function MistakesPage() {
           )}
         </div>
       </div>
+
+      {filtered.length > 0 && pageCount > 1 && (
+        <div className="bank-pagination">
+          <button className="btn btn-sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
+          <span className="small muted">第 {currentPage} / {pageCount} 页 · 共 {filtered.length} 题</span>
+          <button className="btn btn-sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
+        </div>
+      )}
 
       {editing && (
         <Modal title={editing === 'new' ? '录入错题' : '编辑错题'} onClose={() => setEditing(null)} wide>
