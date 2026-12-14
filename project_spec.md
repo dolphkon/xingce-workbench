@@ -909,6 +909,7 @@ font-family: -apple-system, "PingFang SC", ...
 - **验证**：三份 HTML `node --check` + CSS 括号平衡通过；映射函数单测通过；headless 无登录降级正常（保留内置题、显示登录条、无白屏）；Web 主站 `npm run build` 通过；两目录 `src` 完全一致，发布副本 test:refine 的 2 个失败为既有 questionRefine 规则三用例与实现不匹配（源码目录同套测试全通过），与本次改动无关。
 - **待用户真机配合**：两端微信登录**同一账号**（云端 RLS 按 owner_id 隔离，同账号才共享同一份数据）；此后 Web 改错题 iPad 30s 内自动拉取、iPad 复盘掌握度变更即时回写，无需手动点「立即同步」。真实 OAuth 回调需在发布域名真机验证。
 - **iPad 端同步发布核验（2026-12-12 21:0x）**：全量比对 iPad 内置 4 套云南卷（410 题）与 Web `officialBank.json`——题干 0 差异、答案 0 差异、题图 0 缺失/0 哈希差异（IMAGE_BANK.q 78 题图一致）；三份 HTML（ipad-app/ipad-design/web-design）与 `public/`、`dist/`、发布副本 SHA1 全为 `f301e6a0b8a4c33c`。重新 deploy 发布副本后线上 `/ipad-app.html` HTTP 200、13,134,995 字节、哈希一致，`workbuddy-cloud-sdk.global.js` 亦 200。注：本轮 Web 修复的 2027 国考图形题（077/082/083）不属 iPad 内置 4 套云南卷范围，iPad 端题库无需改动，仅做发布核验。访问入口 `https://xingce-workbench-ai.app.workbuddy.host/ipad-app.html?sharecode=QEQEGZR6PN`。
+- **【2026-12-14 21:1x 手写草稿删除键无反应 + 卡顿根治】**：iPad 全屏手写原用整屏 canvas `toDataURL('image/png')` 做每次落笔/撤销/重做/清空的历史快照——iPad 横屏 2388×1668 的 PNG 编码在主线程极慢，`qsClear` 还在 `clearRect` 之前先 `toDataURL`，一旦编码慢/抛错就清不掉（表现为「删除键无反应」），落笔每笔编码即「卡顿」。改为**轻量笔画模型**：`qsStrokes[qi]` 存点数组笔迹，`qsClone/qsSnapshot/qsApply/qsRedraw` 做快照与重绘；持久化改 `sessionStorage` 存 `{v:2,strokes:[...]}` JSON（零 PNG 编码），兼容旧 PNG 草稿作底图。`qsClear` 先 `qsApply(qi,[])` 即时清屏再把快照压历史，撤销/重做走笔画快照零异步解码。新增 `scripts/test-ipad-sketch.mjs`（27 断言）接入 `test:refine`，主逻辑 `node --check` 通过。
 
 ### 12.3 GitHub 私有仓库同步（lib/github.ts + useGitHubSync.ts）
 

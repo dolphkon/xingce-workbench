@@ -2053,12 +2053,69 @@
   /* ===== 手写草稿 / 收藏 / 争议题（对齐 Web QuestionSketch + toggleBookmark） ===== */
   function qsKey(qi) { return 'xingce-sketch-ipad-v1-' + runnerState.setIndex + '-' + qi }
   function qsCanvas() { return document.getElementById('qsFullCanvas') }
+  // 轻量笔画模型：用点数组代替整屏 PNG 快照，撤销/重做/清空零 toDataURL（根治 iPad 卡顿与清空无反应）
+  var qsStrokes = {}
+  function qsClone(list) { try { return JSON.parse(JSON.stringify(list || [])) } catch (e) { return [] } }
+  function qsSnapshot(qi) { return qsClone(qsStrokes[qi]) }
+  function qsApply(qi, list) {
+    qsStrokes[qi] = qsClone(list)
+    qsRedraw(qi)
+    qsSave(qi)
+  }
+  function qsLoadStrokes(qi) {
+    var raw = qsLoad(qi)
+    if (!raw) return []
+    if (raw.charAt(0) === '{') {
+      try {
+        var obj = JSON.parse(raw)
+        if (obj && obj.v === 2 && Array.isArray(obj.strokes)) return obj.strokes
+      } catch (e) {}
+    }
+    // 兼容旧版本 PNG 草稿：作为底图
+    if (raw.indexOf('data:image/png') === 0) return [{ image: raw }]
+    return []
+  }
+  function qsRedraw(qi) {
+    var c = qsCanvas(); if (!c) return
+    var ctx = c.getContext('2d'); if (!ctx) return
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.restore()
+    var ratio = window.devicePixelRatio || 1
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    var list = qsStrokes[qi] || []
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i]
+      if (!s) continue
+      if (s.image) {
+        var img = new Image()
+        img.onload = (function (target, data) {
+          return function () {
+            var cc = target.getContext('2d'); if (!cc) return
+            cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
+            cc.drawImage(data, 0, 0, target.width, target.height); cc.restore()
+          }
+        })(c, s.image)
+        img.src = s.image
+        continue
+      }
+      var pts = s.points || []
+      if (!pts.length) continue
+      ctx.globalCompositeOperation = s.tool === 'eraser' ? 'destination-out' : 'source-over'
+      ctx.strokeStyle = s.tool === 'eraser' ? '#000' : (s.color || '#e54545')
+      ctx.lineWidth = s.width || 3
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1])
+      if (pts.length === 1) ctx.lineTo(pts[0][0] + 0.01, pts[0][1] + 0.01)
+      else for (var j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1])
+      ctx.stroke()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+  }
   function qsLoad(qi) {
     try { return sessionStorage.getItem(qsKey(qi)) || '' } catch (e) { return '' }
   }
   function qsSave(qi) {
-    var c = qsCanvas(); if (!c || !c.dataset.qsInit) return
-    try { sessionStorage.setItem(qsKey(qi), c.toDataURL('image/png')) } catch (e) {}
+    // 轻量笔画 JSON，不再整屏 PNG 编码（卡顿主因）
+    try { sessionStorage.setItem(qsKey(qi), JSON.stringify({ v: 2, strokes: qsStrokes[qi] || [] })) } catch (e) {}
   }
   // 全屏画布：尺寸=视口，加载指定题草稿笔迹
   function qsFit(qi) {
@@ -2070,18 +2127,8 @@
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
     c.dataset.qsInit = '1'
-    var data = qsLoad(qi)
-    if (data) {
-      var img = new Image()
-      img.onload = function () {
-        var cc = c.getContext('2d'); if (!cc) return
-        cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
-        cc.clearRect(0, 0, c.width, c.height)
-        cc.drawImage(img, 0, 0, c.width, c.height)
-        cc.restore()
-      }
-      img.src = data
-    }
+    qsStrokes[qi] = qsLoadStrokes(qi)
+    qsRedraw(qi)
   }
   function qsEnter(qi) {
     if (runnerState.sketchId === qi) { qsExit(); return }
@@ -2102,47 +2149,29 @@
   }
   function qsClear() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var c = qsCanvas(); if (!c) return
     var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
-    stack.push(c.toDataURL('image/png')); if (stack.length > 20) stack.shift()
-    var ctx = c.getContext('2d'); if (ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, c.width, c.height); ctx.restore() }
-    qsSave(qi)
+    // 先立即清屏（不阻塞），再把当前笔画快照压入历史，供撤销恢复
+    stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
+    runnerState.sketchRedo[qi] = []
+    qsApply(qi, [])
   }
   function qsUndo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var c = qsCanvas(); if (!c) return
     var stack = runnerState.sketchHistory[qi] || []
     var prev = stack.pop()
     if (!prev) { qsClear(); return }
     var redo = runnerState.sketchRedo[qi] || (runnerState.sketchRedo[qi] = [])
-    redo.push(c.toDataURL('image/png'))
-    var img = new Image()
-    img.onload = function () {
-      var cc = c.getContext('2d'); if (!cc) return
-      cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
-      cc.clearRect(0, 0, c.width, c.height)
-      cc.drawImage(img, 0, 0, c.width, c.height)
-      cc.restore(); qsSave(qi)
-    }
-    img.src = prev
+    redo.push(qsSnapshot(qi))
+    qsApply(qi, prev)
   }
   function qsRedo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var c = qsCanvas(); if (!c) return
     var redo = runnerState.sketchRedo[qi] || []
     var next = redo.pop()
     if (!next) return
     var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
-    stack.push(c.toDataURL('image/png'))
-    var img = new Image()
-    img.onload = function () {
-      var cc = c.getContext('2d'); if (!cc) return
-      cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
-      cc.clearRect(0, 0, c.width, c.height)
-      cc.drawImage(img, 0, 0, c.width, c.height)
-      cc.restore(); qsSave(qi)
-    }
-    img.src = next
+    stack.push(qsSnapshot(qi))
+    qsApply(qi, next)
   }
   /* ===== 收藏 / 争议题：落库 + 列表渲染（三 Tab 闭环） ===== */
   var MARK_FAV_KEY = 'xingce-fav-items'
@@ -2275,6 +2304,7 @@
     runnerState.sketchId = null
     runnerState.sketchHistory = {}
     runnerState.sketchRedo = {}
+    qsStrokes = {}
     var app0 = document.getElementById('app'); if (app0) app0.classList.remove('qs-sketching')
     var layer0 = document.getElementById('qsFullLayer'); if (layer0) layer0.classList.remove('show')
     document.getElementById('qsTools').classList.remove('show')
@@ -4498,20 +4528,27 @@
     var qi = runnerState.sketchId
     var c = qsCanvas(); if (!c) return
     var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
-    stack.push(c.toDataURL('image/png')); if (stack.length > 20) stack.shift()
+    stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
     runnerState.sketchRedo[qi] = []
     qsDrawing = true
     qsLast = qsPt(x, y)
+    var stroke = { tool: runnerState.sketchTool, color: runnerState.sketchColor,
+      width: runnerState.sketchTool === 'eraser' ? 22 : 3, points: [[x, y]] }
+    var list = qsStrokes[qi] || (qsStrokes[qi] = [])
+    list.push(stroke)
     var ctx = c.getContext('2d'); if (!ctx) return
-    ctx.globalCompositeOperation = runnerState.sketchTool === 'eraser' ? 'destination-out' : 'source-over'
-    ctx.strokeStyle = runnerState.sketchTool === 'eraser' ? '#000' : runnerState.sketchColor
-    ctx.lineWidth = runnerState.sketchTool === 'eraser' ? 22 : 3
+    ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
+    ctx.strokeStyle = stroke.tool === 'eraser' ? '#000' : stroke.color
+    ctx.lineWidth = stroke.width
     ctx.beginPath(); ctx.moveTo(qsLast.x, qsLast.y); ctx.lineTo(qsLast.x + 0.01, qsLast.y + 0.01); ctx.stroke()
   }
   function qsDraw(x, y) {
     if (!qsDrawing || runnerState.sketchId === null) return
     var c = qsCanvas(); if (!c) return
     var p = qsPt(x, y)
+    var list = qsStrokes[runnerState.sketchId] || []
+    var cur = list[list.length - 1]
+    if (cur && cur.points) cur.points.push([x, y])
     var ctx = c.getContext('2d'); if (!ctx) return
     ctx.beginPath(); ctx.moveTo(qsLast.x, qsLast.y); ctx.lineTo(p.x, p.y); ctx.stroke()
     qsLast = p
