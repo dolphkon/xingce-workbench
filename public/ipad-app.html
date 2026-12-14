@@ -621,10 +621,11 @@
   /* 资料分析：弹出材料分栏页（粉笔 iPad 同款） */
   .material-split { display: none; position: fixed; inset: 0; z-index: 42; flex-direction: column; background: var(--bg); }
   .material-split.show { display: flex; }
-  /* 材料分栏页：答题卡照常隐藏；但手写进行中必须保留工具栏（下移到顶栏下方），否则全屏画布能画却无工具栏 */
+  /* 材料分栏页：答题卡照常隐藏；手写进行中工具栏贴屏幕顶部（粉笔同款），顶栏让位成等高透明占位，材料内容不被遮挡 */
   .app.material-open .sheet-dock { display: none; }
   .app.material-open .qs-tools { display: none; }
-  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: 60px; }
+  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: 0; }
+  .app.material-open.qs-sketching .ms-topbar { flex-basis: 52px; height: 52px; visibility: hidden; }
   .ms-topbar { flex: 0 0 60px; height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 max(22px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); background: #fff; border-bottom: 1px solid var(--border); }
   .ms-back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
   .ms-back:hover { background: var(--soft); }
