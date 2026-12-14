@@ -3827,6 +3827,20 @@
     if (found.ownImages.length && (!q.imgs || !q.imgs.length)) q.imgs = found.ownImages.slice()
     return q
   }
+  // 动态卷按模块稳定聚合：同一模块被其它模块隔开的题（如实盘「常识第1题 + 第6-15题」）合并为一段，
+  // 模块间按首次出现顺序、模块内保持原相对顺序，避免正文模块横幅与答题卡把同模块拆成多组。
+  // 映射口径与下方 questions.map 完全一致（EB_MOD[q.module].name，未命中归常识判断）。
+  function stableGroupByModule(list) {
+    var buckets = {}, order = []
+    list.forEach(function (q) {
+      var m = EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断'
+      if (!buckets[m]) { buckets[m] = []; order.push(m) }
+      buckets[m].push(q)
+    })
+    var out = []
+    order.forEach(function (m) { out = out.concat(buckets[m]) })
+    return out
+  }
   function ebDrillStart(ctx) {
     var isToday = ctx === 'today'
     var arr, label
@@ -3839,6 +3853,8 @@
       try { var sc = JSON.parse(localStorage.getItem('xingce-eb-redrill-today') || 'null'); if (sc && sc.count) savedCnt = sc.count } catch (e) {}
       if (arr.length > savedCnt) arr = arr.slice(0, savedCnt)
       if (!arr.length) { say('今日没有待复盘题目'); return }
+      // 按模块稳定聚合：把被其它模块隔开的同模块题合并（如常识第1题与第6-15题），正文横幅与答题卡不再分割
+      arr = stableGroupByModule(arr)
       // 记录本次重刷的题目 id，供用户在报告页点击「进入艾宾浩斯复盘」时精确复用这一批
       eb.drillIds = arr.map(function (q) { return q.id })
     } else {
@@ -3861,6 +3877,7 @@
       })
       if (arr.length > rd.count) arr = arr.slice(0, rd.count)
       if (!arr.length) { say('当前设置下没有可重刷的已归档错题，请放宽设置'); return }
+      arr = stableGroupByModule(arr) // 同模块题聚合，避免正文/答题卡被分割
       label = '错题重刷 · 已归档错题'
       eb.drillIds = null
     }
