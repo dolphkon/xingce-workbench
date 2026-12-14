@@ -2408,6 +2408,9 @@
     return -1
   }
   function openMaterial(gi) {
+    // 关键：若正处在全屏手写态，全屏画布 qs-full-layer(z-index:50) 会盖住材料分栏层(z-index:42)，
+    // 导致分栏虽打开却完全看不见、且画布拦截触摸——表现为「点弹出材料无反应」。先退出手写再开分栏。
+    if (runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
     var groups = materialGroups()
     if (gi < 0 || gi >= groups.length) return
     runnerState.materialGroup = gi
