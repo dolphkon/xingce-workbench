@@ -890,6 +890,7 @@ font-family: -apple-system, "PingFang SC", ...
 - **【2026-12-14 跨设备不同步修复】**：
   - **错误文案可见化**：云 SDK 抛的是归一化 `CloudError`/PostgrestError（普通对象，非 `Error` 实例），旧 `syncNow` catch 的 `err instanceof Error ? ... : '同步失败，请稍后重试'` 把 RLS 拒绝/超时/超时等真实原因全吞成兜底文案。新增导出 `describeSyncError(err)`（按 Error → CloudError(message/kind/code) → PostgrestError(message/hint/code) → error_description → cause 递归 → JSON 逐层提取），catch 用它在 UI 显示可读原因并 `console.error` 打印完整对象（含 hint/cause）。错误不再是黑盒。
   - **待推送队列持久化**：旧 `pendingPushes` 只在内存，未登录设备（`flushPushes` 无 session 直接 return）编辑的解析在刷新页面后丢失、登录后也不会补推——这是「一台设备写好的解析到另一台没变化」的直接根因。改为入队即写 `localStorage[xingce-pending-push-v1]`（`persistPending`），模块加载 `restorePending` 恢复；仅在服务端 upsert 确认成功后按 key 精确删除已推项并回写磁盘；未登录/网络失败保留队列等登录后补推。登录触发面（onAuthStateChange/syncNow）经 `collectLocal` 读 IndexedDB 天然覆盖补推。新增 `scripts/test-sync-error.mjs`（7 断言）+ `scripts/test-sync-queue.mjs`（3 断言）接入 `test:refine`。
+  - **【强制】upsert 必须传 `onConflict`**：云表 `workbench_items` 唯一约束是 `UNIQUE(owner_id, store, item_id)`（主键 `id` 为自增、前端不传）。任何 `.upsert()` 都必须显式传 `{ onConflict: 'owner_id,store,item_id' }`——否则 PostgREST 按主键判冲突、退化为纯 INSERT，重复推送同一条即触发 `DATABASE_23505 duplicate key`（2026-12-14 实测）。Web（`sync.ts` 2 处）与 iPad（`ipad-app.html` 2 处）已全部修正，`scripts/test-upsert-conflict.mjs` 静态扫描强制校验，新增 upsert 调用务必带 onConflict。
 - **多设备自动同步（2026-12-12）**：`auth.tsx` 自动同步触发面 = 登录后首次拉取 + 30s 轮询 + 切回前台 `visibilitychange` + 窗口 `focus` + 网络恢复 `online` + 登录态变化 `onAuthStateChange`（另一标签页新登录立即拉取）；focus/visibility 1s 节流防重复，online/轮询强制穿透。网络恢复与 `pagehide` 前调 `flushPendingNow()` 把防抖队列尽快上云，避免换设备读到旧数据。`AuthState` 新增 `lastSyncedAt`，设置面板「账户」区显示「自动同步已开启 · 上次 HH:MM」绿点状态；换设备登录同一微信账号即自动保持一致。合并算法 `mergeStores` 按 updatedAt 取新 + 删除优先，新设备空库只会拉取不会覆盖云端。验证：`test:refine` 全通过、`npm run build`（tsc 严格）通过。
 
 ### 12.2 iPad 端并入 Web 域名，共用同一份错题库云数据（2026-12-11）
@@ -1950,3 +1951,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **错误可见化**（`src/lib/sync.ts`）：新增导出 `describeSyncError`，逐层提取 Error/CloudError/PostgrestError/OAuth/cause/JSON 文案；`syncNow` catch 与 `flushPushes` 均用它，UI 显示真实原因、console 打印完整对象。
 2. **队列持久化**（`src/lib/sync.ts`）：`pendingPushes` 入队即写 `localStorage[xingce-pending-push-v1]`（`persistPending`），模块加载 `restorePending` 恢复；upsert 成功后按 key 精确删除已推项并回写；未登录/失败保留待登录后补推。
 3. **验证**：新增 `test-sync-error.mjs`（7/7）+ `test-sync-queue.mjs`（3/3）接入 `test:refine` 全绿（16/16）；`npm run build`（严格 TS）通过；本地错题库页浏览器渲染无 JS 错误。
+
+**本轮（2026-12-14 19:1x · 同步 23505 duplicate key 根治）**：错误可见化修复上线后，用户截图暴露真实错误 `duplicate key value violates unique constraint "workbench_items_owner_id_store_item_id_key" · DATABASE_23505`。根因：云端唯一约束是 `UNIQUE(owner_id, store, item_id)`，但所有 `upsert` 调用都没传 `onConflict`——PostgREST 默认按主键 `id` 判冲突，而前端 payload 不含自增 `id`，于是每次都退化成 INSERT，首次推送成功、重复推送同一 `(owner,store,item_id)` 必撞 23505（跨设备/轮询/二次编辑必现，之前被兜底文案吞掉）。
+1. **Web 端**（`src/lib/sync.ts`）：定义 `UPSERT_ON_CONFLICT='owner_id,store,item_id'`，`syncNow` 分块 upsert 与 `flushPushes` 即时 upsert 两处均传 `{ onConflict: UPSERT_ON_CONFLICT }`。
+2. **iPad 端**（`public/ipad-app.html`）：套卷错题上云 `xcPushOne` 与 Web 错题导入两处 upsert 均传 `{ onConflict: 'owner_id,store,item_id' }`，并把首次那处的 `.then()` 补上 `r.error` 检查（原来吞掉失败）。
+3. **验证**：新增 `scripts/test-upsert-conflict.mjs`（3 断言：常量对齐唯一约束 + Web 2 处/iPad 2 处 upsert 全带 onConflict）接入 `test:refine` 全绿（16/16）；SQL 复核唯一约束列为 `owner_id, store, item_id`；`npm run build`（严格 TS）通过，dist 入口 `index-BnaC0oPK.js` 含修复、iPad 构建产物 2 处 onConflict 齐全。

@@ -2781,7 +2781,10 @@
         var rows = payloads.map(function (x) {
           return { store: 'mistakes', item_id: x.mid, payload: x.payload, updated_at: now, deleted: false }
         })
-        cloud.database.from('workbench_items').upsert(rows).then(function () {
+        // 必须指定 onConflict 与云端唯一约束 UNIQUE(owner_id,store,item_id) 一致，
+        // 否则 PostgREST 按自增主键冲突（前端不带 id）→ 重复推送触发 23505 duplicate key。
+        cloud.database.from('workbench_items').upsert(rows, { onConflict: 'owner_id,store,item_id' }).then(function (r) {
+          if (r && r.error) { say('错题已存入本机，上云失败：' + (r.error.message || '请稍后重试')); return }
           xcCloudReady = true
           if (typeof xcUpdateSyncBar === 'function') xcUpdateSyncBar()
         }).catch(function () { say('错题已存入本机错题库，上云失败可稍后重试') })
@@ -3432,7 +3435,8 @@
           store: 'mistakes', item_id: String(q.webId || q.id),
           payload: items[q.id - 1] || {}, updated_at: Date.now(), deleted: false
         } })
-        cloud.database.from('workbench_items').upsert(rows).then(function (r) {
+        // onConflict 对齐云端唯一约束，避免重复导入触发 23505 duplicate key
+        cloud.database.from('workbench_items').upsert(rows, { onConflict: 'owner_id,store,item_id' }).then(function (r) {
           say(r && r.error ? ('导入成功，但上云失败：' + (r.error.message || '请登录重试')) : ('已导入 ' + qs.length + ' 道 Web 错题并同步上云'))
         }).catch(function () { say('已导入 ' + qs.length + ' 道 Web 错题（上云失败，可稍后登录重试）') })
       } else {

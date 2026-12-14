@@ -22,6 +22,14 @@ interface CloudRow {
 }
 
 /**
+ * upsert 的冲突目标必须与云端唯一约束 UNIQUE(owner_id, store, item_id) 完全一致。
+ * 不传 onConflict 时 PostgREST 按主键 id 冲突，而前端 payload 不含自增 id →
+ * 每次都退化成 INSERT → 重复推送同一条即触发 23505 duplicate key（跨设备同步必现）。
+ * owner_id 由服务端用 auth.uid() 填充，前端不传。
+ */
+const UPSERT_ON_CONFLICT = 'owner_id,store,item_id'
+
+/**
  * 统一提取云同步错误文案。
  * 云 SDK 抛的是归一化 CloudError / PostgREST 错误（普通对象，非 Error 实例），
  * 旧代码 `err instanceof Error ? err.message : '同步失败，请稍后重试'` 会把真实原因
@@ -168,7 +176,7 @@ export async function syncNow(): Promise<{ ok: boolean; message: string; pushed:
         updated_at: item.updatedAt,
         deleted: item.deleted,
       }))
-      const upsert = await cloud.database.from('workbench_items').upsert(chunk as never)
+      const upsert = await cloud.database.from('workbench_items').upsert(chunk as never, { onConflict: UPSERT_ON_CONFLICT } as never)
       if (upsert.error) throw upsert.error
     }
 
@@ -248,7 +256,7 @@ async function flushPushes(): Promise<void> {
       payload: item.payload,
       updated_at: item.updatedAt,
       deleted: item.deleted,
-    })) as never)
+    })) as never, { onConflict: UPSERT_ON_CONFLICT } as never)
     if (upsert.error) throw upsert.error
     // 仅在服务端确认成功后移除已推送项（按 key 精确删除，避免并发写入的新项被误清）
     items.forEach((item) => {
