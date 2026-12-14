@@ -1911,3 +1911,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **进入即同步**：`MistakesPage` 挂载且已登录时主动 `sync()` 一次，与全局 30s 轮询互补，`syncingRef` 防重，确保 iPad 上云的套卷错题第一时间落地可见。
 3. **双向自动同步现状**（本就具备、本轮确认可靠）：iPad 交卷答错即 `upsert` 上云 store='mistakes'（题 id 用 webId 或「套卷标题#题号」）+ 30s 轮询/切前台/联网自动 `xcPullMistakes`；Web 错题写入经 `syncHook`→`queuePush` 700ms 防抖上云 + `syncNow` 按 updatedAt 双向合并。两端共用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 与发布域名，登录同一微信账号即自动保持一致。
 4. **验证**：新增 `scripts/test-mistake-normalize.mjs`（6 类旧/新格式 + 云端真实 2027 国考样例），接入 `test:refine` 首段全绿（含官方答案 143）；`npm run build`（tsc 严格）通过；纯函数验证 41 条云端错题 41 applies/0 push。
+
+**本轮（2026-12-14 08:4x · Web 错题库同步状态可见化 + 同步后主动刷新）**：用户反馈"Web 端还是没同步 iPad 端错题"。逐层排查确认代码链路全部正确：云端 51 条错题（含 41 条 2027 国考套卷题）在同一 owner `wu:oYQVK6tbgtuLnaBCVTscA7JRGj7o` 下、RLS `owner_id=auth.uid()` 正常、`mergeStores` 纯函数验证全量可拉取、`mistakes` 在云端表物理顺序最前排除 limit 截断、SDK `select` 无隐式 limit、`applyLocal`→`dbPut`→`persistCache` 正确更新内存镜像、`useCollection` 监听 `SYNC_EVENT` 刷新、旧格式归一化正确。抓包证实 Web 未登录时零数据库请求——**Web 端同步 100% 依赖登录态，未登录即零同步**，而原界面无任何可见提示，用户无从判断。
+1. **同步状态条**（`src/features/mistakes/MistakesPage.tsx`）：错题库顶部新增三态提示——未登录时醒示"登录同一微信账号后 iPad 错题才会显示"并给「登录并同步」按钮；已登录显示"云同步已开启 + 上次同步时间 + 同步结果"与「立即同步」按钮；云同步不可用时自动隐藏。复用 `useAuth` 的 `available/user/ready/syncing/lastResult/lastSyncedAt/signIn/sync`。
+2. **同步落地主动刷新**：订阅 `subscribeApplied`，任何来源（首屏同步/30s 轮询/切前台/手动）的同步落地后都 `refresh()`；进入页主动 `sync().then(refresh)`；手动同步完成后也 `refresh()`。修复"同步在页面挂载前完成、事件已发但列表停留旧数据"的时序问题。
+3. **端到端验证**：本地 dev + Playwright 注入云端旧格式错题（【共用材料】【题目】混合 title），错题库正确显示：`【共用材料】【题目】`标记 0、题干干净、来源「2027国考行政执法卷（套卷练习）」正确、共 3 道；`test:refine` 全绿（官方答案 143）、`npm run build`（严格 TS）通过。
+
+**同步前提（写给使用者）**：iPad 与 Web 必须登录**同一微信账号**才会互相同步；Web 端错题库顶部状态条可直接查看/触发同步。iPad 已登录上云不影响未登录的 Web。
