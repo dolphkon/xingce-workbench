@@ -621,7 +621,10 @@
   /* 资料分析：弹出材料分栏页（粉笔 iPad 同款） */
   .material-split { display: none; position: fixed; inset: 0; z-index: 42; flex-direction: column; background: var(--bg); }
   .material-split.show { display: flex; }
-  .app.material-open .sheet-dock, .app.material-open .qs-tools { display: none; }
+  /* 材料分栏页：答题卡照常隐藏；但手写进行中必须保留工具栏（下移到顶栏下方），否则全屏画布能画却无工具栏 */
+  .app.material-open .sheet-dock { display: none; }
+  .app.material-open .qs-tools { display: none; }
+  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: 60px; }
   .ms-topbar { flex: 0 0 60px; height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 max(22px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); background: #fff; border-bottom: 1px solid var(--border); }
   .ms-back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
   .ms-back:hover { background: var(--soft); }
@@ -2056,9 +2059,13 @@
   // 轻量笔画模型：用点数组代替整屏 PNG 快照，撤销/重做/清空零 toDataURL（根治 iPad 卡顿与清空无反应）
   var qsStrokes = {}
   function qsClone(list) { try { return JSON.parse(JSON.stringify(list || [])) } catch (e) { return [] } }
-  function qsSnapshot(qi) { return qsClone(qsStrokes[qi]) }
-  function qsApply(qi, list) {
-    qsStrokes[qi] = qsClone(list)
+  // 线性历史用「笔画数量」即可完整表达快照，O(1)；旧的深拷贝整份笔迹在长笔迹时每落一笔都卡（卡顿主因）
+  function qsSnapshot(qi) { return (qsStrokes[qi] || []).length }
+  function qsApply(qi, snapshot) {
+    var list = typeof snapshot === 'number'
+      ? (qsStrokes[qi] || []).slice(0, snapshot)
+      : qsClone(snapshot)
+    qsStrokes[qi] = list
     qsRedraw(qi)
     qsSave(qi)
   }
@@ -2379,6 +2386,8 @@
   }
   function closeMaterial() {
     runnerState.materialGroup = -1
+    // 关闭材料分栏时若仍在手写态，先退出，避免全屏画布 + 全局 touch 拦截残留锁住后续点击
+    if (runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
     var layer = document.getElementById('materialSplit')
     var app = document.getElementById('app')
     if (layer) layer.classList.remove('show')
@@ -4561,8 +4570,10 @@
   }
   function qsDraw(x, y) {
     if (!qsDrawing || runnerState.sketchId === null) return
-    var c = qsCanvas(); if (!c) return
     var p = qsPt(x, y)
+    // 触点采样：距离过近的点直接丢弃，避免高频触屏灌入海量点造成卡顿与存储膨胀
+    if (Math.abs(p.x - qsLast.x) + Math.abs(p.y - qsLast.y) < 1.5) return
+    var c = qsCanvas(); if (!c) return
     var list = qsStrokes[runnerState.sketchId] || []
     var cur = list[list.length - 1]
     if (cur && cur.points) cur.points.push([x, y])
