@@ -391,6 +391,10 @@
   .eb-rowside .due { font-size: .8125em; color: hsl(var(--eb-fg) / .5); display: block; }
   .eb-rowside .due.late { color: hsl(var(--eb-warning)); font-weight: 700; }
   .eb-rowside .sub { font-size: .8125em; color: hsl(var(--eb-fg) / .38); display: block; margin-top: 3px; }
+  /* 错题库列表手写入口：与粉笔三点同侧，小按钮不挤压题干 */
+  .eb-sketch-btn { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 7px; border: 0; border-radius: 6px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); font-family: inherit; font-size: .75em; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .eb-sketch-btn .icon { width: 14px; height: 14px; }
+  .eb-sketch-btn:active { transform: scale(.95); }
   .eb-chev { width: 13px; height: 13px; margin: 6px 0 0 auto; display: block; color: hsl(var(--eb-fg) / .35); transition: transform .2s; }
   .eb-row.open .eb-chev { transform: rotate(180deg); }
   .eb-detail { display: none; border-top: 1px solid hsl(var(--eb-border)); background: hsl(var(--eb-muted) / .4); padding: 12px 14px; }
@@ -674,14 +678,14 @@
   .qs-tools.show { display: flex; }
   .qs-tools .qs-group { display: flex; align-items: center; gap: 4px; }
   .qs-tools .qs-divider { flex: 0 0 auto; width: 1px; height: 24px; margin: 0 4px; background: rgba(255,255,255,.15); }
-  .qs-tools button { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d7dbe2; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; }
+  .qs-tools button { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d7dbe2; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .qs-tools button .icon { width: 22px; height: 22px; stroke-width: 1.8; }
   .qs-tools button:hover { background: rgba(255,255,255,.1); color: #fff; }
   .qs-tools button:active { background: rgba(255,255,255,.14); }
   .qs-tools button.active { color: #4a90e2; background: rgba(74,144,226,.16); }
   .qs-tools button.active .icon { stroke: #4a90e2; }
   .qs-tools .qs-colors { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
-  .qs-tools .qs-swatch { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.38); cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s; }
+  .qs-tools .qs-swatch { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.38); cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .qs-tools .qs-swatch:hover { transform: scale(1.12); }
   .qs-tools .qs-swatch.active { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 2px rgba(255,255,255,.2); }
   /* 答题卡：Web pe-sheet 同款 */
@@ -1311,31 +1315,6 @@
           <div class="exam-body" id="examBody" data-page-node-id="rncPvEArOr04rCeqTw4sIN">
             <div id="runnerList" data-page-node-id="f6GUUVjbUuASZFBZkr1aVs"></div>
           </div>
-          <div class="qs-full-layer" id="qsFullLayer" aria-hidden="true">
-            <canvas id="qsFullCanvas"></canvas>
-          </div>
-          <div class="qs-tools" id="qsTools" role="toolbar" aria-label="手写草稿工具">
-            <div class="qs-group">
-              <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
-            </div>
-            <span class="qs-divider"></span>
-            <div class="qs-group">
-              <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
-              <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
-            </div>
-            <span class="qs-colors">
-              <i class="qs-swatch active" data-qscolor="#e54545" style="background:#e54545" title="红笔"></i>
-              <i class="qs-swatch" data-qscolor="#1f2937" style="background:#1f2937" title="黑笔"></i>
-              <i class="qs-swatch" data-qscolor="#1c7cff" style="background:#1c7cff" title="蓝笔"></i>
-            </span>
-            <span class="qs-divider"></span>
-            <div class="qs-group">
-              <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
-              <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
-              <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
-            </div>
-          </div>
-
           <div class="material-split" id="materialSplit" role="dialog" aria-label="弹出材料">
             <div class="ms-topbar">
               <button class="ms-back" id="materialBack" aria-label="返回试卷"><svg class="icon"><use href="#i-back"/></svg></button>
@@ -1455,6 +1434,32 @@
               <div class="row"><button class="btn" id="recordDelCancel">取消</button><button class="btn primary" id="recordDelConfirm" style="background:var(--red);border-color:var(--red)">删除</button></div>
             </div>
           </div>
+
+      <!-- 手写层放在所有 screen 之外：做题页与错题库列表都能复用同一块全屏画布 -->
+      <div class="qs-full-layer" id="qsFullLayer" aria-hidden="true">
+        <canvas id="qsFullCanvas"></canvas>
+      </div>
+      <div class="qs-tools" id="qsTools" role="toolbar" aria-label="手写草稿工具">
+        <div class="qs-group">
+          <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <span class="qs-divider"></span>
+        <div class="qs-group">
+          <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
+          <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
+        </div>
+        <span class="qs-colors">
+          <i class="qs-swatch active" data-qscolor="#e54545" style="background:#e54545" title="红笔"></i>
+          <i class="qs-swatch" data-qscolor="#1f2937" style="background:#1f2937" title="黑笔"></i>
+          <i class="qs-swatch" data-qscolor="#1c7cff" style="background:#1c7cff" title="蓝笔"></i>
+        </span>
+        <span class="qs-divider"></span>
+        <div class="qs-group">
+          <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
+          <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
+          <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
+        </div>
+      </div>
 
       </div>
 
@@ -1930,7 +1935,7 @@
     })
   })()
 
-  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, reportIsTodayDrill: false, fontIndex: 1, materialGroup: -1 }
+  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchScope: 'runner', sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, reportIsTodayDrill: false, fontIndex: 1, materialGroup: -1 }
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -2089,7 +2094,14 @@
     document.getElementById('sheetTab').setAttribute('aria-expanded', 'false')
   }
   /* ===== 手写草稿 / 收藏 / 争议题（对齐 Web QuestionSketch + toggleBookmark） ===== */
-  function qsKey(qi) { return 'xingce-sketch-ipad-v1-' + runnerState.setIndex + '-' + qi }
+  function qsScope() { return runnerState.sketchScope || 'runner' }
+  function qsKey(qi) {
+    return qsScope() === 'eb'
+      ? 'xingce-sketch-eb-v1-' + qi
+      : 'xingce-sketch-ipad-v1-' + runnerState.setIndex + '-' + qi
+  }
+  // 历史栈也按作用域隔离：错题列表行 id 与做题页题号可能相同，不能共用撤销记录
+  function qsHistKey(qi) { return qsScope() + ':' + qi }
   function qsCanvas() { return document.getElementById('qsFullCanvas') }
   // 轻量笔画模型：用点数组代替整屏 PNG 快照，撤销/重做/清空零 toDataURL（根治 iPad 卡顿与清空无反应）
   var qsStrokes = {}
@@ -2172,10 +2184,12 @@
     qsStrokes[qi] = qsLoadStrokes(qi)
     qsRedraw(qi)
   }
-  function qsEnter(qi) {
-    if (runnerState.sketchId === qi) { qsExit(); return }
+  function qsEnter(qi, scope) {
+    scope = scope || 'runner'
+    if (runnerState.sketchId === qi && qsScope() === scope) { qsExit(); return }
     if (runnerState.sketchId !== null) qsSave(runnerState.sketchId)
     runnerState.sketchId = qi
+    runnerState.sketchScope = scope
     // 锁页面滚动 + 显示全屏画布 + 显示工具栏（z60 在画布 z50 之上，仍可点）
     var app = document.getElementById('app'); if (app) app.classList.add('qs-sketching')
     var layer = document.getElementById('qsFullLayer'); if (layer) layer.classList.add('show')
@@ -2185,33 +2199,38 @@
   function qsExit() {
     if (runnerState.sketchId !== null) qsSave(runnerState.sketchId)
     runnerState.sketchId = null
+    runnerState.sketchScope = 'runner'
     var app = document.getElementById('app'); if (app) app.classList.remove('qs-sketching')
     var layer = document.getElementById('qsFullLayer'); if (layer) layer.classList.remove('show')
     document.getElementById('qsTools').classList.remove('show')
   }
   function qsClear() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    var hk = qsHistKey(qi)
+    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
     // 先立即清屏（不阻塞），再把当前笔画快照压入历史，供撤销恢复
     stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
-    runnerState.sketchRedo[qi] = []
+    runnerState.sketchRedo[hk] = []
     qsApply(qi, [])
   }
   function qsUndo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var stack = runnerState.sketchHistory[qi] || []
+    var hk = qsHistKey(qi)
+    var stack = runnerState.sketchHistory[hk] || []
     var prev = stack.pop()
-    if (!prev) { qsClear(); return }
-    var redo = runnerState.sketchRedo[qi] || (runnerState.sketchRedo[qi] = [])
+    // 快照可能是数字 0（空画布），不能用 !prev 判断，否则空状态撤销/重做表现为「无反应」
+    if (prev === undefined) { qsClear(); return }
+    var redo = runnerState.sketchRedo[hk] || (runnerState.sketchRedo[hk] = [])
     redo.push(qsSnapshot(qi))
     qsApply(qi, prev)
   }
   function qsRedo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var redo = runnerState.sketchRedo[qi] || []
+    var hk = qsHistKey(qi)
+    var redo = runnerState.sketchRedo[hk] || []
     var next = redo.pop()
-    if (!next) return
-    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    if (next === undefined) return
+    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
     stack.push(qsSnapshot(qi))
     qsApply(qi, next)
   }
@@ -4001,8 +4020,20 @@
     runnerState.todayDrill = isToday
     show('s-runner')
   }
-  function ebRenderOverview() {
-    var total = eb.qs.length, archived = ebArchived().length, due = ebDue()
+  // 一次渲染只扫描一次错题库：tab 数字、今日分布、列表共用同一份结果，避免 iPad 上多次 filter/sort 造成切页卡顿
+  function ebComputeLists() {
+    var active = ebActive()
+    return {
+      active: active,
+      today: active.filter(function (q) { return q.dueIn <= 0 }).sort(function (a, b) { return a.dueIn - b.dueIn || a.id - b.id }),
+      regressed: active.filter(function (q) { return q.regressed }),
+      ladder: active.slice().sort(function (a, b) { return a.stage - b.stage || a.dueIn - b.dueIn }),
+      archive: ebArchived()
+    }
+  }
+  function ebRenderOverview(lists) {
+    lists = lists || ebComputeLists()
+    var total = eb.qs.length, archived = lists.archive.length, due = lists.today
     var pct = total ? Math.round(archived / total * 100) : 0
     var C = 2 * Math.PI * 33
     document.getElementById('ebRingFill').setAttribute('stroke-dasharray', C.toFixed(1))
@@ -4030,8 +4061,9 @@
       ? mods.map(function (x) { return '<span class="eb-chip">' + EB_MOD[x.m].name + ' ' + x.n + '</span>' }).join('')
       : '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.42)">今日没有到期题目</span>'
   }
-  function ebTabs() {
-    var counts = { today: ebDue().length, regressed: ebRegressed().length, ladder: ebActive().length, archive: ebArchived().length }
+  function ebTabs(lists) {
+    lists = lists || ebComputeLists()
+    var counts = { today: lists.today.length, regressed: lists.regressed.length, ladder: lists.active.length, archive: lists.archive.length }
     document.querySelectorAll('#ebTabs button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.ebview === eb.view)
       b.querySelector('.eb-num').textContent = counts[b.dataset.ebview]
@@ -4054,35 +4086,37 @@
         '<span class="m">' + ebModBadge(q.module, true) + '</span>' +
       '<div class="eb-src"><b>来源：</b>' + ebSrcOf(q) + '</div>' +
       '</div>' +
-      '<div class="eb-rowside">' + ebDots(q) +
+      '<div class="eb-rowside">' +
+        '<button class="eb-sketch-btn" data-ebsketch="' + q.id + '" title="手写草稿" aria-label="手写草稿"><svg class="icon"><use href="#i-edit"/></svg>手写</button>' + ebDots(q) +
         '<span class="due' + (overdue ? ' late' : '') + '">' + (q.archived ? '已归档' : ebDueText(q)) + '</span>' +
         '<span class="sub">' + (q.archived ? '归档 ' + q.date : '连续通过 ' + (q.streak || 0) + ' / ' + EB_STEPS.length) + '</span>' +
       '</div>' +
     '</div>'
   }
-  function ebRenderView() {
+  function ebRenderView(lists) {
+    lists = lists || ebComputeLists()
     var el = document.getElementById('ebView')
     var list, bar, action = '复盘'
     if (eb.view === 'today') {
-      list = ebDue()
+      list = lists.today
       bar = '<div class="eb-card" style="display:flex;align-items:center;gap:10px;margin-bottom:9px">' +
         '<span style="font-size:.8em;font-weight:700">待复盘 <b class="eb-num" style="color:hsl(var(--eb-primary))">' + list.length + '</b> 题</span>' +
         '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">按到期时间排序，逾期优先</span></div>'
     } else if (eb.view === 'regressed') {
-      list = ebRegressed()
+      list = lists.regressed
+      // 按用户要求取消「针对性复盘」入口：需巩固仅作为状态列表，不再提供整批记忆按钮
       bar = '<div class="eb-card" style="display:flex;align-items:center;gap:10px;margin-bottom:9px">' +
         '<span style="font-size:.8em;font-weight:700">需巩固 <b class="eb-num" style="color:hsl(var(--eb-warning))">' + list.length + '</b> 题</span>' +
-        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 针对性记忆不影响复习档位与到期计划</span>' +
-        '<button class="btn sm" data-ebact="regressed" style="margin-left:auto"' + (list.length ? '' : ' disabled') + '>针对性复盘</button></div>'
+        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 单题仍可复盘</span></div>'
     } else if (eb.view === 'ladder') {
-      list = ebLadder()
+      list = lists.ladder
       bar = '<div class="eb-card" style="margin-bottom:9px"><div style="font-size:.78em;font-weight:700;margin-bottom:8px">间隔序列 <span style="font-weight:500;color:hsl(var(--eb-fg)/.5)">（贴合遗忘曲线 · 答对逐级推进，答错回退一档）</span></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
         EB_STEPS.map(function (d, i) { return '<span class="eb-step"><b class="eb-num" style="color:hsl(var(--eb-primary))">' + EB_LABELS[i] + '</b> ' + EB_STEP_TXT[i] + '</span>' + (i < EB_STEPS.length ? '<span style="color:hsl(var(--eb-fg)/.25)">→</span>' : '') }).join('') +
         '<span style="color:hsl(var(--eb-fg)/.25)">→</span><span class="eb-step" style="border-color:hsl(var(--eb-success)/.4);color:hsl(var(--eb-success));background:hsl(var(--eb-success)/.07)">★ 归档</span></div></div>'
       action = '复盘'
     } else {
-      list = ebArchived()
+      list = lists.archive
       if (eb.fModule !== 'all') list = list.filter(function (q) { return q.module === eb.fModule })
       if (eb.fWrong !== 'all') list = list.filter(function (q) { return q.wrong === eb.fWrong })
       var mods = ['all'].concat(Object.keys(EB_MOD))
@@ -4105,7 +4139,15 @@
       : ''
     el.innerHTML = bar + '<div class="eb-list">' + rows + '</div>' + pager + drillFoot
   }
-  function ebRender() { ebRenderOverview(); ebTabs(); ebRenderView() }
+  function ebRender() {
+    var lists = ebComputeLists()
+    ebRenderOverview(lists); ebTabs(lists); ebRenderView(lists)
+  }
+  // 仅切 tab / 翻页时复用列表与计数，不重绘顶部总览环与统计；切页更跟手
+  function ebRenderTab() {
+    var lists = ebComputeLists()
+    ebTabs(lists); ebRenderView(lists)
+  }
   function ebOpen(ids, label, mode, recordId) {
     if (!ids.length) { say('当前没有可复盘的题目'); return }
     // mode='memory'：仅作针对性记忆，不推进/不回退艾宾浩斯档位、不写云端
@@ -4162,7 +4204,8 @@
     }
     xcPushOne(q)
     ebSaveDaily()
-    ebRenderModal(); ebRenderOverview(); ebTabs()
+    var lists = ebComputeLists()
+    ebRenderModal(); ebRenderOverview(lists); ebTabs(lists)
     clearTimeout(eb.timer)
     eb.timer = setTimeout(function () {
       if (!eb.modal) return
@@ -4231,14 +4274,14 @@
     eb.view = v
     eb.page = 1
     if (hash !== false && location.hash !== '#' + v) location.hash = v
-    ebRender()
+    ebRenderTab()
   }
   window.addEventListener('hashchange', function () {
     var h = location.hash.replace('#', '')
-    if (EB_VIEWS.indexOf(h) >= 0 && h !== eb.view) { eb.view = h; ebRender() }
+    if (EB_VIEWS.indexOf(h) >= 0 && h !== eb.view) { eb.view = h; eb.page = 1; ebRenderTab() }
   })
   ebReset()
-  ebLoadDaily(false); ebRenderOverview()
+  ebLoadDaily(false); ebRenderOverview(ebComputeLists())
   if (EB_VIEWS.indexOf(location.hash.replace('#', '')) >= 0) { eb.view = location.hash.replace('#', ''); ebRender() }
   // SDK 异步加载：onload 与主流程双触发，幂等保证只初始化一次
   var xcBooted = false
@@ -4308,7 +4351,6 @@
       else if (act === 'rd-close') { ebRedrillClose() }
       else if (act === 'rd-done') { ebDrillStart(eb.rdCtx || 'archive') }
       else if (act === 'all') { ebDrillStart('today') }
-      else if (act === 'regressed') { ebOpen(ebRegressed().map(function (q) { return q.id }), '针对性记忆', 'memory') }
       else if (act === 'one') { ebOpen([id], eb.view === 'regressed' ? '针对性记忆' : '单题复盘', eb.view === 'regressed' ? 'memory' : 'eb') }
       else if (act === 'pass') { ebAnswer('pass') }
       else if (act === 'fail') { ebAnswer('fail') }
@@ -4410,8 +4452,10 @@
     if (ds) { toggleDispute(parseInt(ds.dataset.dispute, 10)); return }
     var fv = e.target.closest('[data-fav]')
     if (fv) { toggleFav(parseInt(fv.dataset.fav, 10)); return }
+    var ebs = e.target.closest('[data-ebsketch]')
+    if (ebs) { qsEnter(ebs.dataset.ebsketch, 'eb'); return }
     var sk = e.target.closest('[data-sketch]')
-    if (sk) { qsEnter(parseInt(sk.dataset.sketch, 10)); return }
+    if (sk) { qsEnter(parseInt(sk.dataset.sketch, 10), 'runner'); return }
     var qt = e.target.closest('[data-qstool]')
     if (qt) {
       runnerState.sketchTool = qt.dataset.qstool
@@ -4638,9 +4682,10 @@
     if (runnerState.sketchId === null) return
     var qi = runnerState.sketchId
     var c = qsCanvas(); if (!c) return
-    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    var hk = qsHistKey(qi)
+    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
     stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
-    runnerState.sketchRedo[qi] = []
+    runnerState.sketchRedo[hk] = []
     qsDrawing = true
     qsLast = qsPt(x, y)
     var stroke = { tool: runnerState.sketchTool, color: runnerState.sketchColor,
@@ -4687,16 +4732,26 @@
   })
   document.addEventListener('pointerup', qsEndDraw)
   document.addEventListener('pointercancel', qsEndDraw)
-  // iOS 兜底：手写模式触摸一律阻止默认（选中文字/滚动），工具栏按钮在画布上层不受影响
+  // iOS 兜底：手写模式触摸一律阻止默认（选中文字/滚动）；工具栏按钮必须放行，否则删除/撤销/退出点了没反应
+  function qsIsToolTarget(t) {
+    return !!(t && t.closest && (t.closest('#qsTools') || t.closest('.qs-tools')))
+  }
   document.addEventListener('touchstart', function (e) {
     if (runnerState.sketchId === null) return
-    if (e.target.closest && e.target.closest('#qsTools')) return
+    if (qsIsToolTarget(e.target)) return
     e.preventDefault()
   }, { passive: false })
   document.addEventListener('touchmove', function (e) {
     if (runnerState.sketchId === null) return
+    if (qsIsToolTarget(e.target)) return
     e.preventDefault()
   }, { passive: false })
+  // 工具栏自己吃掉触摸冒泡，双保险：即便 SVG <use> 目标差异也不会被全局 preventDefault 吞掉
+  ;(function bindQsToolTouch() {
+    var tools = document.getElementById('qsTools'); if (!tools) return
+    tools.addEventListener('touchstart', function (e) { e.stopPropagation() }, { passive: true })
+    tools.addEventListener('touchmove', function (e) { e.stopPropagation() }, { passive: true })
+  })()
   document.addEventListener('change', function (e) {
     var sel = e.target.closest('[data-type-filter]')
     if (!sel) return
