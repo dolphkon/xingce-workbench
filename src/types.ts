@@ -138,6 +138,8 @@ export interface Mistake {
   answer: string
   userAnswer: string
   analysis: string
+  /** 复盘笔记（富文本 HTML，支持加粗/斜体/下划线/列表），与解析独立 */
+  notes?: string
   tags: string[]
   /** 共用材料图表（与 images 题干专属图分开，避免重复渲染） */
   materialImages?: string[]

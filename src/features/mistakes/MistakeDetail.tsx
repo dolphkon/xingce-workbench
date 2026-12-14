@@ -8,10 +8,12 @@ import { getById, put, readCachedById, remove } from '../../lib/db'
 import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
+import { richHtmlForPreview } from '../../lib/richText'
 import { backfillMistakeMaterial } from '../../lib/materialBackfill'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
+import QuestionSketch from './QuestionSketch'
 
 export default function MistakeDetail() {
   const { id } = useParams<{ id: string }>()
@@ -24,6 +26,10 @@ export default function MistakeDetail() {
   const [loading, setLoading] = useState(() => (id ? !readCachedById('mistakes', id) : false))
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // 题目上手写草稿：做题模式随题目切换自动退出编辑态，笔迹按题目 id 存 sessionStorage
+  const [sketchId, setSketchId] = useState<string | null>(null)
+  const [sketchEditing, setSketchEditing] = useState(false)
+  useEffect(() => { setSketchEditing(false) }, [id])
   // 做题模式：默认隐藏答案与解析，作答或点击后才揭示。
   // 状态与题目 id 绑定，切换题目时同步回到做题模式，避免闪现上一题答案。
   const [attempt, setAttempt] = useState<{
@@ -168,10 +174,18 @@ export default function MistakeDetail() {
         scopeLabel={item.type}
       />
 
-      <div className="card">
+      <div className="card pr-question" id={`md-q-${item.id}`}>
         <div className="card-header">
           <h2 className="card-title">题目</h2>
           <div className="tag-row">
+            <button
+              className={`btn btn-sm${sketchId === item.id && sketchEditing ? ' btn-primary' : ''}`}
+              onClick={() => { setSketchId(item.id); setSketchEditing((v) => !(sketchId === item.id && v)) }}
+              title="在题目上手写草稿（笔迹自动保存到本机）"
+              aria-label="手写草稿"
+            >
+              <Icon name="edit" size={14} /> {sketchId === item.id && sketchEditing ? '退出草稿' : '手写草稿'}
+            </button>
             <span className={`chip ${revealed ? 'chip-success' : 'chip-primary'}`}>{revealed ? '对答案' : '做题模式'}</span>
             <span className="chip chip-primary">{item.type}</span>
             {/* 沉浸模式：做题阶段隐藏考点/正确率/来源/标签，避免暗示与干扰；对答案时恢复 */}
@@ -248,6 +262,14 @@ export default function MistakeDetail() {
             </div>
           )}
         </div>
+        {sketchId === item.id && (
+          <QuestionSketch
+            questionId={item.id}
+            active={sketchEditing}
+            onExit={() => setSketchEditing(false)}
+            cardPrefix="md-q-"
+          />
+        )}
       </div>
 
       {/* 沉浸模式：做题阶段隐藏复盘信息，作答揭示后再展示 */}
@@ -284,8 +306,15 @@ export default function MistakeDetail() {
               </div>
             </div>
             <div className="divider" />
-            <div className="form-label">解析 / 复盘笔记</div>
+            <div className="form-label">解析</div>
             <div className="analysis-block">{item.analysis || '暂无解析，可在编辑中补充'}</div>
+            {item.notes && (
+              <>
+                <div className="divider" />
+                <div className="form-label">我的笔记</div>
+                <div className="analysis-block mistake-notes" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.notes) }} />
+              </>
+            )}
           </div>
       </div>
       )}

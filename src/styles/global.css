@@ -222,6 +222,8 @@ a { color: inherit; text-decoration: none; }
 .input:focus, .textarea:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(28,124,255,.12); }
 .input::placeholder, .textarea::placeholder { color: var(--text-light); }
 .textarea { resize: vertical; min-height: 90px; line-height: 1.65; }
+/* 错题解析输入区：尽可能大的默认高度，写完可拖拽再放大 */
+.analysis-textarea { min-height: 240px; }
 .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
 .checkbox { display: inline-flex; align-items: center; gap: 7px; font-size: calc(13px * var(--font-scale)); cursor: pointer; }
 .checkbox input { accent-color: var(--primary); width: 15px; height: 15px; }
@@ -342,6 +344,10 @@ a { color: inherit; text-decoration: none; }
 
 .answer-block { border-left: 3px solid var(--success); background: var(--success-bg); padding: 12px 15px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: calc(13px * var(--font-scale)); }
 .analysis-block { white-space: pre-wrap; line-height: 1.75; color: var(--text-muted); font-size: calc(13px * var(--font-scale)); }
+.mistake-notes { white-space: normal; color: var(--text); }
+.mistake-notes p { margin: 0 0 6px; }
+.mistake-notes ul, .mistake-notes ol { margin: 4px 0 8px; padding-left: 22px; }
+.mistake-notes img { max-width: 100%; height: auto; display: block; margin: 6px 0; }
 
 .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .image-thumb { position: relative; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-muted); }
@@ -1904,6 +1910,8 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 @media (min-width: 701px) {
   .qs-tools { right: -46px; }
 }
+/* 错题详情只有单张题目卡：工具条放在卡片内侧，避免溢出到视口外 */
+.pr-question > .qs-tools { right: 4px; }
 
 /* ---------- 文档手写批注（PDF / Word） ---------- */
 .fr-paper { position: relative; }

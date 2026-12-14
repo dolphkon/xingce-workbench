@@ -70,6 +70,8 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
   const [answer, setAnswer] = useState(initial?.answer ?? '')
   const [userAnswer, setUserAnswer] = useState(initial?.userAnswer ?? '')
   const [analysis, setAnalysis] = useState(initial?.analysis ?? '')
+  // 复盘笔记：独立富文本字段，支持加粗/斜体/下划线/列表等常用格式；与纯文本解析分开
+  const [notesHtml, setNotesHtml] = useState(() => sanitizeRichHtml(initial?.notes ?? ''))
   const [tagsInput, setTagsInput] = useState(initial?.tags.join(', ') ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
   const [accuracyInput, setAccuracyInput] = useState(() =>
@@ -224,6 +226,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
         answer: answer.trim().toUpperCase(),
         userAnswer: userAnswer.trim().toUpperCase(),
         analysis: analysis.trim(),
+        notes: sanitizeRichHtml(notesHtml) || undefined,
         tags: parseTags(tagsInput),
         source: source.trim() || undefined,
         accuracy,
@@ -334,11 +337,22 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
       <div className="form-field">
         <label className="form-label">解析（可选）</label>
         <textarea
-          className="textarea"
+          className="textarea analysis-textarea"
           value={analysis}
           onChange={(e) => setAnalysis(e.target.value)}
           placeholder="错因、正确思路、易错点…"
         />
+        <span className="form-hint">较大的输入区，适合写完整解析；可拖拽右下角继续调整高度</span>
+      </div>
+
+      <div className="form-field">
+        <label className="form-label">笔记（可选，支持常用文字格式）</label>
+        <RichTextEditor
+          value={notesHtml}
+          onChange={setNotesHtml}
+          placeholder="记录自己的思路、口诀、易错提醒…支持加粗 / 斜体 / 下划线 / 列表"
+        />
+        <span className="form-hint">笔记与解析相互独立；可用工具栏设置加粗、斜体、下划线、有序/无序列表</span>
       </div>
 
       <div className="form-field">
