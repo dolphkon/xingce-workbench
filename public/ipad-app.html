@@ -668,16 +668,21 @@
   .qs-full-layer { display: none; position: fixed; inset: 0; z-index: 50; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .qs-full-layer.show { display: block; }
   .qs-full-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; background: transparent; }
-  /* 粉笔手写草稿栏：顶部全宽深色工具栏 + 6 等分纯图标 */
-  .qs-tools { position: fixed; left: 0; right: 0; top: 0; z-index: 60; display: none; align-items: center; justify-content: space-around; height: 56px; padding: 0 max(12px, env(safe-area-inset-left)); background: #37414f; box-shadow: 0 2px 14px rgba(15,23,42,.28); font-size: 1em; }
+  /* 粉笔风格手写工具栏：深墨底 + 居中分组 + 激活圆角高亮 + 可见三色笔（纯色背景，无滤镜，不影响手写流畅度） */
+  .qs-tools { position: fixed; left: 0; right: 0; top: 0; z-index: 60; display: none; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 max(14px, env(safe-area-inset-left)); background: #2b2d31; box-shadow: 0 2px 16px rgba(0,0,0,.26); font-size: 1em; }
   .qs-tools.show { display: flex; }
-  .qs-tools button { flex: 1 1 0; max-width: 96px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #c8d0da; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; }
-  .qs-tools button .icon { width: 24px; height: 24px; stroke-width: 1.7; }
-  .qs-tools button:hover { background: rgba(255,255,255,.08); color: #fff; }
-  .qs-tools button.active { color: #4a90e2; }
+  .qs-tools .qs-group { display: flex; align-items: center; gap: 4px; }
+  .qs-tools .qs-divider { flex: 0 0 auto; width: 1px; height: 24px; margin: 0 4px; background: rgba(255,255,255,.15); }
+  .qs-tools button { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d7dbe2; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; }
+  .qs-tools button .icon { width: 22px; height: 22px; stroke-width: 1.8; }
+  .qs-tools button:hover { background: rgba(255,255,255,.1); color: #fff; }
+  .qs-tools button:active { background: rgba(255,255,255,.14); }
+  .qs-tools button.active { color: #4a90e2; background: rgba(74,144,226,.16); }
   .qs-tools button.active .icon { stroke: #4a90e2; }
-  .qs-tools .qs-colors { display: none; }
-  .qs-tools .qs-swatch { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .qs-tools .qs-colors { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+  .qs-tools .qs-swatch { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.38); cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s; }
+  .qs-tools .qs-swatch:hover { transform: scale(1.12); }
+  .qs-tools .qs-swatch.active { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 2px rgba(255,255,255,.2); }
   /* 答题卡：Web pe-sheet 同款 */
   .sheet-dock { position: fixed; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: 0; z-index: 9; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
   .sheet-tab { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 1px solid var(--border); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); font-family: inherit; font-size: .875em; font-weight: 650; color: var(--primary); cursor: pointer; box-shadow: 0 -2px 10px rgba(15,23,42,.08); }
@@ -1309,17 +1314,25 @@
             <canvas id="qsFullCanvas"></canvas>
           </div>
           <div class="qs-tools" id="qsTools" role="toolbar" aria-label="手写草稿工具">
-            <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
-            <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
-            <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
-            <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
-            <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
-            <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
+            <div class="qs-group">
+              <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
+            </div>
+            <span class="qs-divider"></span>
+            <div class="qs-group">
+              <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
+              <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
+            </div>
             <span class="qs-colors">
               <i class="qs-swatch active" data-qscolor="#e54545" style="background:#e54545" title="红笔"></i>
               <i class="qs-swatch" data-qscolor="#1f2937" style="background:#1f2937" title="黑笔"></i>
               <i class="qs-swatch" data-qscolor="#1c7cff" style="background:#1c7cff" title="蓝笔"></i>
             </span>
+            <span class="qs-divider"></span>
+            <div class="qs-group">
+              <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
+              <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
+              <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
+            </div>
           </div>
 
           <div class="material-split" id="materialSplit" role="dialog" aria-label="弹出材料">
