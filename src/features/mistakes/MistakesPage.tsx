@@ -292,12 +292,7 @@ export default function MistakesPage() {
                     <div className="item-meta">
                       <span className={`chip ${masteryChip(masteryOf(item))}`}>{masteryLabel(masteryOf(item))}</span>
                       <span className="chip chip-primary">{item.type}</span>
-                      {item.subType && <span className="chip">{item.subType}</span>}
-                      {item.accuracy != null && <span className="chip chip-success">正确率 {item.accuracy}%</span>}
-                      {item.images.length > 0 && <span className="chip"><Icon name="image" size={11} /> {item.images.length}</span>}
-                      {item.reviewCount > 0 && <span className="chip">已练 {item.reviewCount} 次</span>}
                       <span className="small light">{formatFullDateTime(item.createdAt)}</span>
-                      {item.tags.slice(0, 3).map((tag) => <span className="chip" key={tag}>#{tag}</span>)}
                     </div>
                   </div>
                   <div className="item-actions">
