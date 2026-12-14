@@ -42,5 +42,10 @@ const broken = `/mistakes/${idWithHash}`
 const m4 = matchRoutes([{ path: '/mistakes/:id' }], broken)
 ok('旧写法确实拿不到完整 ID（证明 bug 存在）', m4?.[0]?.params?.id !== idWithHash)
 
+// 5. 查库闭环：库里按完整 ID 存储，修复后 useParams 还原的 ID 能命中，残缺 ID 命中不了
+const store = new Map([[idWithHash, { id: idWithHash, title: '第118题' }]])
+ok('修复后还原的 ID 能查到错题', store.has(m1[0].params.id))
+ok('修复前截断的 ID 查不到（详情页误报不存在的直接原因）', !store.has(m4[0].params.id))
+
 console.log(`\n通过 ${pass} / ${pass + fail}`)
 if (fail) process.exit(1)

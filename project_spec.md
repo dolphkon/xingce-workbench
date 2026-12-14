@@ -1923,5 +1923,5 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **统一编码工具**：`src/lib/utils.ts` 新增 `detailPath(base, id)`，对 ID 做 `encodeURIComponent`（`#`→`%23`、`/`→`%2F`、中文→percent 编码）；react-router v6 匹配 `:id` 参数时自动 `decodeURIComponent` 还原为完整原始 ID（真实 `matchRoutes` 已验证）。
 2. **接入全部详情入口**（6 处）：MistakesPage、ArchivePage、Dashboard、MotherDetail、MothersPage、PracticePage 的 `<Link to>` 全部改用 `detailPath('/mistakes', id)`；`QuestionNavigator` 翻页/下拉跳题的 `navigate` 也用 `encodeURIComponent(id)`，避免翻到含 `#` 的题时再次踩坑。
 3. **不改读取层**：`db.ts` 存储/查询 key 与云端 `payload.id` 本就一致（完整含 `#`），只需修 URL 传入环节；历史残缺链接无法自动恢复，但用户从列表重新点击即可正常。
-4. **回归用例**：新增 `scripts/test-detail-path.mjs`（8 断言：含 # ID 编码/还原、普通 UUID 不变、含 / 与 # 混合还原、旧写法反证 bug），接入 `test:refine`；坑说明第 8 条补充动态 ID 必须编码的约定。
-5. **验证**：`test:refine` 全绿（含官方答案 143、detail-path 8/8）、`npm run build`（tsc 严格）通过。
+4. **回归用例**：新增 `scripts/test-detail-path.mjs`（10 断言：含 # ID 编码/还原、普通 UUID 不变、含 / 与 # 混合还原、旧写法反证 bug、完整 ID 能查库/截断 ID 查不到），接入 `test:refine`；坑说明第 8 条补充动态 ID 必须编码的约定。
+5. **验证**：`test:refine` 全绿（含官方答案 143、detail-path 10/10）、`npm run build`（tsc 严格）通过；线上 entry chunk `index-DDb_dJ8A.js` 含编码特征且与本地 webroot 一致。
