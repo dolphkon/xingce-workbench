@@ -13,7 +13,7 @@ function slice(a, b) {
 
 // 1. 材料页手写态工具栏可见且贴顶（粉笔同款：top:0，顶栏让位成等高透明占位）
 ok(html.includes('.app.material-open .qs-tools { display: none; }'), '材料页默认隐藏工具栏规则仍在')
-ok(html.includes('.app.material-open.qs-sketching .qs-tools.show { display: flex; top: 0; }'), '手写态工具栏覆盖为显示并贴屏幕顶部 top:0')
+ok(html.includes('.app.material-open.qs-sketching .qs-tools.show { display: flex; top: env(safe-area-inset-top, 0px); }'), '手写态工具栏覆盖为显示，且避开状态栏安全区（不遮挡白底黑字状态栏）')
 ok(html.includes('.app.material-open.qs-sketching .ms-topbar { flex-basis: 52px; height: 52px; visibility: hidden; }'), '手写态顶栏变等高透明占位，材料内容不被遮挡')
 ok(!html.includes('qs-sketching .qs-tools.show { display: flex; top: 60px; }'), '旧的下移 60px 规则已移除')
 ok(html.includes('.app.material-open .sheet-dock { display: none; }'), '材料页仍隐藏答题卡（拆成独立规则）')

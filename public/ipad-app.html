@@ -624,7 +624,7 @@
   /* 材料分栏页：答题卡照常隐藏；手写进行中工具栏贴屏幕顶部（粉笔同款），顶栏让位成等高透明占位，材料内容不被遮挡 */
   .app.material-open .sheet-dock { display: none; }
   .app.material-open .qs-tools { display: none; }
-  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: 0; }
+  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: env(safe-area-inset-top, 0px); }
   .app.material-open.qs-sketching .ms-topbar { flex-basis: 52px; height: 52px; visibility: hidden; }
   .ms-topbar { flex: 0 0 60px; height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 max(22px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); background: #fff; border-bottom: 1px solid var(--border); }
   .ms-back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
@@ -670,7 +670,7 @@
   .qs-full-layer.show { display: block; }
   .qs-full-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; background: transparent; }
   /* 粉笔风格手写工具栏：深墨底 + 居中分组 + 激活圆角高亮 + 可见三色笔（纯色背景，无滤镜，不影响手写流畅度） */
-  .qs-tools { position: fixed; left: 0; right: 0; top: 0; z-index: 60; display: none; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 max(14px, env(safe-area-inset-left)); background: #2b2d31; box-shadow: 0 2px 16px rgba(0,0,0,.26); font-size: 1em; }
+  .qs-tools { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); z-index: 60; display: none; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 max(14px, env(safe-area-inset-left)); background: #2b2d31; box-shadow: 0 2px 16px rgba(0,0,0,.26); font-size: 1em; }
   .qs-tools.show { display: flex; }
   .qs-tools .qs-group { display: flex; align-items: center; gap: 4px; }
   .qs-tools .qs-divider { flex: 0 0 auto; width: 1px; height: 24px; margin: 0 4px; background: rgba(255,255,255,.15); }
@@ -1636,6 +1636,26 @@
   }
   paintStatusBarClock()
   setInterval(paintStatusBarClock, 30000)
+  // 粉笔效果：顶部系统状态栏固定白底黑字，任何后续任务/脚本都不得改写为深色
+  function forceLightStatusBar() {
+    try {
+      var sm = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+      if (!sm) { sm = document.createElement('meta'); sm.setAttribute('name', 'apple-mobile-web-app-status-bar-style'); document.head.appendChild(sm) }
+      if (sm.getAttribute('content') !== 'default') sm.setAttribute('content', 'default')
+      var tm = document.querySelector('meta[name="theme-color"]')
+      if (!tm) { tm = document.createElement('meta'); tm.setAttribute('name', 'theme-color'); document.head.appendChild(tm) }
+      if (tm.getAttribute('content') !== '#ffffff') tm.setAttribute('content', '#ffffff')
+      if (document.documentElement.style.colorScheme !== 'light') document.documentElement.style.colorScheme = 'light'
+    } catch (e) {}
+  }
+  forceLightStatusBar()
+  // 页面重新可见/显示时再强制一次，防止外部任务态在后台改写状态栏
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) forceLightStatusBar() })
+  window.addEventListener('pageshow', forceLightStatusBar)
+  // 守护：任何脚本试图把状态栏 meta 改成深色，立刻纠正回来（值相同则不写，避免观测循环）
+  if (window.MutationObserver) {
+    new MutationObserver(function () { forceLightStatusBar() }).observe(document.head, { subtree: true, attributes: true, attributeFilter: ['content'] })
+  }
   // 子页面返回目标：进入页面时记住来源，返回时原路返回；未记录时用默认映射
   var subPageReturn = {}
   var subPageDefaults = { 's-sets': 's-bank', 's-runner': 's-sets', 's-compose': 's-bank', 's-record': 's-bank' }
