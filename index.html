@@ -2,9 +2,34 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>行测工作台</title>
     <meta name="description" content="行测备考工作台：错题库、知识库、母题库一体化管理" />
+    <!-- 粉笔效果：主屏幕图标独立模式 + 顶部状态栏固定白底黑字 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (function () {
+        function forceLightStatusBar() {
+          try {
+            var sm = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+            if (!sm) { sm = document.createElement('meta'); sm.setAttribute('name', 'apple-mobile-web-app-status-bar-style'); document.head.appendChild(sm) }
+            if (sm.getAttribute('content') !== 'default') sm.setAttribute('content', 'default')
+            var tm = document.querySelector('meta[name="theme-color"]')
+            if (!tm) { tm = document.createElement('meta'); tm.setAttribute('name', 'theme-color'); document.head.appendChild(tm) }
+            if (tm.getAttribute('content') !== '#ffffff') tm.setAttribute('content', '#ffffff')
+            if (document.documentElement.style.colorScheme !== 'light') document.documentElement.style.colorScheme = 'light'
+          } catch (e) {}
+        }
+        forceLightStatusBar()
+        if (document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) forceLightStatusBar() })
+        if (window.addEventListener) window.addEventListener('pageshow', forceLightStatusBar)
+        if (window.MutationObserver) {
+          try { new MutationObserver(function () { forceLightStatusBar() }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['content'] }) } catch (e) {}
+        }
+      })()
+    </script>
     <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
