@@ -273,6 +273,7 @@ src/
 │   ├── ocr.ts                        # tesseract.js 中文 OCR + 题目结构化（293 行）
 │   ├── bankParser.ts                 # 题库图片识别引擎：OCR→LLM/rule 拆为 BankQuestion JSON
 │   ├── richText.ts                   # 【新增】材料富文本工具：DOMPurify 白名单过滤、富文本↔纯文本、预览专用清洗（去编辑器控件/固定尺寸）、按缩放宽度重绘提取内嵌图片
+│   ├── materialBackfill.ts           # 【新增】资料分析错题材料回填：stemFingerprint 题干指纹 + needsMaterialBackfill 缺料判定，从 materialPatch 轻量补丁按指纹匹配材料并 put 持久化（解决 iPad 同步丢材料）
 │   ├── questionRefine.ts             # 拆题后处理：文段/设问拆分、单行选项切分、答案回填、类别/模块校正
 │   ├── examClean.ts                  # 试卷版式噪音清洗：连续重复行去重 + 行内页码/推广水印剥离 + cleanExamText / sanitizeSharedMaterial / stripResidualBoilerplate
 │   ├── questionClean.ts              # 【新增】通用拆题规范化：refineAtomicQuestion 去题号/选项字母前缀、行内选项抽取、答案回填
@@ -782,7 +783,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 - **MistakesPage.tsx**：模块 tab + 关键词/题型/正确率/日期多维筛选；只显示未掌握题；chip 展示状态/模块/题型/正确率/图片数/练习次数/标签。**2026-12-14 列表改版**：① 隐藏「来源 / 答案 / 当时选」三类 chip（搜索仍可按来源匹配，详情页不受影响）；② 录入时间由相对时间（今天/N 天前）改为 `utils.formatFullDateTime` 输出的 `YYYY-MM-DD HH:mm:ss` 完整时间；③ 列表分页每页 20 条，复用题库后台 `.bank-pagination`（上一页 / 下一页 + 「第 X / Y 页 · 共 N 题」），筛选条件变化自动回第 1 页，触屏横向滑动亦可翻页；④ **同日进一步精简**：`item-meta` 每行只保留「掌握状态 chip + 模块 chip + 完整录入时间」，移除题型 / 正确率 / 图片数 / 已练次数 / 标签 chip，追求干净简洁（这些字段仍在数据层与详情页保留，仅不在列表展示）。
 - **MistakeForm.tsx**：排版与题库后台 `BankForm` 对齐——① 共有区：类别 + 模块（两列）→ 材料富文本（`RichTextEditor`）→ 题干（失焦自动 `formatQuestionText`）→ 选项（`SymbolPicker` 插入序号）→ 正确答案 + 来源 → 解析 → 图片（最多 8 张，支持 Ctrl/⌘+V 粘贴自动 OCR）；② `.form-section-divider`「错题库补充信息」区：复盘状态、三级分类/关联母题/指定母题、我的答案、自评正确率、标签。**保存时自动同步题库后台**：新建/编辑都写 `bank` store，通过 `mistake.bankId` 关联原记录，编辑时保留题库记录 `createdAt`，从题库推送过来的题带原 `bankId` 直接更新原记录。
-- **MistakeDetail.tsx**：做题模式（默认隐藏答案/解析）、作答累计 reviewCount/correctCount、归档库里答错自动移回错题库并置掌握度为「掌握中」、「移入归档库」、QuestionNavigator 翻页、关联母题列表。**2026-12-14 资料分析材料修复**：题干上方渲染 `QuestionMaterial`（共用文字/富文本材料 + 图表），题干区图片改用 `stemImagesOf(item)`，历史数据挂在 `images` 上的材料图不再遗漏也不重复。
+- **MistakeDetail.tsx**：做题模式（默认隐藏答案/解析）、作答累计 reviewCount/correctCount、归档库里答错自动移回错题库并置掌握度为「掌握中」、「移入归档库」、QuestionNavigator 翻页、关联母题列表。**2026-12-14 资料分析材料修复**：题干上方渲染 `QuestionMaterial`（共用文字/富文本材料 + 图表），题干区图片改用 `stemImagesOf(item)`，历史数据挂在 `images` 上的材料图不再遗漏也不重复；读取时若材料字段与图片全空，调 `materialBackfill` 按题干指纹从轻量补丁回填并持久化（解决 iPad 同步丢材料）。**沉浸式做题**：做题阶段隐藏「查看答案」按钮/提示、「复盘信息」卡片及考点/正确率/来源/标签 chip，作答后自动揭示并恢复；对答案阶段选项由 button 改 div，文字可选中复制。
 - **ArchivePage.tsx**：归档库（原掌握库，功能一致），掌握度='已掌握'的题目，移回错题库（置为「掌握中」）/编辑/彻底删除；编辑时把掌握度改非「已掌握」保存后自动回到错题库。
 - **PracticePage.tsx**（746 行）：专项刷题——筛选（时间/模块/题型/正确率/题量 10/20/50/全部），答题过程不即时显示对错，交卷统一判分；本轮进度存 sessionStorage；计时/暂停/标记/笔记/草稿；答题卡；报告页含难度系数（`10 - 平均正确率/20`，限制 1~5）、分模块统计、每题答案醒目标注、Markdown 报告下载。
 - **QuestionSketch.tsx**：手写草稿覆盖锚点题 + 前后各一题（共三题卡片区），笔迹按题 id 存 `sessionStorage[xingce-sketch-v1-<id>]`（PNG），20 步撤销，红黑蓝/擦除。
@@ -1934,3 +1935,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **三处调用点去重**：`MistakeDetail.tsx`（详情）、`PracticePage.tsx`（做题报告页 2 处）的 `QuestionStem images` 统一改用 `stemImagesOf(item)`。
 3. **导入层对齐**（`MistakesPage.tsx`）：题库推送录入时，资料分析题若 `materialHtml` 无内嵌图则把 `q.images` 转存 `materialImages`、`images` 置空，与 `practiceSession` 同口径；新录入题从源头字段归位。
 4. **验证**：Playwright 注入历史结构资料分析错题（真实题库 201KB 图表、材料图挂 `images`），确认材料卡 2 张图在题干上方、宽度 1088px（容器 1130px）、题干区零重复图、无 JS 错误；`test:refine` + `npm run build`（严格 TS）全绿。本修复对已存在的历史错题（无需重新录入）即时生效。
+
+**本轮（2026-12-14 18:3x · Web 资料分析材料补齐 + 沉浸式做题 + 选项可复制）**：用户反馈三点——① 错题详情资料分析题仍无材料图表；② 对答案模式选项文字无法复制；③ 做题模式信息太杂、要沉浸式刷题。
+1. **材料缺失根因（数据层，非渲染层）**：查云端 `workbench_items` 确认 iPad 套卷同步的错题 `material`/`materialHtml`/`images`/`materialImages` **全空**（只同步了题干/选项/答案），上一轮渲染层兜底无图可取。官方题库 `officialBank.json` 里同题干（`ob-q-2027gkzf-118`）有 2 张真实图表且唯一匹配。
+2. **轻量材料补丁回填**（`src/lib/materialBackfill.ts` 新增 + `src/data/materialPatch.json` 预生成 245KB）：按题干指纹（`stemFingerprint` 去空白/标点）从补丁匹配材料，仅对「资料分析 + 材料字段与图片全空」（`needsMaterialBackfill`）的题回填，`put` 持久化（IndexedDB+localStorage 双写 + 云同步上云），一次回填永久生效。懒加载补丁 + 内存缓存，不影响首屏。`MistakeDetail.load()` 接入。新增 `scripts/test-material-backfill.mjs`（7 断言）接入 `test:refine`。
+3. **对答案模式选项可复制**：`MistakeDetail` 选项在 `revealed` 时从 `<button disabled>` 改为 `<div>`（button 文字浏览器默认不可选中），保留相同样式类名与答案标记；做题模式仍是 button 可点击。E2E 验证 `getSelection` 能选中「7.4」。
+4. **沉浸式做题**：做题阶段（!revealed）隐藏「查看答案」按钮/提示、整张「复盘信息」卡片、以及考点/正确率/来源/标签 chip；作答后自动揭示答案与解析并恢复全部信息。E2E 验证做题态 DOM 无这些元素、作答后正常出现。
+5. **验证**：`test:refine` 全绿（含材料回填 7/7）、`npm run build`（严格 TS）通过；Playwright 注入云端形态空材料错题，确认材料卡 2 图、做题态无干扰元素、对答案态选项 DIV 文字可选中，零 JS 错误。

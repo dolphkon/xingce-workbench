@@ -8,6 +8,7 @@ import { getById, put, readCachedById, remove } from '../../lib/db'
 import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
+import { backfillMistakeMaterial } from '../../lib/materialBackfill'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
@@ -58,7 +59,13 @@ export default function MistakeDetail() {
     }
     try {
       const data = await getById('mistakes', id)
-      setLoadedItem(data ?? null)
+      if (data) {
+        // 资料分析错题若材料字段全空（iPad 套卷同步只带题干/选项），按题干指纹回填共用材料图
+        const enriched = await backfillMistakeMaterial(data)
+        setLoadedItem(enriched ?? data)
+      } else {
+        setLoadedItem(null)
+      }
     } finally {
       setLoading(false)
     }
@@ -167,11 +174,12 @@ export default function MistakeDetail() {
           <div className="tag-row">
             <span className={`chip ${revealed ? 'chip-success' : 'chip-primary'}`}>{revealed ? '对答案' : '做题模式'}</span>
             <span className="chip chip-primary">{item.type}</span>
-            {item.subType && <span className="chip">{item.subType}</span>}
-            {item.point && <span className="chip chip-warning">考点：{item.point}</span>}
+            {/* 沉浸模式：做题阶段隐藏考点/正确率/来源/标签，避免暗示与干扰；对答案时恢复 */}
+            {revealed && item.subType && <span className="chip">{item.subType}</span>}
+            {revealed && item.point && <span className="chip chip-warning">考点：{item.point}</span>}
             {revealed && item.accuracy != null && <span className="chip chip-success">正确率 {item.accuracy}%</span>}
             {revealed && item.source && <span className="chip chip-warning">来源：{item.source}</span>}
-            {item.tags.map((tag) => <span className="chip" key={tag}>#{tag}</span>)}
+            {revealed && item.tags.map((tag) => <span className="chip" key={tag}>#{tag}</span>)}
           </div>
         </div>
         <div className="card-body">
@@ -183,18 +191,27 @@ export default function MistakeDetail() {
               {visibleOptions.map((option) => {
                 const correct = revealed && option.letter === correctAnswer
                 const wrong = revealed && selected === option.letter && !correct
+                const cls = `option-item${correct ? ' correct' : ''}${wrong ? ' wrong' : ''}${selected === option.letter && !revealed ? ' selected' : ''}`
+                // 对答案模式改用 div：button 文字浏览器默认不可选中，无法复制；div 保留样式但可选中复制
+                if (revealed) {
+                  return (
+                    <div key={option.letter} className={cls}>
+                      <span className={`option-key${correct ? ' correct' : ''}`}>{option.letter}</span>
+                      <span className="option-text">{option.text}</span>
+                      {correct && <span className="chip chip-success" style={{ marginLeft: 'auto' }}>正确答案</span>}
+                      {wrong && <span className="chip chip-danger" style={{ marginLeft: 'auto' }}>你的答案</span>}
+                    </div>
+                  )
+                }
                 return (
                   <button
                     type="button"
                     key={option.letter}
-                    className={`option-item${correct ? ' correct' : ''}${wrong ? ' wrong' : ''}${selected === option.letter && !revealed ? ' selected' : ''}`}
-                    disabled={revealed}
+                    className={cls}
                     onClick={() => submitAnswer(option.letter)}
                   >
                     <span className={`option-key${correct ? ' correct' : ''}`}>{option.letter}</span>
-                    <span>{option.text}</span>
-                    {correct && <span className="chip chip-success" style={{ marginLeft: 'auto' }}>正确答案</span>}
-                    {wrong && <span className="chip chip-danger" style={{ marginLeft: 'auto' }}>你的答案</span>}
+                    <span className="option-text">{option.text}</span>
                   </button>
                 )
               })}
@@ -218,35 +235,27 @@ export default function MistakeDetail() {
             </div>
           )}
 
-          <div className="row" style={{ marginTop: 16, gap: 8, flexWrap: 'wrap' }}>
-            {!revealed ? (
-              <>
-                <button className="btn btn-primary" onClick={() => setActive({ revealed: true })}>
-                  <Icon name="book" size={15} /> 查看答案
-                </button>
-                <span className="small muted">先作答再核对，效果更好；查看答案会同时展开答案、解析与正确率</span>
-              </>
-            ) : (
-              <>
-                {selected && (
-                  <span className={`chip ${isCorrect ? 'chip-success' : 'chip-danger'}`}>
-                    {isCorrect ? '回答正确' : '回答错误'}
-                  </span>
-                )}
-                <span className="small muted">正确答案：{item.answer || '未填写'}</span>
-                <button className="btn" onClick={resetAttempt}><Icon name="refresh" size={15} /> 隐藏答案再练</button>
-              </>
-            )}
-          </div>
+          {/* 沉浸模式：做题阶段不显示「查看答案」等提示，作答后自动揭示答案与解析 */}
+          {revealed && (
+            <div className="row" style={{ marginTop: 16, gap: 8, flexWrap: 'wrap' }}>
+              {selected && (
+                <span className={`chip ${isCorrect ? 'chip-success' : 'chip-danger'}`}>
+                  {isCorrect ? '回答正确' : '回答错误'}
+                </span>
+              )}
+              <span className="small muted">正确答案：{item.answer || '未填写'}</span>
+              <button className="btn" onClick={resetAttempt}><Icon name="refresh" size={15} /> 隐藏答案再练</button>
+            </div>
+          )}
         </div>
       </div>
 
+      {/* 沉浸模式：做题阶段隐藏复盘信息，作答揭示后再展示 */}
+      {revealed && (
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">复盘信息</h2>
-          {!revealed && <span className="small muted">作答或查看答案后显示</span>}
         </div>
-        {revealed ? (
           <div className="card-body">
             <div className="form-row">
               <div>
@@ -278,14 +287,8 @@ export default function MistakeDetail() {
             <div className="form-label">解析 / 复盘笔记</div>
             <div className="analysis-block">{item.analysis || '暂无解析，可在编辑中补充'}</div>
           </div>
-        ) : (
-          <div className="card-body">
-            <div className="small muted" style={{ padding: '10px 0' }}>
-              为保持做题体验，答案、解析与正确率已隐藏。完成作答或点击上方「查看答案」即可展开。
-            </div>
-          </div>
-        )}
       </div>
+      )}
 
       {relatedMothersList.length > 0 && (
         <div className="card">
