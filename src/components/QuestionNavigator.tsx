@@ -39,7 +39,9 @@ export function QuestionNavigator({
 
   const go = (target: number) => {
     if (target < 0 || target >= total) return
-    navigate(`${basePath}/${items[target].id}`)
+    // ID 可能含 # 等 URL 保留字符（如云端套卷错题「国考卷#118」），必须编码，
+    // 否则 HashRouter 会把 # 当 fragment 截断，跳过去详情查不到。
+    navigate(`${basePath}/${encodeURIComponent(items[target].id)}`)
   }
 
   useEffect(() => {

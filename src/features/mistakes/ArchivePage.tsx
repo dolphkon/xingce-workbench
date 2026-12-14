@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
-import { formatQuestionText, pluralDays } from '../../lib/utils'
+import { detailPath, formatQuestionText, pluralDays } from '../../lib/utils'
 import { masteryOf, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
 
@@ -57,7 +57,7 @@ export default function ArchivePage() {
               {archived.map((item) => (
                 <div className="list-item" key={item.id}>
                   <div className="list-item-main">
-                    <Link to={`/mistakes/${item.id}`} className="item-title" style={{ display: 'block' }}>
+                    <Link to={detailPath('/mistakes', item.id)} className="item-title" style={{ display: 'block' }}>
                       {formatQuestionText(item.title).replace(/\n/g, ' ')}
                     </Link>
                     <div className="item-meta">

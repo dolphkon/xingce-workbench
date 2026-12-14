@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { remove } from '../../lib/db'
 import { relatedMistakes, readCategories } from '../../lib/categories'
-import { formatQuestionText } from '../../lib/utils'
+import { detailPath, formatQuestionText } from '../../lib/utils'
 import { useCollection } from '../../lib/hooks'
 import type { MotherQuestion, QuestionType } from '../../types'
 import MotherForm from './MotherForm'
@@ -140,7 +140,7 @@ export default function MothersPage() {
                         {related.length > 0 ? (
                           <div className="tag-row">
                             {related.map((mistake) => (
-                              <Link key={mistake.id} className="chip chip-primary" to={`/mistakes/${mistake.id}`}>
+                              <Link key={mistake.id} className="chip chip-primary" to={detailPath('/mistakes', mistake.id)}>
                                 {mistake.title.slice(0, 28)}{mistake.title.length > 28 ? '…' : ''}
                               </Link>
                             ))}

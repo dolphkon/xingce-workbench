@@ -6,7 +6,7 @@ import QuestionStem from '../../components/QuestionStem'
 import { getById, readCachedById, remove } from '../../lib/db'
 import { relatedMistakes } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
-import { formatDate, formatQuestionText } from '../../lib/utils'
+import { detailPath, formatDate, formatQuestionText } from '../../lib/utils'
 import type { MotherQuestion } from '../../types'
 import MotherForm from './MotherForm'
 
@@ -147,7 +147,7 @@ export default function MotherDetail() {
           {related.length > 0 ? (
             <div className="tag-row">
               {related.map((mistake) => (
-                <Link key={mistake.id} className="chip chip-primary" to={`/mistakes/${mistake.id}`}>
+                <Link key={mistake.id} className="chip chip-primary" to={detailPath('/mistakes', mistake.id)}>
                   {mistake.title.slice(0, 30)}{mistake.title.length > 30 ? '…' : ''}
                 </Link>
               ))}

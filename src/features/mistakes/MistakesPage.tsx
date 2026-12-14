@@ -7,7 +7,7 @@ import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
-import { dateKey, formatQuestionText, pluralDays, stripImagePlaceholder, uid } from '../../lib/utils'
+import { dateKey, detailPath, formatQuestionText, pluralDays, stripImagePlaceholder, uid } from '../../lib/utils'
 import { masteryChip, masteryLabel, masteryOf, type BankQuestion, type Mistake, type QuestionType } from '../../types'
 import MistakeForm from './MistakeForm'
 
@@ -258,7 +258,7 @@ export default function MistakesPage() {
               {filtered.map((item) => (
                 <div className="list-item" key={item.id}>
                   <div className="list-item-main">
-                    <Link to={`/mistakes/${item.id}`} className="item-title" style={{ display: 'block' }}>
+                    <Link to={detailPath('/mistakes', item.id)} className="item-title" style={{ display: 'block' }}>
                       {formatQuestionText(item.title).replace(/\n/g, ' ')}
                     </Link>
                     <div className="item-meta">

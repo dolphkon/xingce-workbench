@@ -13,7 +13,7 @@ import { FONT_SIZES, readFontIndex, setFontIndex } from '../../lib/fontSize'
 import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../lib/theme'
 import { useCollection } from '../../lib/hooks'
 import { readCategories } from '../../lib/categories'
-import { dateKey, formatClock, formatQuestionText } from '../../lib/utils'
+import { dateKey, detailPath, formatClock, formatQuestionText } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, type Mistake, type QuestionType } from '../../types'
 
@@ -606,7 +606,7 @@ export default function PracticePage() {
                       {result.note && <span>笔记：{result.note}</span>}
                       {result.marked && <span className="pe-foot-mark">已标记</span>}
                     </div>
-                    <Link className="pe-report-link" to={`/mistakes/${result.id}`}>查看解析与复盘 <Icon name="chevron" size={13} /></Link>
+                    <Link className="pe-report-link" to={detailPath('/mistakes', result.id)}>查看解析与复盘 <Icon name="chevron" size={13} /></Link>
                     {sketchId === result.id && (
                       <QuestionSketch questionId={result.id} active={sketchEditing} onExit={() => setSketchEditing(false)} cardPrefix="pr-q-" />
                     )}

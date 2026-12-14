@@ -4,7 +4,7 @@ import { Icon } from '../../components/ui'
 import { useCollection } from '../../lib/hooks'
 import { loadPlans, readCachedPlans } from '../../lib/plans'
 import { SYNC_EVENT } from '../../lib/sync'
-import { pluralDays } from '../../lib/utils'
+import { detailPath, pluralDays } from '../../lib/utils'
 import { masteryOf, type StudyPlan } from '../../types'
 
 export default function Dashboard() {
@@ -132,7 +132,7 @@ export default function Dashboard() {
           ) : (
             <div className="list">
               {recent.map((item) => (
-                <Link className="list-item" to={`/mistakes/${item.id}`} key={item.id}>
+                <Link className="list-item" to={detailPath('/mistakes', item.id)} key={item.id}>
                   <div className="list-item-main">
                     <div className="item-title">{item.title}</div>
                     <div className="item-meta">

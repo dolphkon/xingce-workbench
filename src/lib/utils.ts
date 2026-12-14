@@ -1,3 +1,14 @@
+/**
+ * 错题/母题详情路由：对 ID 做 URI 编码后再拼路径。
+ * 云端套卷错题的 ID 形如「2027年国考卷#118」，直接拼进 HashRouter 路由时，
+ * `#` 会被浏览器当成 URL fragment 分隔符，useParams 只能拿到截断前的残缺 ID，
+ * 导致详情页查库为空并显示「不存在或已被删除」。用 encodeURIComponent 把
+ * `#`→`%23`，react-router 匹配参数时会自动 decode 回完整 ID。
+ */
+export function detailPath(base: string, id: string): string {
+  return `${base}/${encodeURIComponent(id)}`
+}
+
 /** 本地日期转 YYYY-MM-DD */
 export function dateKey(date: Date): string {
   const y = date.getFullYear()

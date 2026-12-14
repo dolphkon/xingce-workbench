@@ -1345,7 +1345,7 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 5. **图片存储**：OCR 识别用原图（不压缩），存储用压缩图；两种 DataURL 都要保留在 `image.ts` 的逻辑里。
 6. **首帧性能**：`readCachedAll` 必须同步读 localStorage 内存镜像，否则含大图 Base64 的 JSON.parse 会阻塞首屏。
 7. **墓碑机制**：删除是写墓碑而非真删（同步需要），`clearAll` 写全量墓碑；不要绕过直接操作 IndexedDB。
-8. **HashRouter**：所有链接用 `#/path` 形式；OAuth 回调 redirectTo 必须用站点根（否则 code 落入 hash 片段读不到）。
+8. **HashRouter**：所有链接用 `#/path` 形式；OAuth 回调 redirectTo 必须用站点根（否则 code 落入 hash 片段读不到）。**动态 ID 必须 URI 编码**：云端套卷错题 ID 形如「2027年国考卷#118」，直接拼 `/mistakes/${id}` 会把 `#118` 当 fragment 截断，`useParams` 拿到残缺 ID → 详情显示「错题不存在或已被删除」。统一走 `utils.ts` 的 `detailPath(base,id)`（`encodeURIComponent`，`#`→`%23`、`/`→`%2F`），react-router v6 匹配参数时自动 decode 回完整 ID；`QuestionNavigator` 翻页同样编码。回归用例 `scripts/test-detail-path.mjs`（挂 test:refine）用真实 `matchRoutes` 锁定编码→还原闭环。
 9. **块编辑器 XSS**：所有 HTML 注入前必须 `escapeHtml` / `DOMPurify.sanitize`，URL 走 safeUrl 白名单。
 10. **Prism CDN**：代码块高亮依赖外部 CDN，离线时降级为纯文本（不影响功能）。
 11. **flowus-editor/ 是死代码**：早期原型，主站不引用，复现时可忽略。
@@ -1918,3 +1918,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **端到端验证**：本地 dev + Playwright 注入云端旧格式错题（【共用材料】【题目】混合 title），错题库正确显示：`【共用材料】【题目】`标记 0、题干干净、来源「2027国考行政执法卷（套卷练习）」正确、共 3 道；`test:refine` 全绿（官方答案 143）、`npm run build`（严格 TS）通过。
 
 **同步前提（写给使用者）**：iPad 与 Web 必须登录**同一微信账号**才会互相同步；Web 端错题库顶部状态条可直接查看/触发同步。iPad 已登录上云不影响未登录的 Web。
+
+**本轮（2026-12-14 12:4x · 同步错题详情打不开修复）**：用户反馈"题目已经同步，但详情显示『错题不存在或已被删除』"。根因：云端同步来的套卷错题 ID 形如「2027年国家公务员录用考试《行测》题（行政执法卷网友回忆版）#118」含 `#`，6 处详情链接用 `to={`/mistakes/${item.id}`}` 直接拼接，HashRouter 把 `#118` 当 URL fragment 截断，`useParams` 只拿到 `#` 前的残缺 ID，`readCachedById('mistakes', 残缺ID)` 查库为空 → 详情页误判为「不存在或已被删除」。列表用 `readCachedAll` 直接遍历不受影响，故出现"列表有、详情无"。
+1. **统一编码工具**：`src/lib/utils.ts` 新增 `detailPath(base, id)`，对 ID 做 `encodeURIComponent`（`#`→`%23`、`/`→`%2F`、中文→percent 编码）；react-router v6 匹配 `:id` 参数时自动 `decodeURIComponent` 还原为完整原始 ID（真实 `matchRoutes` 已验证）。
+2. **接入全部详情入口**（6 处）：MistakesPage、ArchivePage、Dashboard、MotherDetail、MothersPage、PracticePage 的 `<Link to>` 全部改用 `detailPath('/mistakes', id)`；`QuestionNavigator` 翻页/下拉跳题的 `navigate` 也用 `encodeURIComponent(id)`，避免翻到含 `#` 的题时再次踩坑。
+3. **不改读取层**：`db.ts` 存储/查询 key 与云端 `payload.id` 本就一致（完整含 `#`），只需修 URL 传入环节；历史残缺链接无法自动恢复，但用户从列表重新点击即可正常。
+4. **回归用例**：新增 `scripts/test-detail-path.mjs`（8 断言：含 # ID 编码/还原、普通 UUID 不变、含 / 与 # 混合还原、旧写法反证 bug），接入 `test:refine`；坑说明第 8 条补充动态 ID 必须编码的约定。
+5. **验证**：`test:refine` 全绿（含官方答案 143、detail-path 8/8）、`npm run build`（tsc 严格）通过。
