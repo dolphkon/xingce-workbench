@@ -13,7 +13,7 @@ import MistakeForm from './MistakeForm'
 
 export default function MistakesPage() {
   const { items, loading, error, refresh } = useCollection('mistakes')
-  const { available, user, ready, syncing, lastResult, lastSyncedAt, signIn, sync, subscribeApplied } = useAuth()
+  const { available, user, lastUser, sessionExpired, ready, syncing, lastResult, lastSyncedAt, signIn, sync, subscribeApplied } = useAuth()
   // 任何来源的云同步落地后（首屏同步/30s 轮询/切前台/手动同步），都主动刷新错题库列表，
   // 避免「同步在页面挂载前完成、事件已发出但列表停留在旧数据」。useCollection 自身也监听
   // SYNC_EVENT，这里再订阅一层是为确保 refresh 副作用（含 tick 触发 listAll 重读 IndexedDB）。
@@ -179,10 +179,12 @@ export default function MistakesPage() {
       {available && ready && !user && (
         <div className="notice" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ flex: 1 }}>
-            当前未登录云同步，iPad 上的套卷错题不会显示在这里。登录同一微信账号后即可自动同步。
+            {sessionExpired
+              ? `云登录已过期${lastUser?.name ? `（上次登录：${lastUser.name}）` : ''}，请重新扫码登录。本地错题与解析已保留，重新登录后会自动补同步。`
+              : '当前未登录云同步，iPad 上的套卷错题不会显示在这里。登录同一微信账号后即可自动同步。'}
           </span>
           <button className="btn btn-primary btn-sm" onClick={() => void signIn()} disabled={syncing}>
-            登录并同步
+            {sessionExpired ? '重新登录并同步' : '登录并同步'}
           </button>
         </div>
       )}

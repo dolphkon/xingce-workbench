@@ -227,17 +227,22 @@ function GithubSyncPanel() {
 }
 
 function WorkbuddySyncPanel() {
-  const { available, user, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
+  const { available, user, lastUser, sessionExpired, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
   if (!available) return null
   if (!ready) return <p className="small muted">正在检查登录状态…</p>
   if (!user) {
     return (
       <div className="sync-panel">
         <button className="btn btn-primary btn-sm" onClick={() => void signIn()} style={{ width: '100%' }}>
-          <Icon name="refresh" size={14} /> 微信扫码登录
+          <Icon name="refresh" size={14} /> {sessionExpired ? '重新扫码登录' : '微信扫码登录'}
         </button>
+        {sessionExpired && (
+          <p className="sync-note">
+            云登录已过期{lastUser?.name ? `（上次：${lastUser.name}）` : ''}，本地数据已保留，重新登录后自动补同步
+          </p>
+        )}
         {lastResult && <span className="sync-hint">{lastResult}</span>}
-        <p className="sync-note">登录后在其它设备登录同一微信账号，即可自动同步全部数据</p>
+        {!sessionExpired && <p className="sync-note">登录后在其它设备登录同一微信账号，即可自动同步全部数据</p>}
       </div>
     )
   }
