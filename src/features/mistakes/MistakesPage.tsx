@@ -5,6 +5,7 @@ import { readCachedById, remove } from '../../lib/db'
 import { readCategories } from '../../lib/categories'
 import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
+import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
 import { dateKey, formatQuestionText, pluralDays, stripImagePlaceholder, uid } from '../../lib/utils'
 import { masteryChip, masteryLabel, masteryOf, type BankQuestion, type Mistake, type QuestionType } from '../../types'
@@ -12,6 +13,13 @@ import MistakeForm from './MistakeForm'
 
 export default function MistakesPage() {
   const { items, loading, error, refresh } = useCollection('mistakes')
+  const { user, ready, sync } = useAuth()
+  // 进入错题库即主动拉取一次云端（iPad 等端上云的套卷错题第一时间可见），
+  // 与全局 30s 轮询互补；sync 内部有 syncingRef 防重，不会与自动同步重复请求。
+  useEffect(() => {
+    if (ready && user) void sync()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, user])
   const mothers = useCollection('mothers')
   const [searchParams, setSearchParams] = useSearchParams()
   // 从题库管理推送过来的题目：读取后打开预填表单，并从 URL 移除参数避免重复触发

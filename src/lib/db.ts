@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { notifySync } from './syncHook'
 import { currentOwner } from './owner'
+import { normalizeMistakePayload } from './mistakeNormalize'
 import type {
   BackupData, BankQuestion, KnowledgeDoc, KnowledgeFolder, Mistake, MotherQuestion, Paper,
   PracticeRecord, QuestionCategory, StudyPlan,
@@ -166,16 +167,23 @@ function stateOf<K extends StoreName>(store: K): CacheState<K> {
 }
 
 /** 同步读取集合：页面首帧即可渲染，不等待 IndexedDB */
+/** 错题读取归一化：iPad 同步来的旧错题 title 混着【共用材料】…【题目】…，拆分到 material/title */
+function normalizeOnRead<K extends StoreName>(store: K, item: EntityMap[K]): EntityMap[K] {
+  if (store !== 'mistakes') return item
+  return normalizeMistakePayload(item as unknown as Mistake) as unknown as EntityMap[K]
+}
+
 export function readCachedAll<K extends StoreName>(store: K): EntityMap[K][] {
   const state = stateOf(store)
-  return state.items.filter((item) => !state.deleted.has(item.id))
+  return state.items.filter((item) => !state.deleted.has(item.id)).map((item) => normalizeOnRead(store, item))
 }
 
 /** 同步读取单条：详情页首帧即可渲染 */
 export function readCachedById<K extends StoreName>(store: K, id: string): EntityMap[K] | undefined {
   const state = stateOf(store)
   if (state.deleted.has(id)) return undefined
-  return state.items.find((item) => item.id === id)
+  const item = state.items.find((item) => item.id === id)
+  return item ? normalizeOnRead(store, item) : undefined
 }
 
 /**
@@ -296,7 +304,9 @@ export async function listAll<K extends StoreName>(store: K): Promise<EntityMap[
     if (cachedLite && !remoteLite) return
     if ((item.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) map.set(item.id, item)
   })
-  const result = Array.from(map.values()).filter((item) => !stateOf(store).deleted.has(item.id))
+  const result: EntityMap[K][] = Array.from(map.values())
+    .filter((item) => !stateOf(store).deleted.has(item.id))
+    .map((item) => normalizeOnRead(store, item))
   // 数据库未返回数据时缓存本身就是结果，避免重复序列化大对象（含图片）
   if (remote.length === 0) {
     const current = readCachedAll(store)
@@ -318,10 +328,10 @@ export async function getById<K extends StoreName>(store: K, id: string): Promis
   if (cached && (!remote || (cached.updatedAt ?? 0) >= (remote.updatedAt ?? 0))) {
     const cachedLite = Boolean((cached as { cacheLite?: boolean }).cacheLite)
     const remoteLite = Boolean((remote as { cacheLite?: boolean } | undefined)?.cacheLite)
-    if (remote && cachedLite && !remoteLite) return remote
-    return cached
+    if (remote && cachedLite && !remoteLite) return normalizeOnRead(store, remote)
+    return normalizeOnRead(store, cached)
   }
-  return remote
+  return remote ? normalizeOnRead(store, remote) : remote
 }
 
 /** 同步写缓存并立即返回；IndexedDB 写入在后台进行 */
