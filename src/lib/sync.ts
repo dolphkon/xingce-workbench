@@ -21,6 +21,32 @@ interface CloudRow {
   deleted: boolean
 }
 
+/**
+ * 统一提取云同步错误文案。
+ * 云 SDK 抛的是归一化 CloudError / PostgREST 错误（普通对象，非 Error 实例），
+ * 旧代码 `err instanceof Error ? err.message : '同步失败，请稍后重试'` 会把真实原因
+ * （如 RLS 拒绝、超时、字段冲突）全部吞掉，用户只看到无意义的兜底文案、无法自助排查。
+ * 这里按 Error → CloudError(message,kind,code) → PostgrestError(message,hint) → 字符串
+ * 逐层提取，并在控制台打印完整 cause 供深度排查。
+ */
+export function describeSyncError(err: unknown): string {
+  if (err == null) return '同步失败（无错误信息）'
+  if (typeof err === 'string') return err
+  if (err instanceof Error && err.message) return err.message
+  if (typeof err === 'object') {
+    const e = err as Record<string, unknown>
+    const message = typeof e.message === 'string' && e.message ? e.message : ''
+    const hint = typeof e.hint === 'string' && e.hint ? e.hint : ''
+    const code = typeof e.code === 'string' && e.code ? e.code : ''
+    const kind = typeof e.kind === 'string' && e.kind ? e.kind : ''
+    const detail = message || (typeof e.error_description === 'string' ? e.error_description : '')
+    if (detail) return [detail, hint, code && `错误码 ${code}`, kind && `类型 ${kind}`].filter(Boolean).join(' · ')
+    // 有 cause 但无 message：递归提取，最多一层避免环
+    if ('cause' in e && e.cause && e.cause !== err) return describeSyncError(e.cause)
+  }
+  try { return `同步失败：${JSON.stringify(err)}` } catch { return '同步失败，请稍后重试' }
+}
+
 function currentUser(session: { user: { id: string; name?: string } } | null | undefined): SyncUser | null {
   if (!session?.user?.id) return null
   return { id: session.user.id, name: session.user.name || '用户' }
@@ -149,18 +175,51 @@ export async function syncNow(): Promise<{ ok: boolean; message: string; pushed:
     if (applies.length) emitSyncApplied()
     return { ok: true, message: `同步完成：上传 ${pushes.length} 项，下载 ${pulled} 项`, pushed: pushes.length, pulled }
   } catch (err) {
-    const message = err instanceof Error ? err.message : '同步失败，请稍后重试'
+    const message = describeSyncError(err)
+    // 完整错误（含 cause / hint / code）打到控制台，便于定位 RLS、超时、字段冲突等真实原因
+    console.error('[云同步] syncNow 失败：', err)
     return { ok: false, message, pushed: 0, pulled: 0 }
   }
 }
 
 /** 单条数据写入后的即时上云推送（失败静默，定时同步会兜底） */
+type PendingPush = { store: string; id: string; payload: Record<string, unknown>; updatedAt: number; deleted: boolean }
+const PENDING_PUSH_KEY = 'xingce-pending-push-v1'
 let pushTimer: number | null = null
-const pendingPushes = new Map<string, { store: string; id: string; payload: Record<string, unknown>; updatedAt: number; deleted: boolean }>()
+const pendingPushes = new Map<string, PendingPush>()
+
+/** 待推送队列落盘：未登录 / 刷新页面都不丢，登录后自动补推（根治跨设备编辑丢失） */
+function persistPending(): void {
+  try {
+    window.localStorage.setItem(PENDING_PUSH_KEY, JSON.stringify(Array.from(pendingPushes.values())))
+  } catch {
+    // 配额不足时忽略：内存队列仍在，本次会话内仍可冲刷
+  }
+}
+
+/** 模块加载时从磁盘恢复未推送项（上一会话未登录期间产生的编辑） */
+function restorePending(): void {
+  try {
+    const raw = window.localStorage.getItem(PENDING_PUSH_KEY)
+    if (!raw) return
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return
+    parsed.forEach((item) => {
+      if (item && typeof item === 'object' && typeof item.store === 'string' && typeof item.id === 'string') {
+        const p = item as PendingPush
+        pendingPushes.set(`${p.store}:${p.id}`, p)
+      }
+    })
+  } catch {
+    // 损坏数据忽略，不影响本次会话
+  }
+}
+restorePending()
 
 export function queuePush(store: string, id: string, payload: Record<string, unknown> | null, updatedAt: number): void {
   if (!CLOUD_AVAILABLE) return
   pendingPushes.set(`${store}:${id}`, { store, id, payload: payload ?? {}, updatedAt, deleted: !payload })
+  persistPending()
   if (pushTimer != null) window.clearTimeout(pushTimer)
   pushTimer = window.setTimeout(() => void flushPushes(), 700)
 }
@@ -179,20 +238,26 @@ async function flushPushes(): Promise<void> {
   if (!cloudPromise) return
   const cloud = await cloudPromise
   const { data: session } = await cloud.auth.getSession()
+  // 未登录不推送也不清除：队列已落盘，等登录后由 onAuthStateChange / sync 触发补推
   if (!session) return
   const items = Array.from(pendingPushes.values())
-  pendingPushes.clear()
   try {
-    await cloud.database.from('workbench_items').upsert(items.map((item) => ({
+    const upsert = await cloud.database.from('workbench_items').upsert(items.map((item) => ({
       store: item.store,
       item_id: item.id,
       payload: item.payload,
       updated_at: item.updatedAt,
       deleted: item.deleted,
     })) as never)
-  } catch {
-    // 网络失败不丢数据：放回队列，等待下次触发
-    items.forEach((item) => pendingPushes.set(`${item.store}:${item.id}`, item))
+    if (upsert.error) throw upsert.error
+    // 仅在服务端确认成功后移除已推送项（按 key 精确删除，避免并发写入的新项被误清）
+    items.forEach((item) => {
+      if (pendingPushes.get(`${item.store}:${item.id}`) === item) pendingPushes.delete(`${item.store}:${item.id}`)
+    })
+    persistPending()
+  } catch (err) {
+    // 网络/服务端失败不丢数据：队列仍在内存且已落盘，等待下次触发重试
+    console.warn('[云同步] 即时推送失败，已保留待推送队列：', describeSyncError(err))
   }
 }
 

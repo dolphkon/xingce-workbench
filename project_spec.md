@@ -887,6 +887,9 @@ font-family: -apple-system, "PingFang SC", ...
 - 云表 `workbench_items`：`store / item_id / payload / updated_at / deleted`，`owner_id` 由服务端注入做身份隔离。
 - `syncNow()`：select 云端 → 组装 remote Map → `collectLocal()` → `mergeStores()` → `applyLocal(applies)`（pauseSync 期间）→ 分块 40 条 upsert → `emitSyncApplied()`。
 - `queuePush`/`flushPushes`：单条写入 700ms 防抖批量 upsert，失败放回队列。`flushPendingNow()` 供网络恢复 / 页面离开时立即冲刷队列（fire-and-forget）。
+- **【2026-12-14 跨设备不同步修复】**：
+  - **错误文案可见化**：云 SDK 抛的是归一化 `CloudError`/PostgrestError（普通对象，非 `Error` 实例），旧 `syncNow` catch 的 `err instanceof Error ? ... : '同步失败，请稍后重试'` 把 RLS 拒绝/超时/超时等真实原因全吞成兜底文案。新增导出 `describeSyncError(err)`（按 Error → CloudError(message/kind/code) → PostgrestError(message/hint/code) → error_description → cause 递归 → JSON 逐层提取），catch 用它在 UI 显示可读原因并 `console.error` 打印完整对象（含 hint/cause）。错误不再是黑盒。
+  - **待推送队列持久化**：旧 `pendingPushes` 只在内存，未登录设备（`flushPushes` 无 session 直接 return）编辑的解析在刷新页面后丢失、登录后也不会补推——这是「一台设备写好的解析到另一台没变化」的直接根因。改为入队即写 `localStorage[xingce-pending-push-v1]`（`persistPending`），模块加载 `restorePending` 恢复；仅在服务端 upsert 确认成功后按 key 精确删除已推项并回写磁盘；未登录/网络失败保留队列等登录后补推。登录触发面（onAuthStateChange/syncNow）经 `collectLocal` 读 IndexedDB 天然覆盖补推。新增 `scripts/test-sync-error.mjs`（7 断言）+ `scripts/test-sync-queue.mjs`（3 断言）接入 `test:refine`。
 - **多设备自动同步（2026-12-12）**：`auth.tsx` 自动同步触发面 = 登录后首次拉取 + 30s 轮询 + 切回前台 `visibilitychange` + 窗口 `focus` + 网络恢复 `online` + 登录态变化 `onAuthStateChange`（另一标签页新登录立即拉取）；focus/visibility 1s 节流防重复，online/轮询强制穿透。网络恢复与 `pagehide` 前调 `flushPendingNow()` 把防抖队列尽快上云，避免换设备读到旧数据。`AuthState` 新增 `lastSyncedAt`，设置面板「账户」区显示「自动同步已开启 · 上次 HH:MM」绿点状态；换设备登录同一微信账号即自动保持一致。合并算法 `mergeStores` 按 updatedAt 取新 + 删除优先，新设备空库只会拉取不会覆盖云端。验证：`test:refine` 全通过、`npm run build`（tsc 严格）通过。
 
 ### 12.2 iPad 端并入 Web 域名，共用同一份错题库云数据（2026-12-11）
@@ -1942,3 +1945,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **对答案模式选项可复制**：`MistakeDetail` 选项在 `revealed` 时从 `<button disabled>` 改为 `<div>`（button 文字浏览器默认不可选中），保留相同样式类名与答案标记；做题模式仍是 button 可点击。E2E 验证 `getSelection` 能选中「7.4」。
 4. **沉浸式做题**：做题阶段（!revealed）隐藏「查看答案」按钮/提示、整张「复盘信息」卡片、以及考点/正确率/来源/标签 chip；作答后自动揭示答案与解析并恢复全部信息。E2E 验证做题态 DOM 无这些元素、作答后正常出现。
 5. **验证**：`test:refine` 全绿（含材料回填 7/7）、`npm run build`（严格 TS）通过；Playwright 注入云端形态空材料错题，确认材料卡 2 图、做题态无干扰元素、对答案态选项 DIV 文字可选中，零 JS 错误。
+
+**本轮（2026-12-14 18:5x · 跨 Web 设备数据不同步修复）**：用户反馈不同 Web 设备数据不同步——一台设备写好的解析到另一台没变化，截图同时出现「当前未登录云同步」与「同步失败，请稍后重试」。诊断：①云端 `workbench_items` 共 505 行/2.5MB（体积正常）、RLS 四条 owner 隔离策略完好、`UNIQUE(owner_id,store,item_id)` 存在、iPad 能写入证明链路通；②云端题目 #49 的 analysis 正是用户写的解析，但 `updated_at` 仍停在 12-13 批量导入时间 → **用户今天的编辑从未上云**；③根因一是设备处于未登录态（`queuePush` 落内存队列、`flushPushes` 无 session 直接 return，刷新即丢），二是同步失败被 `err instanceof Error` 吞成兜底文案（SDK 抛的是普通对象 `CloudError`），用户无从排查。
+1. **错误可见化**（`src/lib/sync.ts`）：新增导出 `describeSyncError`，逐层提取 Error/CloudError/PostgrestError/OAuth/cause/JSON 文案；`syncNow` catch 与 `flushPushes` 均用它，UI 显示真实原因、console 打印完整对象。
+2. **队列持久化**（`src/lib/sync.ts`）：`pendingPushes` 入队即写 `localStorage[xingce-pending-push-v1]`（`persistPending`），模块加载 `restorePending` 恢复；upsert 成功后按 key 精确删除已推项并回写；未登录/失败保留待登录后补推。
+3. **验证**：新增 `test-sync-error.mjs`（7/7）+ `test-sync-queue.mjs`（3/3）接入 `test:refine` 全绿（16/16）；`npm run build`（严格 TS）通过；本地错题库页浏览器渲染无 JS 错误。
