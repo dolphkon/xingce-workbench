@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Icon } from '../../components/ui'
 import QuestionStem from '../../components/QuestionStem'
-import QuestionMaterial from '../../components/QuestionMaterial'
+import QuestionMaterial, { stemImagesOf } from '../../components/QuestionMaterial'
 import QuestionSketch from './QuestionSketch'
 import { put } from '../../lib/db'
 import {
@@ -583,7 +583,7 @@ export default function PracticePage() {
                       </span>
                     </div>
                     {item && <QuestionMaterial item={item} className="pr-q-text" />}
-                    <QuestionStem text={result.title} answer={result.answer} images={item?.images ?? []} altPrefix="题目图片" className="pr-q-text" />
+                    <QuestionStem text={result.title} answer={result.answer} images={item ? stemImagesOf(item) : []} altPrefix="题目图片" className="pr-q-text" />
                     {options.length > 0 && (
                       <div className="pe-options">
                         {options.map((option) => (
@@ -674,7 +674,7 @@ export default function PracticePage() {
                 </span>
               </div>
               <QuestionMaterial item={item} className="pe-q-text" />
-              <QuestionStem text={item.title} answer={item.answer} images={item.images} altPrefix="题目图片" className="pe-q-text" />
+              <QuestionStem text={item.title} answer={item.answer} images={stemImagesOf(item)} altPrefix="题目图片" className="pe-q-text" />
               {options.length > 0 ? (
                 <div className="pe-options">
                   {options.map((option) => (

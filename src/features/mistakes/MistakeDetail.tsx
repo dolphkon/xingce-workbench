@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { QuestionNavigator } from '../../components/QuestionNavigator'
 import QuestionStem from '../../components/QuestionStem'
-import QuestionMaterial from '../../components/QuestionMaterial'
+import QuestionMaterial, { stemImagesOf } from '../../components/QuestionMaterial'
 import { getById, put, readCachedById, remove } from '../../lib/db'
 import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
@@ -176,7 +176,7 @@ export default function MistakeDetail() {
         </div>
         <div className="card-body">
           <QuestionMaterial item={item} />
-          <QuestionStem text={item.title} answer={item.answer} images={item.images} altPrefix="题目图片" />
+          <QuestionStem text={item.title} answer={item.answer} images={stemImagesOf(item)} altPrefix="题目图片" />
 
           {visibleOptions.length > 0 ? (
             <div className="option-list">

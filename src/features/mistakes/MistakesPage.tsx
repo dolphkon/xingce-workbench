@@ -35,7 +35,11 @@ export default function MistakesPage() {
     if (q) {
       const now = Date.now()
       // 关键：按编辑器里缩放后的显示宽度重绘图片，避免大图 dataURL 在详情里撑满失衡
-      void extractImagesAtDisplaySize(q.materialHtml || '').then((materialImages) => {
+      void extractImagesAtDisplaySize(q.materialHtml || '').then((extractedImages) => {
+        // 资料分析的材料是共用图表，题库里挂在 images 上：无 materialHtml 图时把 images 转存为材料图，
+        // 与在线刷题 practiceSession 的约定一致，避免详情/刷题页把材料图当题干图、且不显示材料。
+        const isMaterialQuestion = q.module === '资料分析'
+        const materialImages = isMaterialQuestion && !extractedImages.length ? q.images.slice() : extractedImages
         setBankInitial({
           id: uid(),
           // 材料与图片单独落字段，题干只保留 stem，避免详情/刷题页材料重复显示
@@ -47,13 +51,13 @@ export default function MistakesPage() {
           module: q.module,
           material: q.material,
           materialHtml: q.materialHtml,
-          materialImages: materialImages,
+          materialImages,
           options: q.options,
           answer: q.answer,
           userAnswer: '',
           analysis: q.analysis,
           tags: [],
-          images: q.images.slice(),
+          images: isMaterialQuestion && !extractedImages.length ? [] : q.images.slice(),
           createdAt: now,
           updatedAt: now,
           reviewCount: 0,

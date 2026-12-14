@@ -782,7 +782,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 
 - **MistakesPage.tsx**：模块 tab + 关键词/题型/正确率/日期多维筛选；只显示未掌握题；chip 展示状态/模块/题型/正确率/图片数/练习次数/标签。**2026-12-14 列表改版**：① 隐藏「来源 / 答案 / 当时选」三类 chip（搜索仍可按来源匹配，详情页不受影响）；② 录入时间由相对时间（今天/N 天前）改为 `utils.formatFullDateTime` 输出的 `YYYY-MM-DD HH:mm:ss` 完整时间；③ 列表分页每页 20 条，复用题库后台 `.bank-pagination`（上一页 / 下一页 + 「第 X / Y 页 · 共 N 题」），筛选条件变化自动回第 1 页，触屏横向滑动亦可翻页；④ **同日进一步精简**：`item-meta` 每行只保留「掌握状态 chip + 模块 chip + 完整录入时间」，移除题型 / 正确率 / 图片数 / 已练次数 / 标签 chip，追求干净简洁（这些字段仍在数据层与详情页保留，仅不在列表展示）。
 - **MistakeForm.tsx**：排版与题库后台 `BankForm` 对齐——① 共有区：类别 + 模块（两列）→ 材料富文本（`RichTextEditor`）→ 题干（失焦自动 `formatQuestionText`）→ 选项（`SymbolPicker` 插入序号）→ 正确答案 + 来源 → 解析 → 图片（最多 8 张，支持 Ctrl/⌘+V 粘贴自动 OCR）；② `.form-section-divider`「错题库补充信息」区：复盘状态、三级分类/关联母题/指定母题、我的答案、自评正确率、标签。**保存时自动同步题库后台**：新建/编辑都写 `bank` store，通过 `mistake.bankId` 关联原记录，编辑时保留题库记录 `createdAt`，从题库推送过来的题带原 `bankId` 直接更新原记录。
-- **MistakeDetail.tsx**：做题模式（默认隐藏答案/解析）、作答累计 reviewCount/correctCount、归档库里答错自动移回错题库并置掌握度为「掌握中」、「移入归档库」、QuestionNavigator 翻页、关联母题列表。
+- **MistakeDetail.tsx**：做题模式（默认隐藏答案/解析）、作答累计 reviewCount/correctCount、归档库里答错自动移回错题库并置掌握度为「掌握中」、「移入归档库」、QuestionNavigator 翻页、关联母题列表。**2026-12-14 资料分析材料修复**：题干上方渲染 `QuestionMaterial`（共用文字/富文本材料 + 图表），题干区图片改用 `stemImagesOf(item)`，历史数据挂在 `images` 上的材料图不再遗漏也不重复。
 - **ArchivePage.tsx**：归档库（原掌握库，功能一致），掌握度='已掌握'的题目，移回错题库（置为「掌握中」）/编辑/彻底删除；编辑时把掌握度改非「已掌握」保存后自动回到错题库。
 - **PracticePage.tsx**（746 行）：专项刷题——筛选（时间/模块/题型/正确率/题量 10/20/50/全部），答题过程不即时显示对错，交卷统一判分；本轮进度存 sessionStorage；计时/暂停/标记/笔记/草稿；答题卡；报告页含难度系数（`10 - 平均正确率/20`，限制 1~5）、分模块统计、每题答案醒目标注、Markdown 报告下载。
 - **QuestionSketch.tsx**：手写草稿覆盖锚点题 + 前后各一题（共三题卡片区），笔迹按题 id 存 `sessionStorage[xingce-sketch-v1-<id>]`（PNG），20 步撤销，红黑蓝/擦除。
@@ -802,6 +802,7 @@ Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / �
 - **Layout.tsx**（411 行）：顶部导航（粉笔风 `.topbar/.topnav`，6 项，右侧仅设置按钮）；`GithubConfigModal`（粘贴 Fine-grained PAT → 自动识别用户/建私有仓库/建 data 分支）；`GithubSyncPanel`；`WorkbuddySyncPanel`（微信扫码，仅 CLOUD_AVAILABLE 显示）；`AppearanceSettings`（主题日/夜 + 三档字号）；`SettingsPanel`（快捷入口 + 外观 + 账户 + 数据管理 + GitHub 五区）。`TopbarSync` 2026-12-02 晚移除，同步统一走设置面板。
 - **QuestionNavigator / QuestionImages / ImageLightbox**：翻页导航；图片题干下方从左到右横排（`flex-wrap`）、与题干文字左对齐，`object-fit: contain` 完整显示（不裁切图形推理选项）+ 灯箱（缩放/下载/Esc）。
 - **QuestionStem**：题干统一展示——两列网格 `grid-template-columns: auto minmax(0,1fr)`：左列类别标签（`.stem-category` 单选题蓝 / `.stem-category-multi` 多选题橙），右列题干文字 + 图片（`.stem-images`），因此图片落在类别标签右侧并与题干文字同起点；类别取 `questionCategory(answer)` 或显式 `category`。供 MistakeDetail、PracticePage（做题/报告）、PaperExamRunner（做题/报告）、MotherDetail 复用，图片由 `images` prop 直接传入，不再单独渲染。
+- **QuestionMaterial**：错题库资料分析材料卡，题干上方展示共用材料（纯文本 / DOMPurify 清洗后的富文本 + 图表），图表用 `.pe-material-images` 撑满宽度完整显示。**2026-12-14 新增 `materialImagesOf(item)` / `stemImagesOf(item)`**：资料分析题材料图优先取 `materialImages`，为空时兜底取 `images`（兼容从题库后台直接录入及历史错题把材料图挂题干字段的数据）；题干图在材料图来自 `images` 兜底时返回空数组，避免同一批图在材料卡和题干区重复渲染。MistakeDetail、PracticePage（做题+报告）三处题干图统一改用 `stemImagesOf`。
 
 ---
 
@@ -1926,3 +1927,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **不改读取层**：`db.ts` 存储/查询 key 与云端 `payload.id` 本就一致（完整含 `#`），只需修 URL 传入环节；历史残缺链接无法自动恢复，但用户从列表重新点击即可正常。
 4. **回归用例**：新增 `scripts/test-detail-path.mjs`（10 断言：含 # ID 编码/还原、普通 UUID 不变、含 / 与 # 混合还原、旧写法反证 bug、完整 ID 能查库/截断 ID 查不到），接入 `test:refine`；坑说明第 8 条补充动态 ID 必须编码的约定。
 5. **验证**：`test:refine` 全绿（含官方答案 143、detail-path 10/10）、`npm run build`（tsc 严格）通过；线上 entry chunk `index-DDb_dJ8A.js` 含编码特征且与本地 webroot 一致。
+
+**本轮（2026-12-14 13:4x · Web 错题库资料分析材料不显示修复）**：用户截图反馈错题详情（如 2027 国考「电动汽车充电设施」资料分析题）只有题干/选项，看不到材料图表。根因：官方题库 `officialBank.json` 里资料分析题 `material` 为空、共用材料图表存在 `images`（base64），在线刷题流程 `practiceSession.ts` 已有约定把 `images` 转存 `materialImages`，但从题库后台推送录入（`MistakesPage` 的 `fromBank` 分支）和历史错题仍把材料图挂在题干 `images` 上，`QuestionMaterial` 判 `materialImages` 为空直接返回 null，导致材料区完全不渲染。
+1. **材料图兜底识别**（`src/components/QuestionMaterial.tsx`）：导出 `materialImagesOf(item)`（优先 `materialImages`，空时对资料分析题兜底取 `images`）与 `stemImagesOf(item)`（材料图来自 `images` 兜底时题干图返回空，避免重复渲染）；组件内部改用 `materialImagesOf`，图表容器由 `question-images-section` 改为 `.pe-material-images`，与在线刷题材料卡一致撑满宽度显示。
+2. **三处调用点去重**：`MistakeDetail.tsx`（详情）、`PracticePage.tsx`（做题报告页 2 处）的 `QuestionStem images` 统一改用 `stemImagesOf(item)`。
+3. **导入层对齐**（`MistakesPage.tsx`）：题库推送录入时，资料分析题若 `materialHtml` 无内嵌图则把 `q.images` 转存 `materialImages`、`images` 置空，与 `practiceSession` 同口径；新录入题从源头字段归位。
+4. **验证**：Playwright 注入历史结构资料分析错题（真实题库 201KB 图表、材料图挂 `images`），确认材料卡 2 张图在题干上方、宽度 1088px（容器 1130px）、题干区零重复图、无 JS 错误；`test:refine` + `npm run build`（严格 TS）全绿。本修复对已存在的历史错题（无需重新录入）即时生效。
