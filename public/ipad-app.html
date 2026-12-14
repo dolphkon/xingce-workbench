@@ -658,7 +658,7 @@
   .exam-option .k { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%; border: 1.5px solid var(--border); background: var(--surface); display: grid; place-items: center; font-size: 1em; font-weight: 600; color: var(--muted); }
   .exam-option.selected .k { background: var(--primary); border-color: var(--primary); color: #fff; }
   .exam-option.selected > span:last-child { font-weight: 600; }
-  .exam-option { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .exam-option { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .exam-option.excluded > span:last-child { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(139,149,165,.55); }
   .exam-option.excluded .k { color: var(--muted); background: var(--soft); border-color: var(--border); position: relative; overflow: hidden; }
   .exam-option.excluded .k::after { content: ''; position: absolute; left: -8px; right: -8px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
@@ -4288,30 +4288,39 @@
   function xcBoot() { if (xcBooted) return; xcBooted = true; xcInitCloud() }
   window.__xcOnSdkReady = xcBoot
   if (typeof window.WorkBuddyCloud !== 'undefined') xcBoot()
-  // 长按排除选项（粉笔同款）：500ms 触发排除/恢复；滚动或抬起取消
-  var lpTimer = null, lpXY = null
+  // 长按排除选项（粉笔同款）：仅触摸且按住 550ms、无位移才触发；鼠标点击不触发
+  // 旧实现每次 pointerdown 都挂 500ms 定时器，且触发后设 __lpSuppress 抑制后续 400ms 点击，
+  // iPad 上手指轻按稍久/点击冒泡稍慢即被判成长按，导致普通点选被吞、要再点一次才选中（卡顿/无反应）。
+  var lpTimer = null, lpXY = null, lpFiredAt = 0
   function lpClear() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null } }
   document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse') return
     var t = e.target.closest('[data-pick]')
     if (!t) return
     lpXY = [e.clientX, e.clientY]
     lpClear()
     lpTimer = setTimeout(function () {
       lpTimer = null
+      lpFiredAt = Date.now()
       var lq = parseInt(t.dataset.qi, 10), ll = t.dataset.pick
       var lex = runnerState.excluded[lq] || []
       runnerState.excluded[lq] = lex.indexOf(ll) >= 0 ? lex.filter(function (x) { return x !== ll }) : lex.concat([ll])
       if (runnerState.picked[lq] === ll) delete runnerState.picked[lq]
-      window.__lpSuppress = true
-      setTimeout(function () { window.__lpSuppress = false }, 400)
       refreshPickUI(lq)
-    }, 500)
+    }, 550)
   }, true)
   document.addEventListener('pointermove', function (e) {
     if (lpTimer && lpXY && (Math.abs(e.clientX - lpXY[0]) > 10 || Math.abs(e.clientY - lpXY[1]) > 10)) lpClear()
   }, true)
   document.addEventListener('pointerup', lpClear, true)
   document.addEventListener('pointercancel', lpClear, true)
+  // 只有「长按刚发生」才吞掉紧随的 click（排除本身就是操作结果）；一次性消费，绝不影响之后的正常点选
+  function lpShouldSuppressClick() {
+    if (!lpFiredAt) return false
+    var recent = (Date.now() - lpFiredAt) < 700
+    lpFiredAt = 0
+    return recent
+  }
   document.addEventListener('contextmenu', function (e) {
     if (e.target.closest('[data-pick]')) e.preventDefault()
   })
@@ -4430,7 +4439,7 @@
     if (qi) { scrollToQuestion(parseInt(qi.dataset.qindex, 10)); return }
     var pick = e.target.closest('[data-pick]')
     if (pick) {
-      if (window.__lpSuppress) { window.__lpSuppress = false; return }
+      if (lpShouldSuppressClick()) return
       var pq = parseInt(pick.dataset.qi, 10), pl = pick.dataset.pick
       var pex = runnerState.excluded[pq] || []
       if (pex.indexOf(pl) >= 0) {
@@ -4736,13 +4745,19 @@
   function qsIsToolTarget(t) {
     return !!(t && t.closest && (t.closest('#qsTools') || t.closest('.qs-tools')))
   }
+  // 只有全屏画布真正显示时才拦截：sketchId 异常残留但画布已隐藏时不能吞掉刷题选项点击
+  function qsIsBlocking() {
+    if (runnerState.sketchId === null) return false
+    var layer = document.getElementById('qsFullLayer')
+    return !!(layer && layer.classList.contains('show'))
+  }
   document.addEventListener('touchstart', function (e) {
-    if (runnerState.sketchId === null) return
+    if (!qsIsBlocking()) return
     if (qsIsToolTarget(e.target)) return
     e.preventDefault()
   }, { passive: false })
   document.addEventListener('touchmove', function (e) {
-    if (runnerState.sketchId === null) return
+    if (!qsIsBlocking()) return
     if (qsIsToolTarget(e.target)) return
     e.preventDefault()
   }, { passive: false })
