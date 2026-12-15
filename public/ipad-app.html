@@ -317,22 +317,18 @@
   .eb-vtabs button { border: 0; background: transparent; color: hsl(var(--eb-fg) / .6); border-radius: 8px; padding: 7px 13px; font-size: .875em; font-weight: 600; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; }
   .eb-vtabs button.on { background: hsl(var(--eb-card)); color: hsl(var(--eb-primary)); box-shadow: 0 1px 4px rgba(15,23,42,.1); }
   .eb-vtabs .eb-num { font-size: .875em; opacity: .7; }
-  /* 错题库列表：粉笔风，白底无阴影无描边；材料与题干靠字号/间距分层，不靠底色块 */
-  .eb-list { border: 0; border-radius: 0; background: transparent; overflow: visible; }
-  .eb-row { border-bottom: 1px solid hsl(var(--eb-border) / .7); }
+  .eb-list { border: 1px solid hsl(var(--eb-border)); border-radius: 13px; background: hsl(var(--eb-card)); overflow: hidden; }
+  .eb-row { border-bottom: 1px solid hsl(var(--eb-border)); }
   .eb-row:last-child { border-bottom: 0; }
-  .eb-row.eb-static { display: flex; gap: 11px; align-items: flex-start; padding: 14px 6px; cursor: default; }
+  .eb-row.eb-static { display: flex; gap: 11px; align-items: flex-start; padding: 12px 14px; cursor: default; }
   .eb-static .eb-stage { background: hsl(var(--eb-primary)); color: #fff; }
   .eb-static.eb-done .eb-stage { background: hsl(var(--eb-success)); }
-  /* 材料完整显示：白底、顶格、逐段留白，与 Web/做题页 materialParagraphHtml 同口径 */
-  .eb-material { font-size: .875em; line-height: 1.8; color: hsl(var(--eb-fg) / .8); background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 9px; margin: 0 0 9px; text-indent: 0; }
-  .eb-material p { margin: 0 0 8px; text-indent: 0; }
-  .eb-material p:last-child { margin-bottom: 0; }
+  .eb-static .embed { font-size: .75em; line-height: 1.55; color: hsl(var(--eb-fg) / .58); background: hsl(var(--eb-muted) / .7); border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; }
   .eb-static .eb-src { font-size: .75em; line-height: 1.5; color: hsl(var(--eb-fg) / .5); margin-top: 6px; }
   .eb-static .eb-src b { color: hsl(var(--eb-fg) / .62); font-weight: 600; }
-  .eb-opts-plain { display: grid; gap: 3px; margin: 8px 0 2px; }
-  .eb-optline { display: flex; gap: 9px; align-items: flex-start; border: 0; border-radius: 0; padding: 3px 0; font-size: .8125em; line-height: 1.6; color: hsl(var(--eb-fg) / .82); background: transparent; }
-  .eb-optline .l { width: 18px; height: 18px; border-radius: 5px; background: hsl(var(--eb-muted)); color: hsl(var(--eb-fg) / .55); display: grid; place-items: center; font-size: .8125em; font-weight: 700; flex: none; }
+  .eb-opts-plain { display: grid; gap: 5px; margin: 8px 0 1px; }
+  .eb-optline { display: flex; gap: 8px; align-items: flex-start; border: 1px solid hsl(var(--eb-border)); border-radius: 8px; padding: 6px 9px; font-size: .8125em; line-height: 1.5; color: hsl(var(--eb-fg) / .78); background: hsl(var(--eb-muted) / .45); }
+  .eb-optline .l { width: 20px; height: 20px; border-radius: 6px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); display: grid; place-items: center; font-size: .875em; font-weight: 800; flex: none; }
   .eb-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 0 14px; }
   .eb-pager button { border: 1px solid hsl(var(--eb-border)); background: hsl(var(--eb-card)); color: hsl(var(--eb-primary)); border-radius: 8px; padding: 6px 14px; font-size: .8125em; font-weight: 600; cursor: pointer; font-family: inherit; }
   .eb-pager button:disabled { color: hsl(var(--eb-fg) / .3); cursor: not-allowed; }
@@ -385,16 +381,12 @@
   .eb-rowhead:focus-visible { outline: 2px solid hsl(var(--eb-primary)); outline-offset: -2px; }
   .eb-stage { width: 34px; height: 28px; border-radius: 7px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); display: grid; place-items: center; font-size: .8125em; font-weight: 800; flex: none; font-variant-numeric: tabular-nums; }
   .eb-rowbody { flex: 1; min-width: 0; }
-  .eb-rowbody .q { font-size: .9375em; font-weight: 650; line-height: 1.7; display: block; color: hsl(var(--eb-fg)); }
+  .eb-rowbody .q { font-size: .875em; font-weight: 600; line-height: 1.5; display: block; }
   .eb-rowbody .m { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; }
   .eb-rowside { text-align: right; flex: none; min-width: 64px; }
   .eb-rowside .due { font-size: .8125em; color: hsl(var(--eb-fg) / .5); display: block; }
   .eb-rowside .due.late { color: hsl(var(--eb-warning)); font-weight: 700; }
   .eb-rowside .sub { font-size: .8125em; color: hsl(var(--eb-fg) / .38); display: block; margin-top: 3px; }
-  /* 错题库列表手写入口：与粉笔三点同侧，小按钮不挤压题干 */
-  .eb-sketch-btn { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 7px; border: 0; border-radius: 6px; background: hsl(var(--eb-accent)); color: hsl(var(--eb-primary)); font-family: inherit; font-size: .75em; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .eb-sketch-btn .icon { width: 14px; height: 14px; }
-  .eb-sketch-btn:active { transform: scale(.95); }
   .eb-chev { width: 13px; height: 13px; margin: 6px 0 0 auto; display: block; color: hsl(var(--eb-fg) / .35); transition: transform .2s; }
   .eb-row.open .eb-chev { transform: rotate(180deg); }
   .eb-detail { display: none; border-top: 1px solid hsl(var(--eb-border)); background: hsl(var(--eb-muted) / .4); padding: 12px 14px; }
@@ -604,32 +596,25 @@
   .exam-q-tools button.on:last-child .icon { fill: var(--accent); }
   /* 粉笔 po-pin / po-edit / po-star：24px 线性图标，选中态填充 */
   .exam-q-tools .icon { width: 19px; height: 19px; stroke-width: 1.6; }
-  /* 粉笔材料排版：白底正文，段落顶格不缩进，段间留白；不加灰底/阴影 */
-  .exam-q-material { margin: 6px 0 14px; color: var(--text); font-size: 1em; line-height: 1.9; background: transparent; border: 0; padding: 0; }
-  .exam-q-material p, .ms-material-text p, .pr-material p { margin: 0 0 8px; text-indent: 0; }
-  .exam-q-material p:last-child, .ms-material-text p:last-child, .pr-material p:last-child { margin-bottom: 0; }
+    .exam-q-material { margin: 10px 0 16px; padding: 14px 16px 16px; border-radius: 8px; background: #f7f8fa; color: var(--text); font-size: 1em; line-height: 1.9; }
   .material-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .material-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); font-size: .8125em; font-weight: 600; }
   .material-pop { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--primary); font-family: inherit; font-size: .8125em; font-weight: 600; cursor: pointer; }
   .material-pop:hover { background: var(--primary-soft); }
   .material-pop .icon { width: 15px; height: 15px; }
   .exam-material-group { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
-  .exam-material-group .exam-q-material { margin: 12px 16px 4px; }
+  .exam-material-group .exam-q-material { margin: 12px 16px 4px; border-radius: 8px; }
   .exam-material-group .exam-q { margin: 0; border: 0; border-radius: 0; }
   .exam-material-group .exam-q + .exam-q { border-top: 1px solid var(--border); }
-  .ms-material { white-space: normal; }
+  .ms-material { white-space: pre-wrap; }
   .mat-images img, .q-images img, .pr-material img, .pr-q-text img, .eb-q-images img { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; }
-  .eb-q-images img { border: 0; }
+  .eb-q-images img { border: 1px solid var(--border, #e8ecf2); }
   .mat-images img, .pr-material img { background: #fff; padding: 8px; border: 1px solid #eceff3; }
   .q-images img { max-width: 76%; }
   /* 资料分析：弹出材料分栏页（粉笔 iPad 同款） */
   .material-split { display: none; position: fixed; inset: 0; z-index: 42; flex-direction: column; background: var(--bg); }
   .material-split.show { display: flex; }
-  /* 材料分栏页：答题卡照常隐藏；手写进行中工具栏贴屏幕顶部（粉笔同款），顶栏让位成等高透明占位，材料内容不被遮挡 */
-  .app.material-open .sheet-dock { display: none; }
-  .app.material-open .qs-tools { display: none; }
-  .app.material-open.qs-sketching .qs-tools.show { display: flex; top: env(safe-area-inset-top, 0px); }
-  .app.material-open.qs-sketching .ms-topbar { flex-basis: 52px; height: 52px; visibility: hidden; }
+  .app.material-open .sheet-dock, .app.material-open .qs-tools { display: none; }
   .ms-topbar { flex: 0 0 60px; height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 max(22px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); background: #fff; border-bottom: 1px solid var(--border); }
   .ms-back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
   .ms-back:hover { background: var(--soft); }
@@ -637,7 +622,7 @@
   .ms-body { flex: 1; min-height: 0; display: flex; }
   .ms-left { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 80px; background: #f7f8fa; border-right: 1px solid var(--border); }
   .ms-right { flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: 22px 26px 90px; background: #fff; }
-  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; text-indent: 0; }
+  .ms-material-text { margin-top: 14px; color: var(--text); font-size: 1em; line-height: 2.05; }
   .ms-q { padding: 4px 0 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
   .ms-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .ms-q-head .q-no { font-size: 1.125em; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -650,7 +635,6 @@
     .ms-right { flex: 1 1 58%; }
   }
   .exam-q-stem { font-size: 1.125em; line-height: 1.85; margin: 0; white-space: pre-wrap; }
-  .exam-q-source { margin-top: 10px; font-size: .75em; line-height: 1.5; color: var(--muted); }
   .exam-options { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
   .exam-option { display: flex; align-items: center; gap: 14px; width: 100%; padding: 7px 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; font-size: 1.125em; line-height: 1.6; text-align: left; cursor: pointer; transition: background .15s; }
   .exam-option:hover { background: var(--soft); }
@@ -658,7 +642,7 @@
   .exam-option .k { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%; border: 1.5px solid var(--border); background: var(--surface); display: grid; place-items: center; font-size: 1em; font-weight: 600; color: var(--muted); }
   .exam-option.selected .k { background: var(--primary); border-color: var(--primary); color: #fff; }
   .exam-option.selected > span:last-child { font-weight: 600; }
-  .exam-option { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .exam-option { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .exam-option.excluded > span:last-child { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(139,149,165,.55); }
   .exam-option.excluded .k { color: var(--muted); background: var(--soft); border-color: var(--border); position: relative; overflow: hidden; }
   .exam-option.excluded .k::after { content: ''; position: absolute; left: -8px; right: -8px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
@@ -673,21 +657,16 @@
   .qs-full-layer { display: none; position: fixed; inset: 0; z-index: 50; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .qs-full-layer.show { display: block; }
   .qs-full-layer canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; background: transparent; }
-  /* 粉笔风格手写工具栏：深墨底 + 居中分组 + 激活圆角高亮 + 可见三色笔（纯色背景，无滤镜，不影响手写流畅度） */
-  .qs-tools { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); z-index: 60; display: none; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 max(14px, env(safe-area-inset-left)); background: #2b2d31; box-shadow: 0 2px 16px rgba(0,0,0,.26); font-size: 1em; }
+  /* 粉笔手写草稿栏：顶部全宽深色工具栏 + 6 等分纯图标 */
+  .qs-tools { position: fixed; left: 0; right: 0; top: 0; z-index: 60; display: none; align-items: center; justify-content: space-around; height: 56px; padding: 0 max(12px, env(safe-area-inset-left)); background: #37414f; box-shadow: 0 2px 14px rgba(15,23,42,.28); font-size: 1em; }
   .qs-tools.show { display: flex; }
-  .qs-tools .qs-group { display: flex; align-items: center; gap: 4px; }
-  .qs-tools .qs-divider { flex: 0 0 auto; width: 1px; height: 24px; margin: 0 4px; background: rgba(255,255,255,.15); }
-  .qs-tools button { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d7dbe2; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .qs-tools button .icon { width: 22px; height: 22px; stroke-width: 1.8; }
-  .qs-tools button:hover { background: rgba(255,255,255,.1); color: #fff; }
-  .qs-tools button:active { background: rgba(255,255,255,.14); }
-  .qs-tools button.active { color: #4a90e2; background: rgba(74,144,226,.16); }
+  .qs-tools button { flex: 1 1 0; max-width: 96px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #c8d0da; font-family: inherit; cursor: pointer; transition: background .15s, color .15s; }
+  .qs-tools button .icon { width: 24px; height: 24px; stroke-width: 1.7; }
+  .qs-tools button:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .qs-tools button.active { color: #4a90e2; }
   .qs-tools button.active .icon { stroke: #4a90e2; }
-  .qs-tools .qs-colors { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
-  .qs-tools .qs-swatch { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.38); cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .qs-tools .qs-swatch:hover { transform: scale(1.12); }
-  .qs-tools .qs-swatch.active { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 2px rgba(255,255,255,.2); }
+  .qs-tools .qs-colors { display: none; }
+  .qs-tools .qs-swatch { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
   /* 答题卡：Web pe-sheet 同款 */
   .sheet-dock { position: fixed; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: 0; z-index: 9; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
   .sheet-tab { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 1px solid var(--border); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); font-family: inherit; font-size: .875em; font-weight: 650; color: var(--primary); cursor: pointer; box-shadow: 0 -2px 10px rgba(15,23,42,.08); }
@@ -753,21 +732,6 @@
   .pr-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; display: inline-flex; align-items: center; gap: 10px; color: #1f2937; }
   .pr-section-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: #eaf2ff; color: #1c7cff; font-size: 14px; }
   .pr-section-icon.orange { background: #fff2e6; color: #f59e0b; }
-  /* 得分环（粉笔风）：半环仪表 + 得分 + 难度 + 练习类型/交卷时间 */
-  .pr-score-section { padding-bottom: 18px; }
-  .pr-score-head { display: flex; align-items: center; justify-content: center; position: relative; }
-  .pr-score-title { font-size: 18px; font-weight: 700; color: #1f2937; }
-  .pr-difficulty { position: absolute; right: 0; top: 0; padding: 4px 12px; border-radius: 14px; background: #eaf2ff; color: #2f6bff; font-size: 13px; font-weight: 700; }
-  .pr-score-gauge { position: relative; width: 240px; max-width: 100%; margin: 4px auto 0; }
-  .pr-score-gauge svg { display: block; width: 100%; height: auto; }
-  .pr-score-center { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; align-items: baseline; justify-content: center; gap: 2px; }
-  .pr-score-center b { font-size: 56px; line-height: 1; font-weight: 700; color: #1f2937; font-variant-numeric: tabular-nums; }
-  .pr-score-center span { font-size: 18px; color: #9aa6b6; }
-  .pr-score-meta { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #f1f4f8; }
-  .pr-score-meta > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; }
-  .pr-score-meta span { color: #9aa6b6; flex: none; }
-  .pr-score-meta b { color: #64748b; font-weight: 500; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .pr-score-profile { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: #f6f8fb; color: #9aa6b6; font-size: 12px; line-height: 1.6; text-align: center; }
   .pr-stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); padding: 14px 0; border-radius: 8px; background: #f6f8fb; }
   .pr-stat-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-right: 1px solid #e8edf4; }
   .pr-stat-cell:last-child { border-right: 0; }
@@ -814,7 +778,7 @@
   .pr-question.ok { border-left: 3px solid #12b76a; }
   .pr-question.bad { border-left: 3px solid #f04438; }
   .pr-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .pr-material { margin: 0 0 14px; padding: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 16px; line-height: 1.85; }
+  .pr-material { margin: 0 0 14px; padding: 12px 14px; border-radius: 8px; background: #f7f8fa; color: var(--text); font-size: 16px; line-height: 1.85; }
   .pr-material .material-tag { margin-right: 8px; }
   .pr-q-index { font-size: 22px; font-weight: 700; }
   .pr-q-type { padding: 3px 8px; border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-size: 14px; }
@@ -1315,6 +1279,23 @@
           <div class="exam-body" id="examBody" data-page-node-id="rncPvEArOr04rCeqTw4sIN">
             <div id="runnerList" data-page-node-id="f6GUUVjbUuASZFBZkr1aVs"></div>
           </div>
+          <div class="qs-full-layer" id="qsFullLayer" aria-hidden="true">
+            <canvas id="qsFullCanvas"></canvas>
+          </div>
+          <div class="qs-tools" id="qsTools" role="toolbar" aria-label="手写草稿工具">
+            <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
+            <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
+            <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
+            <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
+            <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
+            <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
+            <span class="qs-colors">
+              <i class="qs-swatch active" data-qscolor="#e54545" style="background:#e54545" title="红笔"></i>
+              <i class="qs-swatch" data-qscolor="#1f2937" style="background:#1f2937" title="黑笔"></i>
+              <i class="qs-swatch" data-qscolor="#1c7cff" style="background:#1c7cff" title="蓝笔"></i>
+            </span>
+          </div>
+
           <div class="material-split" id="materialSplit" role="dialog" aria-label="弹出材料">
             <div class="ms-topbar">
               <button class="ms-back" id="materialBack" aria-label="返回试卷"><svg class="icon"><use href="#i-back"/></svg></button>
@@ -1435,32 +1416,6 @@
             </div>
           </div>
 
-      <!-- 手写层放在所有 screen 之外：做题页与错题库列表都能复用同一块全屏画布 -->
-      <div class="qs-full-layer" id="qsFullLayer" aria-hidden="true">
-        <canvas id="qsFullCanvas"></canvas>
-      </div>
-      <div class="qs-tools" id="qsTools" role="toolbar" aria-label="手写草稿工具">
-        <div class="qs-group">
-          <button data-qsact="exit" title="退出草稿"><svg class="icon"><use href="#i-close"/></svg></button>
-        </div>
-        <span class="qs-divider"></span>
-        <div class="qs-group">
-          <button data-qstool="pen" class="active" title="手写"><svg class="icon"><use href="#i-edit"/></svg></button>
-          <button data-qstool="eraser" title="橡皮"><svg class="icon"><use href="#i-eraser"/></svg></button>
-        </div>
-        <span class="qs-colors">
-          <i class="qs-swatch active" data-qscolor="#e54545" style="background:#e54545" title="红笔"></i>
-          <i class="qs-swatch" data-qscolor="#1f2937" style="background:#1f2937" title="黑笔"></i>
-          <i class="qs-swatch" data-qscolor="#1c7cff" style="background:#1c7cff" title="蓝笔"></i>
-        </span>
-        <span class="qs-divider"></span>
-        <div class="qs-group">
-          <button data-qsact="undo" title="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
-          <button data-qsact="redo" title="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
-          <button data-qsact="clear" title="清空"><svg class="icon"><use href="#i-trash"/></svg></button>
-        </div>
-      </div>
-
       </div>
 
       <nav class="tabs" id="tabs" data-page-node-id="2NWfhF2NFinjKB2Gp9g8mu">
@@ -1534,7 +1489,7 @@
   function pushPracticeRecord(set, c) {
     var now = new Date()
     var date = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0')
-    var rec = { id: 'pr-' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', origin: runnerState.entryFrom === 'mistakes' ? 'mistake-drill' : 'practice', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
+    var rec = { id: 'pr-' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7), title: set.title + '（' + set.questions.length + '题）', sub: 'paper', status: '已完成', date: date, recent: 1, difficulty: '4.5', correct: c.correct, wrong: c.wrong, skipped: c.skipped, seconds: runnerState.seconds, setIndex: runnerState.setIndex, results: runnerState.reportResults, modules: runnerState.reportMods, order: runnerState.reportOrder, moduleSeconds: runnerState.moduleSeconds }
     if (runnerState.todayDrill && eb.drillIds && eb.drillIds.length) { rec.pendingReview = true; rec.reviewIds = eb.drillIds.slice() }
     runnerState.todayDrill = false
     practiceRecords.unshift(rec)
@@ -1544,8 +1499,7 @@
   function renderPracticeRecords() {
     var box = document.getElementById('recordPracticeList')
     if (!box) return
-    // 错题库「开始复盘/错题重做」产生的记录仅供报告恢复，不计入学习记录列表与统计
-    box.innerHTML = practiceRecords.filter(function (r) { return r.origin !== 'mistake-drill' }).map(function (r) {
+    box.innerHTML = practiceRecords.map(function (r) {
       var meta = r.correct !== undefined ? ('答对' + r.correct + ' · 答错' + r.wrong + ' · 用时' + formatDuration(r.seconds)) : ('难度 ' + (r.difficulty || '4.5'))
       return '<div class="record-card' + (recordSelected[r.id] ? ' selected' : '') + '" data-record-id="' + r.id + '" data-sub="' + r.sub + '" data-status="' + r.status + '" data-recent="' + r.recent + '">' +
         '<span class="rec-check' + (recordSelected[r.id] ? ' checked' : '') + '" data-rec-pick="' + r.id + '"></span>' +
@@ -1585,12 +1539,9 @@
     runnerState.reportResults = r.results
     runnerState.reportMods = r.modules
     runnerState.reportOrder = r.order
-    runnerState.reportFinishedAt = r.finishedAt || r.at || 0
     runnerState.moduleSeconds = r.moduleSeconds || {}
     runnerState.seconds = r.seconds || 0
     runnerState.reportFrom = 'record'
-    // 历史记录恢复的报告不是「当前正在进行的今日复盘」，隐藏进入艾宾浩斯复盘按钮
-    runnerState.reportIsTodayDrill = false
     show('s-runner')
     renderReportView('report')
   }
@@ -1641,26 +1592,6 @@
   }
   paintStatusBarClock()
   setInterval(paintStatusBarClock, 30000)
-  // 粉笔效果：顶部系统状态栏固定白底黑字，任何后续任务/脚本都不得改写为深色
-  function forceLightStatusBar() {
-    try {
-      var sm = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
-      if (!sm) { sm = document.createElement('meta'); sm.setAttribute('name', 'apple-mobile-web-app-status-bar-style'); document.head.appendChild(sm) }
-      if (sm.getAttribute('content') !== 'default') sm.setAttribute('content', 'default')
-      var tm = document.querySelector('meta[name="theme-color"]')
-      if (!tm) { tm = document.createElement('meta'); tm.setAttribute('name', 'theme-color'); document.head.appendChild(tm) }
-      if (tm.getAttribute('content') !== '#ffffff') tm.setAttribute('content', '#ffffff')
-      if (document.documentElement.style.colorScheme !== 'light') document.documentElement.style.colorScheme = 'light'
-    } catch (e) {}
-  }
-  forceLightStatusBar()
-  // 页面重新可见/显示时再强制一次，防止外部任务态在后台改写状态栏
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) forceLightStatusBar() })
-  window.addEventListener('pageshow', forceLightStatusBar)
-  // 守护：任何脚本试图把状态栏 meta 改成深色，立刻纠正回来（值相同则不写，避免观测循环）
-  if (window.MutationObserver) {
-    new MutationObserver(function () { forceLightStatusBar() }).observe(document.head, { subtree: true, attributes: true, attributeFilter: ['content'] })
-  }
   // 子页面返回目标：进入页面时记住来源，返回时原路返回；未记录时用默认映射
   var subPageReturn = {}
   var subPageDefaults = { 's-sets': 's-bank', 's-runner': 's-sets', 's-compose': 's-bank', 's-record': 's-bank' }
@@ -1813,7 +1744,7 @@
   var IMAGE_BANK = JSON.parse(document.getElementById('materialImagesData').textContent)
   var BANK_REGIONS = ['推荐', '国家', '北京市', '天津市', '河北省', '山西省', '内蒙古', '辽宁省', '吉林省', '黑龙江', '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省', '广东省', '广西', '海南省', '重庆市', '四川省', '贵州省', '云南省', '西藏', '陕西省', '甘肃省', '青海省', '宁夏', '新疆', '广州市', '深圳市', '政法干警']
   var BANK_YEARS = ['推荐', '2027', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017']
-  var setFilter = { region: '云南省', year: '推荐' } // 题库套卷列表默认展示云南省考套卷
+  var setFilter = { region: '推荐', year: '推荐' }
 
   /* ===== A 类功能：真实题库/错题库抽题组卷（零模拟数据） ===== */
   var composeState = { mode: '全真模拟', count: 100, mods: ['常识判断', '言语理解', '判断推理', '数量关系', '资料分析'], source: 'all' }
@@ -1844,7 +1775,6 @@
     if (!items || !items.length) { say('当前条件下没有可练习的题目'); return }
     var arr = items.map(function (it, i) {
       var q = it.q || it
-      normalizeQuestionForDisplay(q)
       var imgs = (it.imgs && it.imgs.length) ? it.imgs.slice() : []
       return {
         no: i + 1, module: q.module || '常识判断', category: q.category || '单选题',
@@ -1935,34 +1865,11 @@
     })
   })()
 
-  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchScope: 'runner', sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, reportIsTodayDrill: false, fontIndex: 1, materialGroup: -1 }
+  var runnerState = { setIndex: 0, qIndex: 0, picked: {}, marked: {}, disputed: {}, excluded: {}, fav: {}, sketchId: null, sketchTool: 'pen', sketchColor: '#e54545', sketchHistory: {}, sketchRedo: {}, clock: null, seconds: 0, moduleSeconds: {}, reportResults: null, reportMods: null, reportOrder: [], reportView: 'report', paused: false, submitted: false, todayDrill: false, fontIndex: 1, materialGroup: -1 }
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     })
-  }
-  /** 材料按自然段渲染，口径与 Web formatMaterialText 一致：已有换行逐段保留，单行长材料按段首标志断段；粉笔风段落顶格不缩进，由 CSS 负责。 */
-  function materialParagraphHtml(text) {
-    var MATERIAL_PARAGRAPH_START_RE = /^(?:分[^，。；]{1,8}看[，,]|(?:20|19)\d{2}年(?:\d{1,2}[-~～至]\d{1,2}月|\d{1,2}月份?|[，,])|(?:其中|另外|此外|同时|与此同时|其次|再次|最后|从[^，。；]{1,12}(?:看|来看|方面|情况)|截至|截止)[，,]|[一二三四五六七八九十]+[、.]|(?:图|表)\s*\d)/
-    var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n')
-      .map(function (line) { return line.replace(/[\u3000\t]+/g, ' ').replace(/ {2,}/g, ' ').trim() })
-      .filter(Boolean)
-    if (lines.length === 1) {
-      var only = lines[0]
-      if (only.length >= 140 && /[。！？]/.test(only)) {
-        var sentences = only.match(/[^。！？]+[。！？]+/g) || [only]
-        var split = [], buffer = ''
-        for (var i = 0; i < sentences.length; i += 1) {
-          var sentence = sentences[i].trim()
-          if (!sentence) continue
-          if (buffer && MATERIAL_PARAGRAPH_START_RE.test(sentence)) { split.push(buffer); buffer = sentence }
-          else buffer += sentence
-        }
-        if (buffer) split.push(buffer)
-        if (split.length > 1) lines = split
-      }
-    }
-    return lines.map(function (line) { return '<p>' + escHtml(line) + '</p>' }).join('')
   }
   function setAvailableYears() {
     var out = {}
@@ -2094,82 +2001,14 @@
     document.getElementById('sheetTab').setAttribute('aria-expanded', 'false')
   }
   /* ===== 手写草稿 / 收藏 / 争议题（对齐 Web QuestionSketch + toggleBookmark） ===== */
-  function qsScope() { return runnerState.sketchScope || 'runner' }
-  function qsKey(qi) {
-    return qsScope() === 'eb'
-      ? 'xingce-sketch-eb-v1-' + qi
-      : 'xingce-sketch-ipad-v1-' + runnerState.setIndex + '-' + qi
-  }
-  // 历史栈也按作用域隔离：错题列表行 id 与做题页题号可能相同，不能共用撤销记录
-  function qsHistKey(qi) { return qsScope() + ':' + qi }
+  function qsKey(qi) { return 'xingce-sketch-ipad-v1-' + runnerState.setIndex + '-' + qi }
   function qsCanvas() { return document.getElementById('qsFullCanvas') }
-  // 轻量笔画模型：用点数组代替整屏 PNG 快照，撤销/重做/清空零 toDataURL（根治 iPad 卡顿与清空无反应）
-  var qsStrokes = {}
-  function qsClone(list) { try { return JSON.parse(JSON.stringify(list || [])) } catch (e) { return [] } }
-  // 线性历史用「笔画数量」即可完整表达快照，O(1)；旧的深拷贝整份笔迹在长笔迹时每落一笔都卡（卡顿主因）
-  function qsSnapshot(qi) { return (qsStrokes[qi] || []).length }
-  function qsApply(qi, snapshot) {
-    var list = typeof snapshot === 'number'
-      ? (qsStrokes[qi] || []).slice(0, snapshot)
-      : qsClone(snapshot)
-    qsStrokes[qi] = list
-    qsRedraw(qi)
-    qsSave(qi)
-  }
-  function qsLoadStrokes(qi) {
-    var raw = qsLoad(qi)
-    if (!raw) return []
-    if (raw.charAt(0) === '{') {
-      try {
-        var obj = JSON.parse(raw)
-        if (obj && obj.v === 2 && Array.isArray(obj.strokes)) return obj.strokes
-      } catch (e) {}
-    }
-    // 兼容旧版本 PNG 草稿：作为底图
-    if (raw.indexOf('data:image/png') === 0) return [{ image: raw }]
-    return []
-  }
-  function qsRedraw(qi) {
-    var c = qsCanvas(); if (!c) return
-    var ctx = c.getContext('2d'); if (!ctx) return
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.restore()
-    var ratio = window.devicePixelRatio || 1
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'
-    var list = qsStrokes[qi] || []
-    for (var i = 0; i < list.length; i++) {
-      var s = list[i]
-      if (!s) continue
-      if (s.image) {
-        var img = new Image()
-        img.onload = (function (target, data) {
-          return function () {
-            var cc = target.getContext('2d'); if (!cc) return
-            cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
-            cc.drawImage(data, 0, 0, target.width, target.height); cc.restore()
-          }
-        })(c, s.image)
-        img.src = s.image
-        continue
-      }
-      var pts = s.points || []
-      if (!pts.length) continue
-      ctx.globalCompositeOperation = s.tool === 'eraser' ? 'destination-out' : 'source-over'
-      ctx.strokeStyle = s.tool === 'eraser' ? '#000' : (s.color || '#e54545')
-      ctx.lineWidth = s.width || 3
-      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1])
-      if (pts.length === 1) ctx.lineTo(pts[0][0] + 0.01, pts[0][1] + 0.01)
-      else for (var j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1])
-      ctx.stroke()
-    }
-    ctx.globalCompositeOperation = 'source-over'
-  }
   function qsLoad(qi) {
     try { return sessionStorage.getItem(qsKey(qi)) || '' } catch (e) { return '' }
   }
   function qsSave(qi) {
-    // 轻量笔画 JSON，不再整屏 PNG 编码（卡顿主因）
-    try { sessionStorage.setItem(qsKey(qi), JSON.stringify({ v: 2, strokes: qsStrokes[qi] || [] })) } catch (e) {}
+    var c = qsCanvas(); if (!c || !c.dataset.qsInit) return
+    try { sessionStorage.setItem(qsKey(qi), c.toDataURL('image/png')) } catch (e) {}
   }
   // 全屏画布：尺寸=视口，加载指定题草稿笔迹
   function qsFit(qi) {
@@ -2181,15 +2020,23 @@
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
     c.dataset.qsInit = '1'
-    qsStrokes[qi] = qsLoadStrokes(qi)
-    qsRedraw(qi)
+    var data = qsLoad(qi)
+    if (data) {
+      var img = new Image()
+      img.onload = function () {
+        var cc = c.getContext('2d'); if (!cc) return
+        cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
+        cc.clearRect(0, 0, c.width, c.height)
+        cc.drawImage(img, 0, 0, c.width, c.height)
+        cc.restore()
+      }
+      img.src = data
+    }
   }
-  function qsEnter(qi, scope) {
-    scope = scope || 'runner'
-    if (runnerState.sketchId === qi && qsScope() === scope) { qsExit(); return }
+  function qsEnter(qi) {
+    if (runnerState.sketchId === qi) { qsExit(); return }
     if (runnerState.sketchId !== null) qsSave(runnerState.sketchId)
     runnerState.sketchId = qi
-    runnerState.sketchScope = scope
     // 锁页面滚动 + 显示全屏画布 + 显示工具栏（z60 在画布 z50 之上，仍可点）
     var app = document.getElementById('app'); if (app) app.classList.add('qs-sketching')
     var layer = document.getElementById('qsFullLayer'); if (layer) layer.classList.add('show')
@@ -2199,40 +2046,53 @@
   function qsExit() {
     if (runnerState.sketchId !== null) qsSave(runnerState.sketchId)
     runnerState.sketchId = null
-    runnerState.sketchScope = 'runner'
     var app = document.getElementById('app'); if (app) app.classList.remove('qs-sketching')
     var layer = document.getElementById('qsFullLayer'); if (layer) layer.classList.remove('show')
     document.getElementById('qsTools').classList.remove('show')
   }
   function qsClear() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var hk = qsHistKey(qi)
-    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
-    // 先立即清屏（不阻塞），再把当前笔画快照压入历史，供撤销恢复
-    stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
-    runnerState.sketchRedo[hk] = []
-    qsApply(qi, [])
+    var c = qsCanvas(); if (!c) return
+    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    stack.push(c.toDataURL('image/png')); if (stack.length > 20) stack.shift()
+    var ctx = c.getContext('2d'); if (ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, c.width, c.height); ctx.restore() }
+    qsSave(qi)
   }
   function qsUndo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var hk = qsHistKey(qi)
-    var stack = runnerState.sketchHistory[hk] || []
+    var c = qsCanvas(); if (!c) return
+    var stack = runnerState.sketchHistory[qi] || []
     var prev = stack.pop()
-    // 快照可能是数字 0（空画布），不能用 !prev 判断，否则空状态撤销/重做表现为「无反应」
-    if (prev === undefined) { qsClear(); return }
-    var redo = runnerState.sketchRedo[hk] || (runnerState.sketchRedo[hk] = [])
-    redo.push(qsSnapshot(qi))
-    qsApply(qi, prev)
+    if (!prev) { qsClear(); return }
+    var redo = runnerState.sketchRedo[qi] || (runnerState.sketchRedo[qi] = [])
+    redo.push(c.toDataURL('image/png'))
+    var img = new Image()
+    img.onload = function () {
+      var cc = c.getContext('2d'); if (!cc) return
+      cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
+      cc.clearRect(0, 0, c.width, c.height)
+      cc.drawImage(img, 0, 0, c.width, c.height)
+      cc.restore(); qsSave(qi)
+    }
+    img.src = prev
   }
   function qsRedo() {
     var qi = runnerState.sketchId; if (qi === null) return
-    var hk = qsHistKey(qi)
-    var redo = runnerState.sketchRedo[hk] || []
+    var c = qsCanvas(); if (!c) return
+    var redo = runnerState.sketchRedo[qi] || []
     var next = redo.pop()
-    if (next === undefined) return
-    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
-    stack.push(qsSnapshot(qi))
-    qsApply(qi, next)
+    if (!next) return
+    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    stack.push(c.toDataURL('image/png'))
+    var img = new Image()
+    img.onload = function () {
+      var cc = c.getContext('2d'); if (!cc) return
+      cc.save(); cc.setTransform(1, 0, 0, 1, 0, 0)
+      cc.clearRect(0, 0, c.width, c.height)
+      cc.drawImage(img, 0, 0, c.width, c.height)
+      cc.restore(); qsSave(qi)
+    }
+    img.src = next
   }
   /* ===== 收藏 / 争议题：落库 + 列表渲染（三 Tab 闭环） ===== */
   var MARK_FAV_KEY = 'xingce-fav-items'
@@ -2351,7 +2211,6 @@
   }
   function openRunner(index) {
     runnerState.todayDrill = false
-    runnerState.reportIsTodayDrill = false
     runnerState.reportFrom = ''
     runnerState.entryFrom = 'sets'
     runnerState.setIndex = index
@@ -2365,7 +2224,6 @@
     runnerState.sketchId = null
     runnerState.sketchHistory = {}
     runnerState.sketchRedo = {}
-    qsStrokes = {}
     var app0 = document.getElementById('app'); if (app0) app0.classList.remove('qs-sketching')
     var layer0 = document.getElementById('qsFullLayer'); if (layer0) layer0.classList.remove('show')
     document.getElementById('qsTools').classList.remove('show')
@@ -2380,19 +2238,12 @@
     renderRunner()
     var app = document.getElementById('app'); if (app) app.scrollTop = 0
   }
-  function materialImages(gi, setIndex) {
-    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
-    var set = REAL_SETS[si]
-    // 错题重刷等动态卷没有 IMAGE_BANK.m 索引，材料图随动态卷一起构造
-    if (set && Array.isArray(set.materialImages) && set.materialImages[gi]) return set.materialImages[gi]
-    return ((IMAGE_BANK.m[si] || [])[gi] || [])
-  }
-  function questionImages(qi, setIndex) {
-    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
-    var set = REAL_SETS[si]
+  function materialImages(gi) { return (IMAGE_BANK.m[runnerState.setIndex] || [])[gi] || [] }
+  function questionImages(qi) {
+    var set = REAL_SETS[runnerState.setIndex]
     var q = set && set.questions ? set.questions[qi] : null
     if (!q) return []
-    var bankImgs = IMAGE_BANK.q[si + '-' + q.no]
+    var bankImgs = IMAGE_BANK.q[runnerState.setIndex + '-' + q.no]
     if (bankImgs && bankImgs.length) return bankImgs
     // 动态套卷（今日复盘重刷等）在 IMAGE_BANK.q 无对应 key，用题目自带的错题图兜底
     return (q.imgs && q.imgs.length) ? q.imgs : []
@@ -2401,36 +2252,29 @@
     if (!list || !list.length) return ''
     return '<div class="' + cls + '">' + list.map(function (src) { return '<img src="' + src + '" alt="题图" loading="lazy">' }).join('') + '</div>'
   }
-  function materialGroups(setIndex) {
-    var si = (setIndex === undefined || setIndex === null) ? runnerState.setIndex : setIndex
-    var set = REAL_SETS[si]
+  function materialGroups() {
+    var set = REAL_SETS[runnerState.setIndex]
     if (!set || !set.questions) return []
     var out = []
     set.questions.forEach(function (q, i) {
       var mat = q.material || ''
       if ((q.module || '其他') !== '资料分析') return
       var last = out[out.length - 1]
-      // 错题重刷会把不同套卷的题拼到同一动态卷，来源变化也必须切组，避免串用别的卷材料图。
-      var src = (set.region === '错题重刷') ? (q.source || '') : ''
-      var sourceChanged = src && last && last.source && last.source !== src
       // 与 Web 前台/题库一致：连续资料分析按 5 题一组分栏；材料文字变化或满 5 题即开新组。
       // 材料可为空（纯图表题，如图/表本身即材料），不能因 mat 为空而漏掉该组，
       // 否则该组题看不到共用图表材料（2027 国考 121-125 踩坑）。
       var materialChanged = mat && last && last.material && last.material !== mat
-      if (!last || last.indices.length >= 5 || materialChanged || sourceChanged) out.push({ material: mat, source: src, indices: [] })
+      if (!last || last.indices.length >= 5 || materialChanged) out.push({ material: mat, indices: [] })
       out[out.length - 1].indices.push(i)
     })
     return out
   }
-  function materialGroupIndexOf(qi, setIndex) {
-    var groups = materialGroups(setIndex)
+  function materialGroupIndexOf(qi) {
+    var groups = materialGroups()
     for (var j = 0; j < groups.length; j++) if (groups[j].indices.indexOf(qi) >= 0) return j
     return -1
   }
   function openMaterial(gi) {
-    // 关键：若正处在全屏手写态，全屏画布 qs-full-layer(z-index:50) 会盖住材料分栏层(z-index:42)，
-    // 导致分栏虽打开却完全看不见、且画布拦截触摸——表现为「点弹出材料无反应」。先退出手写再开分栏。
-    if (runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
     var groups = materialGroups()
     if (gi < 0 || gi >= groups.length) return
     runnerState.materialGroup = gi
@@ -2443,8 +2287,6 @@
   }
   function closeMaterial() {
     runnerState.materialGroup = -1
-    // 关闭材料分栏时若仍在手写态，先退出，避免全屏画布 + 全局 touch 拦截残留锁住后续点击
-    if (runnerState.sketchId !== null && typeof qsExit === 'function') qsExit()
     var layer = document.getElementById('materialSplit')
     var app = document.getElementById('app')
     if (layer) layer.classList.remove('show')
@@ -2459,7 +2301,7 @@
     var left = document.getElementById('msLeft'), right = document.getElementById('msRight')
     var ls = resetScroll ? 0 : (left ? left.scrollTop : 0)
     var rs = resetScroll ? 0 : (right ? right.scrollTop : 0)
-    document.getElementById('msMaterial').innerHTML = materialParagraphHtml(g.material) + imageHtml(materialImages(gi), 'mat-images')
+    document.getElementById('msMaterial').innerHTML = escHtml(g.material).replace(/\n/g, '<br>') + imageHtml(materialImages(gi), 'mat-images')
     document.getElementById('materialClock').textContent = formatClock(runnerState.seconds)
     document.getElementById('msQuestions').innerHTML = g.indices.map(function (i) {
       var q = set.questions[i]
@@ -2496,7 +2338,6 @@
     var listHtml = '', prevMod = '', prevMat = '', matOpen = false
     function closeMaterialGroup() { if (matOpen) { listHtml += '</div>'; matOpen = false } }
     arr.forEach(function (q, i) {
-      normalizeQuestionForDisplay(q)
       var mod = q.module || '其他'
       if (mod !== prevMod) {
         closeMaterialGroup()
@@ -2520,7 +2361,7 @@
           closeMaterialGroup()
           listHtml += '<div class="exam-material-group">'
           matOpen = true
-          listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + materialParagraphHtml(gtext) + imageHtml(gimgs, 'mat-images') + '</div></div>'
+          listHtml += '<div class="exam-q-material"><div class="material-head"><span class="material-tag">材料</span><button class="material-pop" data-material-open="' + gi + '" aria-label="弹出材料"><svg class="icon sm"><use href="#i-book"/></svg>弹出材料</button></div><div class="ms-material">' + escHtml(gtext).replace(/\n/g, '<br>') + imageHtml(gimgs, 'mat-images') + '</div></div>'
           prevMat = gtext
         }
       }
@@ -2540,7 +2381,6 @@
           '<button class="' + (sketchId === i ? 'on' : '') + '" data-sketch="' + i + '" title="在题目上写草稿" aria-label="手写草稿"><svg class="icon sm"><use href="#i-edit"/></svg></button>' +
           '<button class="' + (fav ? 'on' : '') + '" data-fav="' + i + '" title="收藏本题" aria-label="收藏本题"><svg class="icon sm"><use href="#i-star"/></svg></button>' +
         '</span></div>' +
-        (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +
@@ -2575,39 +2415,6 @@
     document.getElementById('sheetProgress').textContent = (idx + 1) + '/' + arr.length
     renderMaterialSplit(false)
   }
-  // 局部更新答题 UI：点击选项/排除只改对应题卡与答题卡，避免整页 innerHTML 重建造成 iPad 闪动
-  function refreshPickUI(qi) {
-    var picked = runnerState.picked[qi]
-    var excluded = runnerState.excluded[qi] || []
-    // 主列表卡片
-    var card = document.getElementById('q-' + qi)
-    if (card) {
-      card.querySelectorAll('.exam-option').forEach(function (opt) {
-        var L = opt.dataset.pick
-        opt.classList.toggle('selected', picked === L)
-        opt.classList.toggle('excluded', excluded.indexOf(L) >= 0)
-      })
-    }
-    // 资料分析弹出材料分栏页的同题选项：与卡片同一 picked/excluded，局部更新避免整页重绘闪动
-    var mq = document.getElementById('mq-' + qi)
-    if (mq) {
-      mq.querySelectorAll('.exam-option').forEach(function (opt) {
-        var L = opt.dataset.pick
-        opt.classList.toggle('selected', picked === L)
-        opt.classList.toggle('excluded', excluded.indexOf(L) >= 0)
-      })
-    }
-    var btn = document.querySelector('#answerSheet .sheet-num[data-qindex="' + qi + '"]')
-    if (btn) btn.classList.toggle('answered', !!runnerState.picked[qi])
-    var set = REAL_SETS[runnerState.setIndex]
-    var legend = document.querySelector('#answerSheet .sheet-legend')
-    if (legend && set) {
-      var answered = Object.keys(runnerState.picked).filter(function (k) { return !!runnerState.picked[k] }).length
-      var spans = legend.querySelectorAll('span')
-      if (spans[0]) spans[0].innerHTML = '<i class="answered"></i>已作答 ' + answered
-      if (spans[1]) spans[1].innerHTML = '<i></i>未作答 ' + (set.questions.length - answered)
-    }
-  }
   function scrollToQuestion(i) {
     var card = document.getElementById('q-' + i)
     if (card) {
@@ -2635,56 +2442,6 @@
     results.forEach(function (r) { if (r.ok) correct++; else if (r.p) wrong++ })
     return { total: results.length, correct: correct, wrong: wrong, skipped: results.length - correct - wrong }
   }
-  // 公考估分：与 Web src/lib/examScoring.ts 同口径，按试卷性质选赋分表后归一到 100 分
-  // 机构估分非官方分值：国考/省考用华图分值表，事业单位职测用粉笔 A/C 类参考
-  var EXAM_WEIGHT_PROFILES = {
-    national130: { label: '国考·地市/行政执法（华图口径）', weights: { '政治理论': 0.5, '常识': 0.5, '言语理解': 0.8, '数量关系': 1.0, '判断推理': 0.81, '资料分析': 1.0 } },
-    national135: { label: '国考·副省级（华图口径）', weights: { '政治理论': 0.5, '常识': 0.7, '言语理解': 0.8, '数量关系': 0.8, '判断推理': 0.67, '资料分析': 1.0 } },
-    provincial: { label: '省考（联考口径）', weights: { '政治理论': 0.6, '常识': 0.55, '言语理解': 0.85, '数量关系': 0.95, '判断推理': 0.75, '资料分析': 1.0 } },
-    guangdong: { label: '广东省考（华图口径）', weights: { '政治理论': 0.6, '常识': 0.6, '言语理解': 0.87, '数量关系': 1.2, '判断推理': 1.05, '资料分析': 1.2 } },
-    jiangsu: { label: '江苏省考（华图口径）', weights: { '政治理论': 0.6, '常识': 0.6, '言语理解': 0.71, '数量关系': 0.8, '判断推理': 0.8, '资料分析': 0.7 } },
-    institutionA: { label: '事业单位职测 A 类（粉笔口径）', weights: { '政治理论': 1.0, '常识': 1.0, '言语理解': 1.2, '数量关系': 2.0, '判断推理': 1.0, '资料分析': 2.0 } },
-    institutionC: { label: '事业单位职测 C 类（粉笔口径）', weights: { '政治理论': 1.0, '常识': 1.0, '言语理解': 1.4, '数量关系': 2.0, '判断推理': 1.4, '资料分析': 2.0 } }
-  }
-  EXAM_WEIGHT_PROFILES.mock = { label: '模拟题（国考口径）', weights: EXAM_WEIGHT_PROFILES.national130.weights }
-  var EXAM_PROVINCES = ['北京', '上海', '广东', '江苏', '浙江', '四川', '山东', '河南', '河北', '湖南', '湖北', '福建', '安徽', '江西', '辽宁', '吉林', '黑龙江', '陕西', '山西', '重庆', '天津', '贵州', '广西', '甘肃', '青海', '宁夏', '新疆', '海南', '西藏', '内蒙古', '云南']
-  function examPaperTypeOf(set) {
-    if (!set) return 'mock'
-    var text = (set.category || '') + ' ' + (set.title || '')
-    if (/职测|事业单位|职业能力倾向/.test(text)) return 'institution'
-    if (set.region === '国家' || /国考|国家公务员|国家.*录用考试|四海|模考/.test(text)) return 'national'
-    if ((set.region && set.region !== '推荐') || /公务员录用考试|省考|行测/.test(text)) return 'provincial'
-    return 'mock'
-  }
-  function examScoreOfMods(mods, set) {
-    var type = examPaperTypeOf(set)
-    var title = (set && set.title) || ''
-    var cat = (set && set.category) || ''
-    var region = (set && set.region) || ''
-    var profile
-    if (type === 'national') {
-      profile = /副省|省级以上/.test(title) ? EXAM_WEIGHT_PROFILES.national135 : EXAM_WEIGHT_PROFILES.national130
-    } else if (type === 'provincial') {
-      if (/广东/.test(region + title)) profile = EXAM_WEIGHT_PROFILES.guangdong
-      else if (/江苏/.test(region + title)) profile = EXAM_WEIGHT_PROFILES.jiangsu
-      else {
-        var pv = EXAM_PROVINCES.find(function (p) { return (region + title).indexOf(p) >= 0 })
-        profile = { label: (pv ? pv : '') + '省考（联考口径）', weights: EXAM_WEIGHT_PROFILES.provincial.weights }
-      }
-    } else if (type === 'institution') {
-      profile = /职测\s*C|事业单位\s*C|C类/.test(cat + title) ? EXAM_WEIGHT_PROFILES.institutionC : EXAM_WEIGHT_PROFILES.institutionA
-    } else {
-      profile = EXAM_WEIGHT_PROFILES.mock
-    }
-    var earned = 0, full = 0
-    for (var name in mods) {
-      if (!Object.prototype.hasOwnProperty.call(mods, name)) continue
-      var w = profile.weights[name] != null ? profile.weights[name] : 0.75
-      earned += (mods[name].correct || 0) * w
-      full += (mods[name].total || 0) * w
-    }
-    return { score: full > 0 ? Math.round(earned / full * 100) : 0, full: full > 0 ? 100 : 0, profileLabel: profile.label, paperType: type }
-  }
   function formatDuration(sec) {
     sec = Math.max(0, Math.round(sec || 0))
     var m = Math.floor(sec / 60), s = sec % 60
@@ -2704,30 +2461,8 @@
     var html = ''
     if (view === 'report') {
       html += '<div class="pr-topbar"><button class="pr-icon-btn" id="reportBackTop" aria-label="返回"><svg class="icon"><use href="#i-back"/></svg></button><b>练习报告</b><span></span></div>'
-      // 得分环：公考模块加权估分（对齐粉笔），满分恒 100
-      var sc = examScoreOfMods(mods, set)
-      var accuracyPct = c.total ? Math.round(c.correct / c.total * 100) : 0
-      var difficulty = Math.max(1, Math.min(5, Math.round((5 - accuracyPct / 20) * 10) / 10)).toFixed(1)
-      var arcLen = Math.PI * 78
-      var dash = Math.round(sc.score / 100 * arcLen)
-      var finishedAt = runnerState.reportFinishedAt ? new Date(runnerState.reportFinishedAt) : new Date()
-      var dateStr = finishedAt.getFullYear() + '.' + String(finishedAt.getMonth() + 1).padStart(2, '0') + '.' + String(finishedAt.getDate()).padStart(2, '0') + ' ' + String(finishedAt.getHours()).padStart(2, '0') + ':' + String(finishedAt.getMinutes()).padStart(2, '0')
-      html += '<section class="pr-section pr-score-section">' +
-        '<div class="pr-score-head"><span class="pr-score-title">得分</span><span class="pr-difficulty">难度 ' + difficulty + '</span></div>' +
-        '<div class="pr-score-gauge">' +
-          '<svg viewBox="0 0 200 120" aria-hidden="true">' +
-            '<path d="M 22 108 A 78 78 0 0 1 178 108" fill="none" stroke="#eef1f6" stroke-width="14" stroke-linecap="round"/>' +
-            '<path d="M 22 108 A 78 78 0 0 1 178 108" fill="none" stroke="url(#prScoreGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + Math.ceil(arcLen) + '"/>' +
-            '<defs><linearGradient id="prScoreGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#6aa6ff"/><stop offset="100%" stop-color="#2f6bff"/></linearGradient></defs>' +
-          '</svg>' +
-          '<div class="pr-score-center"><b>' + sc.score + '</b><span>/' + sc.full + '</span></div>' +
-        '</div>' +
-        '<div class="pr-score-meta"><div><span>练习类型</span><b>' + escHtml(set.title) + '</b></div><div><span>交卷时间</span><b>' + dateStr + '</b></div></div>' +
-        '<div class="pr-score-profile">赋分口径：' + escHtml(sc.profileLabel) + ' · 机构估分非官方分值</div>' +
-      '</section>'
       html += '<section class="pr-section"><div class="pr-section-head"><h2><span class="pr-section-icon">✎</span>考试情况</h2>'
-      // 仅「艾宾浩斯模块 + 今日待复盘重刷」场景显示；历史记录恢复、已归档重刷、普通套卷、自定义练习一律隐藏
-      if (runnerState.reportIsTodayDrill && runnerState.entryFrom === 'mistakes' && runnerState.reportFrom !== 'record') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
+      if (runnerState.entryFrom === 'mistakes') html += '<button class="btn primary" id="reportReview" style="padding:8px 22px;border-radius:18px;font-size:13px;font-weight:700">进入艾宾浩斯复盘</button>'
       html += '</div>'
       html += '<div class="pr-stat-strip">' +
         '<div class="pr-stat-cell"><span>一共</span><b class="blue">' + c.total + '题</b></div>' +
@@ -2763,7 +2498,6 @@
       var prevMod = ''
       results.forEach(function (r) {
         if (view === 'wrong' && r.ok) return
-        normalizeQuestionForDisplay(r.q)
         if (r.mod !== prevMod) {
           var g = MODULE_GUIDES[r.mod] || [r.mod, '根据题目要求，在四个选项中选出一个最恰当的答案。']
           var modCount = view === 'wrong' ? results.filter(function (x) { return x.mod === r.mod && !x.ok }).length : mods[r.mod].total
@@ -2771,7 +2505,7 @@
           prevMod = r.mod
         }
         html += '<article class="pr-question ' + (r.ok ? 'ok' : 'bad') + '" id="pq-' + r.i + '"><div class="pr-q-head"><span class="pr-q-index">' + escHtml(r.q.no || r.i + 1) + '.</span><span class="pr-q-type">' + escHtml(r.q.category || '单选题') + '</span></div>'
-        if (r.q.material) html += '<div class="pr-material"><span class="material-tag">材料</span>' + materialParagraphHtml(r.q.material) + imageHtml(materialImages(materialGroupIndexOf(r.i)), 'mat-images') + '</div>'
+        if (r.q.material) html += '<div class="pr-material"><span class="material-tag">材料</span>' + escHtml(r.q.material).replace(/\n/g, '<br>') + imageHtml(materialImages(materialGroupIndexOf(r.i)), 'mat-images') + '</div>'
         html += '<div class="pr-q-text">' + escHtml(r.q.stem).replace(/\n/g, '<br>') + imageHtml(questionImages(r.i), 'q-images') + '</div><div class="exam-options">'
         ;(r.q.options || []).forEach(function (o, oi) {
           var L = 'ABCD'[oi], cls = 'pr-option'
@@ -2801,94 +2535,6 @@
     }
     document.getElementById('examReport').scrollTop = 0
   }
-  /* 交卷后把答错的题自动加入错题库：与 Web 端 practiceSession 同口径（已作答且答错、按题去重）。
-     本地写入 eb.qs + 持久化，已登录则上云 store='mistakes'，与 Web/iPad 共享同一份错题库。 */
-  function addExamMistakesFromExam(set, results) {
-    var now = Date.now()
-    var payloads = []
-    var setIdx = REAL_SETS.indexOf(set)
-    if (setIdx < 0) setIdx = runnerState.setIndex
-    ;(results || []).forEach(function (r) {
-      if (!r || !r.q || !r.p || r.ok) return   // 未作答/答对不入错题库，与 Web 一致
-      var q = r.q
-      var qIdx = (typeof r.i === 'number') ? r.i : -1
-      var gi = qIdx >= 0 ? materialGroupIndexOf(qIdx, setIdx) : -1
-      var matImgs = gi >= 0 ? materialImages(gi, setIdx).slice() : []
-      var ownImgs = (qIdx >= 0 ? questionImages(qIdx, setIdx) : []).filter(function (u) { return u && matImgs.indexOf(u) < 0 })
-      var mid = q.webId ? String(q.webId) : ((set.title || '') + '#' + q.no)
-      // 题干与材料分字段存储：不再把材料拼进 title（否则错题列表/复盘页出现【共用材料】【题目】标记，
-      // 且资料分析材料丢失）。来源精确到套卷 + 题号，供错题列表与复盘题卡展示。
-      // 资料分析的图表是「共用材料图」，必须单独保留，不能塞进题干专属图里重复渲染。
-      var fullTitle = (q.stem || '')
-      var payload = {
-        id: mid,
-        title: fullTitle,
-        type: q.module || '其他',
-        subType: q.subModule || '',
-        options: Array.isArray(q.options) ? q.options.slice() : [],
-        answer: q.answer || '',
-        userAnswer: r.chosen || r.p || '',
-        analysis: q.analysis || '',
-        material: q.material || '',
-        materialImages: matImgs,
-        tags: ['套卷练习'],
-        images: ownImgs,
-        createdAt: now, updatedAt: now, lastReviewedAt: now,
-        reviewCount: 1, correctCount: 0,
-        source: (set.title || '') + (q.no ? ' · 第' + q.no + '题' : '') + '（套卷练习）',
-        reviewStatus: 'unmastered'
-      }
-      payloads.push({ mid: mid, payload: payload })
-      // 本地错题库去重加入：已有同题则累计错误次数并重置为未掌握，不重复建条目
-      var exist = (eb.qs || []).filter(function (x) { return String(x.webId || '') === mid })[0]
-      if (!exist) {
-        var ebq = xcMistakeToEB(payload)
-        ebq.id = (eb.qs || []).reduce(function (m, x) { return Math.max(m, Number(x.id) || 0) }, 0) + 1
-        eb.qs.unshift(ebq)
-      } else {
-        exist.times = (exist.times || 0) + 1
-        exist.my = payload.userAnswer
-        // 旧错题可能没存材料图，重新做错时按当前题库补齐
-        if (payload.material) exist.embed = payload.material
-        if (matImgs.length) exist.materialImgs = matImgs
-        if (!exist.imgs || !exist.imgs.length) exist.imgs = ownImgs
-        exist.archived = false; exist.stage = 0; exist.dueIn = 0; exist.regressed = false
-        exist.ebLastReview = null
-      }
-    })
-    if (!payloads.length) return
-    // 本地持久化：离线/未登录可恢复，payload 与 Web 备份同格式
-    try {
-      var saved = []
-      try { saved = JSON.parse(localStorage.getItem('xingce-exam-mistakes') || '[]') || [] } catch (e) {}
-      var byId = {}
-      saved.forEach(function (p, i) { if (p && p.id) byId[String(p.id)] = i })
-      payloads.forEach(function (x) {
-        if (byId[x.mid] !== undefined) saved[byId[x.mid]] = x.payload
-        else saved.push(x.payload)
-      })
-      localStorage.setItem('xingce-exam-mistakes', JSON.stringify(saved))
-    } catch (e) {}
-    ebLoadDaily(false)
-    ebRender()
-    if (typeof refreshOverviewStats === 'function') refreshOverviewStats()
-    // 已登录则上云：Web 端与另一台设备都能看到这些错题
-    if (xcUser) {
-      var cloud = xcGetCloud()
-      if (cloud) {
-        var rows = payloads.map(function (x) {
-          return { store: 'mistakes', item_id: x.mid, payload: x.payload, updated_at: now, deleted: false }
-        })
-        // 必须指定 onConflict 与云端唯一约束 UNIQUE(owner_id,store,item_id) 一致，
-        // 否则 PostgREST 按自增主键冲突（前端不带 id）→ 重复推送触发 23505 duplicate key。
-        cloud.database.from('workbench_items').upsert(rows, { onConflict: 'owner_id,store,item_id' }).then(function (r) {
-          if (r && r.error) { say('错题已存入本机，上云失败：' + (r.error.message || '请稍后重试')); return }
-          xcCloudReady = true
-          if (typeof xcUpdateSyncBar === 'function') xcUpdateSyncBar()
-        }).catch(function () { say('错题已存入本机错题库，上云失败可稍后重试') })
-      }
-    }
-  }
   function submitExam() {
     var set = REAL_SETS[runnerState.setIndex], arr = set.questions
     runnerState.submitted = true
@@ -2909,14 +2555,8 @@
     runnerState.reportResults = results
     runnerState.reportMods = mods
     runnerState.reportOrder = order
-    runnerState.reportFinishedAt = Date.now()
     runnerState.moduleSeconds = runnerState.moduleSeconds || {}
-    // 固化「本次报告是否来自今日待复盘重刷」，供报告页按钮判断。
-    // 必须在 pushPracticeRecord（会重置 todayDrill）之前读取，否则交卷后标记丢失。
-    // 仅今日待复盘（ebDrillStart('today')）为 true；已归档重刷/普通套卷/自定义均 false。
-    runnerState.reportIsTodayDrill = !!(runnerState.entryFrom === 'mistakes' && runnerState.todayDrill && eb.drillIds && eb.drillIds.length)
     pushPracticeRecord(set, reportCounts())
-    addExamMistakesFromExam(set, results)
     renderReportView('report')
     // 交卷后停留在报告页；是否进入艾宾浩斯复盘完全由用户点击「进入艾宾浩斯复盘」按钮决定（不自动进入）
   }
@@ -3088,73 +2728,19 @@
     return 'm1'
   }
   /* Web Mistake payload -> iPad EB item（保留 webId 用于回写定位） */
-  /* 兼容历史错题：旧版把材料拼进 title（【共用材料】…【题目】…），拆回材料/题干两个字段 */
-  function splitLegacyMistakeText(title, material) {
-    var t = String(title || '')
-    var m = String(material || '')
-    // 云端卷/旧版题把材料与题目拼进 title：【共用材料】…【题目】…，而 material 字段又单独存了一份。
-    // 标记不一定在开头（题号/前缀可能混入），用 indexOf 定位，避免漏拆后题干页重复显示同一段材料。
-    var start = t.indexOf('【共用材料】')
-    var end = start >= 0 ? t.indexOf('【题目】', start + 6) : -1
-    if (start >= 0 && end > start) {
-      var embedded = t.slice(start + 6, end).trim()
-      t = t.slice(end + 4).trim()
-      if (!m) m = embedded
-    }
-    // 无标记的历史数据：题干开头直接重复了 material 全文，也按纯文本去掉前缀。
-    var mt = m.trim()
-    if (mt && t) {
-      var tPure = t.replace(/\s/g, '')
-      var mPure = mt.replace(/\s/g, '')
-      var hit = tPure.indexOf(mPure)
-      if (hit === 0) {
-        // 逐字符回退到原串中的结束位置（纯文本索引不等于原串索引）
-        var consumed = 0, counted = 0
-        while (consumed < t.length && counted < mPure.length) {
-          if (!/\s/.test(t.charAt(consumed))) counted++
-          consumed++
-        }
-        t = t.slice(consumed).replace(/^[\s\n，,；;：:]+/, '')
-      } else if (hit > 0 && hit <= 8 && tPure.length > hit + mPure.length) {
-        // 前缀带少量题号杂质时，按「前缀 + 材料」整体去掉，只保留真正的提问部分。
-        var used = 0, before = 0, inside = 0
-        while (used < t.length && (before < hit || inside < mPure.length)) {
-          if (!/\s/.test(t.charAt(used))) { if (before < hit) before++; else inside++ }
-          used++
-        }
-        t = t.slice(used).replace(/^[\s\n，,；;：:]+/, '')
-      }
-    }
-    return { stem: t.trim(), material: m.trim() }
-  }
-  /* 渲染前的兜底归一化：云端卷/历史缓存可能绕过入库转换直接带着拼合题干进入做题页，
-     这里做一次有标记的拆分，保证 material 只显示一次、题干只保留提问部分。 */
-  function normalizeQuestionForDisplay(q) {
-    if (!q || q._textNormalized) return q
-    q._textNormalized = true
-    var split = splitLegacyMistakeText(q.stem, q.material || q.embed || '')
-    q.stem = split.stem
-    if (split.material) {
-      if (q.material !== undefined) q.material = split.material
-      if (q.embed !== undefined) q.embed = split.material
-    }
-    return q
-  }
   function xcMistakeToEB(p) {
     var ms = xcMasteryToStage(p.reviewStatus)
     var tag = p.point || (Array.isArray(p.tags) && p.tags.length ? p.tags.join('·') : (p.subType || ''))
     var dateStr = p.createdAt ? new Date(p.createdAt).toISOString().slice(0, 10) : ''
-    var split = splitLegacyMistakeText(p.title, p.material)
     return {
       id: 0, // 由加载流程按顺序分配数字 id（iPad 内部以数字索引）
       webId: p.id,
       module: xcModuleOf(p.module || p.type || p.categoryId),
-      stem: split.stem,
+      stem: (p.material ? p.material + '\n' : '') + (p.title || ''),
       opt: Array.isArray(p.options) ? p.options.slice() : [],
       ans: p.answer || '',
       my: p.userAnswer || '',
-      embed: split.material,
-      materialImgs: Array.isArray(p.materialImages) ? p.materialImages.filter(function (x) { return !!x }).slice() : [],
+      embed: (p.material || ''),
       imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
       tag: tag || '',
@@ -3171,7 +2757,7 @@
       regressFrom: typeof p.ebRegressFrom === 'number' ? p.ebRegressFrom : null,
       regressCount: p.ebRegressCount || 0,
       ebLastReview: p.ebLastReview || null,
-      source: p.source || (((p.tip || '').match(/（真题来源：([^）]+)）/) || [])[1] || '')
+      source: p.source || ''
     }
   }
 
@@ -3247,11 +2833,8 @@
       .maybeSingle()
       .then(function (res) {
         if (res && res.error) return
-            var old = (res && res.data && res.data.payload) || {}
+        var old = (res && res.data && res.data.payload) || {}
         var merged = Object.assign({}, old, { reviewStatus: mastery, updatedAt: now })
-        // 复盘状态回写时保留材料字段，避免旧云端错题缺图表后无法自动修复
-        if (q.embed) merged.material = q.embed
-        if (q.materialImgs && q.materialImgs.length) merged.materialImages = q.materialImgs.slice()
         xcApplyEBStateToPayload(merged, q)
         return cloud.database.from('workbench_items')
           .update({ payload: merged, updated_at: now })
@@ -3332,17 +2915,13 @@
       var ownImgs = (qq.images || []).filter(function (u) { return !!u && shared.indexOf(u) < 0 })
       if (ownImgs.length) imgQ[setIdx + '-' + no] = ownImgs.slice()
       var isMat = shared.length > 0
-      // 云端题可能把材料拼进 title（【共用材料】…【题目】…），material 字段又单独存了一份。
-      // 入库时先拆开，避免做题页同一段材料显示两次（语句排序专项踩坑）。
-      var splitText = splitLegacyMistakeText(qq.title, qq.material)
       qs.push({
         no: no,
-        webId: qq.id ? String(qq.id) : '',
         module: qq.type || '常识',
         category: '单选题',
         subModule: qq.subModule || '',
-        stem: splitText.stem,
-        material: splitText.material,
+        stem: qq.title || '',
+        material: qq.material || '',
         options: qq.options || [],
         answer: qq.answer || '',
         analysis: qq.analysis || '',
@@ -3560,6 +3139,27 @@
   function xcApplyMistakes(items) {
     // 与 Web 错题库口径一致：已掌握(mastered)题不进错题库
     items = items.filter(function (p) { return p && p.reviewStatus !== 'mastered' })
+    // 按 webId 与本地现有备份合并去重：少量导入不得删除已有错题（防止 40+ 被截断成 3）
+    // 新导入项覆盖同 id 旧项（保留最新状态），全新 id 追加；无 id 项按题干去重
+    var existing = []
+    try { existing = JSON.parse(localStorage.getItem('xingce-web-mistakes-import') || '[]') } catch (e) {}
+    var mergedMap = {}
+    var noId = []
+    ;(Array.isArray(existing) ? existing : []).forEach(function (p) {
+      if (!p) return
+      if (p.id) mergedMap[String(p.id)] = p
+      else noId.push(p)
+    })
+    items.forEach(function (p) {
+      if (p.id) mergedMap[String(p.id)] = p
+      else {
+        var key = '|' + ((p.title || p.stem || '') + '').slice(0, 120)
+        var dup = noId.filter(function (x) { return '|' + ((x.title || x.stem || '') + '').slice(0, 120) === key })[0]
+        if (dup) Object.assign(dup, p)
+        else noId.push(p)
+      }
+    })
+    items = Object.keys(mergedMap).map(function (k) { return mergedMap[k] }).concat(noId)
     var qs = items.map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
     eb.qs = qs
     ebLoadDaily(true)
@@ -3576,8 +3176,7 @@
           store: 'mistakes', item_id: String(q.webId || q.id),
           payload: items[q.id - 1] || {}, updated_at: Date.now(), deleted: false
         } })
-        // onConflict 对齐云端唯一约束，避免重复导入触发 23505 duplicate key
-        cloud.database.from('workbench_items').upsert(rows, { onConflict: 'owner_id,store,item_id' }).then(function (r) {
+        cloud.database.from('workbench_items').upsert(rows).then(function (r) {
           say(r && r.error ? ('导入成功，但上云失败：' + (r.error.message || '请登录重试')) : ('已导入 ' + qs.length + ' 道 Web 错题并同步上云'))
         }).catch(function () { say('已导入 ' + qs.length + ' 道 Web 错题（上云失败，可稍后登录重试）') })
       } else {
@@ -3680,17 +3279,16 @@
       week.innerHTML = html
     }
     var todayStr = fmtDate(new Date())
-    var countableRecs = practiceRecords.filter(function (r) { return r.origin !== 'mistake-drill' })
-    var todayRecs = countableRecs.filter(function (r) { return r.date === todayStr })
+    var todayRecs = practiceRecords.filter(function (r) { return r.date === todayStr })
     var weekAgo = Date.now() - 7 * 86400000
-    var weekRecs = countableRecs.filter(function (r) {
+    var weekRecs = practiceRecords.filter(function (r) {
       var d = new Date(String(r.date).replace(/\./g, '-'))
       return !isNaN(d.getTime()) && d.getTime() >= weekAgo
     })
     var sec = weekRecs.reduce(function (n, r) { return n + (Number(r.seconds) || 0) }, 0)
     function setTxt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v }
     setTxt('planTaskToday', String(ebDue().length))
-    setTxt('planWeekDone', weekRecs.length + ' / ' + countableRecs.length)
+    setTxt('planWeekDone', weekRecs.length + ' / ' + practiceRecords.length)
     setTxt('planWeekHours', (sec / 3600).toFixed(1) + ' h')
     var totalQ = REAL_SETS.reduce(function (n, st) { return n + st.questions.length }, 0)
     var modCnt = {}
@@ -3744,12 +3342,9 @@
     if (xcCloudReady) return // 已加载云端/导入的真实错题，重置不覆盖
     var imported = null
     try { imported = JSON.parse(localStorage.getItem('xingce-web-mistakes-import') || 'null') } catch (e) {}
-    var examM = null
-    try { examM = JSON.parse(localStorage.getItem('xingce-exam-mistakes') || 'null') } catch (e) {}
-    var pool = (Array.isArray(imported) ? imported.slice() : []).concat(Array.isArray(examM) ? examM : [])
-    var seen = {}, uniq = []
-    pool.forEach(function (p) { var k = String((p && p.id) || ''); if (p && k && !seen[k]) { seen[k] = 1; uniq.push(p) } })
-    eb.qs = uniq.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
+    eb.qs = Array.isArray(imported)
+      ? imported.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
+      : []
     ebLoadDaily(true)
     eb.fModule = 'all'; eb.fWrong = 'all'; eb.modal = null; eb.view = 'today'
     document.getElementById('ebModal').classList.remove('show')
@@ -3799,12 +3394,7 @@
     h += '<i class="arc' + (q.archived ? ' on' : '') + '"></i></span>'
     return h
   }
-  function ebSrcOf(q) {
-    if (q && q.source) return String(q.source)
-    var tip = (q && q.tip) || ''
-    var m = (tip.match(/（真题来源：([^）]+)）/) || [])[1]
-    return m || '未标注来源'
-  }
+  function ebSrcOf(q) { var m = (q.tip.match(/（真题来源：([^）]+)）/) || [])[1]; return m || '未标注来源' }
   function ebTipOf(q) { return q.tip.replace(/（真题来源：[^）]+）/, '') }
   function ebYearOf(q) { var m = ebSrcOf(q).match(/(20\d{2})/); return m ? parseInt(m[1], 10) : 0 }
   function ebProvOf(q) { return /云南/.test(ebSrcOf(q)) ? '云南省' : '其他来源' }
@@ -3879,81 +3469,6 @@
     mx.addEventListener('input', function () { upd('mx') })
     upd('init')
   }
-  /* 从错题来源反查原套卷资料分析材料图：旧错题入库时未保存共用图表，仍可按来源/题号/题干找回 */
-  function bankMaterialForMistake(q) {
-    var empty = { material: '', images: [], ownImages: [] }
-    if (!q) return empty
-    var src = ebSrcOf(q) || ''
-    var meta = { title: '', no: 0 }
-    var m = /^(.*?)\s*·\s*第(\d+)题/.exec(src)
-    if (m) { meta.title = m[1].trim(); meta.no = parseInt(m[2], 10) || 0 }
-    var wid = String(q.webId || '')
-    var h = /^(.*)#(\d+)$/.exec(wid)
-    if (h && !meta.title) { meta.title = h[1]; meta.no = parseInt(h[2], 10) || 0 }
-    if (!meta.title) meta.title = src.replace(/（套卷练习）.*$/, '').trim()
-
-    var setIdx = -1, qIdx = -1
-    // ①云端题 ID 精确匹配（Web 错题）；②题干精确匹配；③来源标题 + 题号（iPad 套卷错题）
-    for (var si = 0; si < REAL_SETS.length && qIdx < 0; si++) {
-      var set = REAL_SETS[si]
-      if (!set || !set.questions) continue
-      if (wid) {
-        for (var wi = 0; wi < set.questions.length; wi++) {
-          if (set.questions[wi].webId && String(set.questions[wi].webId) === wid) { setIdx = si; qIdx = wi; break }
-        }
-      }
-      var stem = String(q.stem || '').replace(/\s/g, '')
-      if (qIdx < 0 && stem) {
-        for (var ti = 0; ti < set.questions.length; ti++) {
-          if (String(set.questions[ti].stem || '').replace(/\s/g, '') === stem) { setIdx = si; qIdx = ti; break }
-        }
-      }
-    }
-    if (qIdx < 0 && meta.title) {
-      for (var sj = 0; sj < REAL_SETS.length; sj++) {
-        if (REAL_SETS[sj].title === meta.title) { setIdx = sj; break }
-      }
-      if (setIdx >= 0 && meta.no) {
-        for (var ni = 0; ni < REAL_SETS[setIdx].questions.length; ni++) {
-          if (Number(REAL_SETS[setIdx].questions[ni].no) === meta.no) { qIdx = ni; break }
-        }
-      }
-    }
-    if (setIdx < 0 || qIdx < 0) return empty
-    var original = REAL_SETS[setIdx].questions[qIdx]
-    var gi = materialGroupIndexOf(qIdx, setIdx)
-    return {
-      material: q.embed || (original.material || ''),
-      images: gi >= 0 ? materialImages(gi, setIdx).slice() : [],
-      ownImages: questionImages(qIdx, setIdx).slice()
-    }
-  }
-  function ebEnsureMaterial(q) {
-    if (!q) return q
-    normalizeQuestionForDisplay(q)
-    if (q._materialResolved) return q
-    q._materialResolved = true
-    if (q.module !== 'm5') return q
-    var found = bankMaterialForMistake(q)
-    if (!q.embed && found.material) q.embed = found.material
-    if (found.images.length && (!q.materialImgs || !q.materialImgs.length)) q.materialImgs = found.images
-    if (found.ownImages.length && (!q.imgs || !q.imgs.length)) q.imgs = found.ownImages.slice()
-    return q
-  }
-  // 动态卷按模块稳定聚合：同一模块被其它模块隔开的题（如实盘「常识第1题 + 第6-15题」）合并为一段，
-  // 模块间按首次出现顺序、模块内保持原相对顺序，避免正文模块横幅与答题卡把同模块拆成多组。
-  // 映射口径与下方 questions.map 完全一致（EB_MOD[q.module].name，未命中归常识判断）。
-  function stableGroupByModule(list) {
-    var buckets = {}, order = []
-    list.forEach(function (q) {
-      var m = EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断'
-      if (!buckets[m]) { buckets[m] = []; order.push(m) }
-      buckets[m].push(q)
-    })
-    var out = []
-    order.forEach(function (m) { out = out.concat(buckets[m]) })
-    return out
-  }
   function ebDrillStart(ctx) {
     var isToday = ctx === 'today'
     var arr, label
@@ -3966,8 +3481,6 @@
       try { var sc = JSON.parse(localStorage.getItem('xingce-eb-redrill-today') || 'null'); if (sc && sc.count) savedCnt = sc.count } catch (e) {}
       if (arr.length > savedCnt) arr = arr.slice(0, savedCnt)
       if (!arr.length) { say('今日没有待复盘题目'); return }
-      // 按模块稳定聚合：把被其它模块隔开的同模块题合并（如常识第1题与第6-15题），正文横幅与答题卡不再分割
-      arr = stableGroupByModule(arr)
       // 记录本次重刷的题目 id，供用户在报告页点击「进入艾宾浩斯复盘」时精确复用这一批
       eb.drillIds = arr.map(function (q) { return q.id })
     } else {
@@ -3990,50 +3503,23 @@
       })
       if (arr.length > rd.count) arr = arr.slice(0, rd.count)
       if (!arr.length) { say('当前设置下没有可重刷的已归档错题，请放宽设置'); return }
-      arr = stableGroupByModule(arr) // 同模块题聚合，避免正文/答题卡被分割
       label = '错题重刷 · 已归档错题'
       eb.drillIds = null
     }
     REAL_SETS.push({
       title: label, category: '行测', region: '错题重刷', year: '2026', count: arr.length,
-      questions: arr.map(function (q0, i) {
-        var q = ebEnsureMaterial(q0)
-        // 动态卷没有 IMAGE_BANK.m 索引：材料图随卷保存，按分组回填到材料卡与弹出面板
-        return {
-          no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断',
-          category: '单选题', subModule: q.tag || '', stem: q.stem || '',
-          material: q.embed || '', materialImgs: (q.materialImgs || []).slice(),
-          source: ebSrcOf(q), options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q),
-          img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : []
-        }
+      questions: arr.map(function (q, i) {
+        return { no: i + 1, module: EB_MOD[q.module] ? EB_MOD[q.module].name : '常识判断', category: '单选题', subModule: q.tag || '', stem: q.stem, material: q.embed || '', options: q.opt.slice(), answer: q.ans, analysis: ebTipOf(q), img: 0, imgs: (q.imgs && q.imgs.length) ? q.imgs.slice() : [] }
       })
     })
-    var drillIdx = REAL_SETS.length - 1
-    var drillSet = REAL_SETS[drillIdx]
-    drillSet.materialImages = materialGroups(drillIdx).map(function (g) {
-      var head = drillSet.questions[g.indices[0]]
-      return (head && head.materialImgs) ? head.materialImgs.slice() : []
-    })
     ebRedrillClose()
-    openRunner(drillIdx)
+    openRunner(REAL_SETS.length - 1)
     runnerState.entryFrom = 'mistakes'
     runnerState.todayDrill = isToday
     show('s-runner')
   }
-  // 一次渲染只扫描一次错题库：tab 数字、今日分布、列表共用同一份结果，避免 iPad 上多次 filter/sort 造成切页卡顿
-  function ebComputeLists() {
-    var active = ebActive()
-    return {
-      active: active,
-      today: active.filter(function (q) { return q.dueIn <= 0 }).sort(function (a, b) { return a.dueIn - b.dueIn || a.id - b.id }),
-      regressed: active.filter(function (q) { return q.regressed }),
-      ladder: active.slice().sort(function (a, b) { return a.stage - b.stage || a.dueIn - b.dueIn }),
-      archive: ebArchived()
-    }
-  }
-  function ebRenderOverview(lists) {
-    lists = lists || ebComputeLists()
-    var total = eb.qs.length, archived = lists.archive.length, due = lists.today
+  function ebRenderOverview() {
+    var total = eb.qs.length, archived = ebArchived().length, due = ebDue()
     var pct = total ? Math.round(archived / total * 100) : 0
     var C = 2 * Math.PI * 33
     document.getElementById('ebRingFill').setAttribute('stroke-dasharray', C.toFixed(1))
@@ -4061,23 +3547,20 @@
       ? mods.map(function (x) { return '<span class="eb-chip">' + EB_MOD[x.m].name + ' ' + x.n + '</span>' }).join('')
       : '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.42)">今日没有到期题目</span>'
   }
-  function ebTabs(lists) {
-    lists = lists || ebComputeLists()
-    var counts = { today: lists.today.length, regressed: lists.regressed.length, ladder: lists.active.length, archive: lists.archive.length }
+  function ebTabs() {
+    var counts = { today: ebDue().length, regressed: ebRegressed().length, ladder: ebActive().length, archive: ebArchived().length }
     document.querySelectorAll('#ebTabs button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.ebview === eb.view)
       b.querySelector('.eb-num').textContent = counts[b.dataset.ebview]
     })
   }
   function ebRow(q) {
-    ebEnsureMaterial(q)
     var overdue = !q.archived && q.dueIn < 0
     return '<div class="eb-row eb-static' + (q.archived ? ' eb-done' : '') + '">' +
       '<span class="eb-stage">' + EB_LABELS[q.stage] + '</span>' +
       '<div class="eb-rowbody">' +
-        (q.embed ? '<div class="eb-material">' + materialParagraphHtml(q.embed) + '</div>' : '') +
-        (q.materialImgs && q.materialImgs.length ? imageHtml(q.materialImgs, 'eb-q-images') : '') +
-        '<span class="q">' + escHtml(q.stem || '').replace(/\n/g, '<br>') + '</span>' +
+        (q.embed ? '<span class="embed">材料　' + q.embed + '</span>' : '') +
+        '<span class="q">' + q.stem + '</span>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         '<div class="eb-opts-plain">' +
           q.opt.map(function (o, i) { return '<div class="eb-optline"><span class="l">' + 'ABCD'[i] + '</span><span>' + o + '</span></div>' }).join('') +
@@ -4086,37 +3569,35 @@
         '<span class="m">' + ebModBadge(q.module, true) + '</span>' +
       '<div class="eb-src"><b>来源：</b>' + ebSrcOf(q) + '</div>' +
       '</div>' +
-      '<div class="eb-rowside">' +
-        '<button class="eb-sketch-btn" data-ebsketch="' + q.id + '" title="手写草稿" aria-label="手写草稿"><svg class="icon"><use href="#i-edit"/></svg>手写</button>' + ebDots(q) +
+      '<div class="eb-rowside">' + ebDots(q) +
         '<span class="due' + (overdue ? ' late' : '') + '">' + (q.archived ? '已归档' : ebDueText(q)) + '</span>' +
         '<span class="sub">' + (q.archived ? '归档 ' + q.date : '连续通过 ' + (q.streak || 0) + ' / ' + EB_STEPS.length) + '</span>' +
       '</div>' +
     '</div>'
   }
-  function ebRenderView(lists) {
-    lists = lists || ebComputeLists()
+  function ebRenderView() {
     var el = document.getElementById('ebView')
     var list, bar, action = '复盘'
     if (eb.view === 'today') {
-      list = lists.today
+      list = ebDue()
       bar = '<div class="eb-card" style="display:flex;align-items:center;gap:10px;margin-bottom:9px">' +
         '<span style="font-size:.8em;font-weight:700">待复盘 <b class="eb-num" style="color:hsl(var(--eb-primary))">' + list.length + '</b> 题</span>' +
         '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">按到期时间排序，逾期优先</span></div>'
     } else if (eb.view === 'regressed') {
-      list = lists.regressed
-      // 按用户要求取消「针对性复盘」入口：需巩固仅作为状态列表，不再提供整批记忆按钮
+      list = ebRegressed()
       bar = '<div class="eb-card" style="display:flex;align-items:center;gap:10px;margin-bottom:9px">' +
         '<span style="font-size:.8em;font-weight:700">需巩固 <b class="eb-num" style="color:hsl(var(--eb-warning))">' + list.length + '</b> 题</span>' +
-        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 单题仍可复盘</span></div>'
+        '<span style="font-size:.7em;color:hsl(var(--eb-fg)/.5)">归档前被回退的题目 · 针对性记忆不影响复习档位与到期计划</span>' +
+        '<button class="btn sm" data-ebact="regressed" style="margin-left:auto"' + (list.length ? '' : ' disabled') + '>针对性复盘</button></div>'
     } else if (eb.view === 'ladder') {
-      list = lists.ladder
+      list = ebLadder()
       bar = '<div class="eb-card" style="margin-bottom:9px"><div style="font-size:.78em;font-weight:700;margin-bottom:8px">间隔序列 <span style="font-weight:500;color:hsl(var(--eb-fg)/.5)">（贴合遗忘曲线 · 答对逐级推进，答错回退一档）</span></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
         EB_STEPS.map(function (d, i) { return '<span class="eb-step"><b class="eb-num" style="color:hsl(var(--eb-primary))">' + EB_LABELS[i] + '</b> ' + EB_STEP_TXT[i] + '</span>' + (i < EB_STEPS.length ? '<span style="color:hsl(var(--eb-fg)/.25)">→</span>' : '') }).join('') +
         '<span style="color:hsl(var(--eb-fg)/.25)">→</span><span class="eb-step" style="border-color:hsl(var(--eb-success)/.4);color:hsl(var(--eb-success));background:hsl(var(--eb-success)/.07)">★ 归档</span></div></div>'
       action = '复盘'
     } else {
-      list = lists.archive
+      list = ebArchived()
       if (eb.fModule !== 'all') list = list.filter(function (q) { return q.module === eb.fModule })
       if (eb.fWrong !== 'all') list = list.filter(function (q) { return q.wrong === eb.fWrong })
       var mods = ['all'].concat(Object.keys(EB_MOD))
@@ -4139,15 +3620,7 @@
       : ''
     el.innerHTML = bar + '<div class="eb-list">' + rows + '</div>' + pager + drillFoot
   }
-  function ebRender() {
-    var lists = ebComputeLists()
-    ebRenderOverview(lists); ebTabs(lists); ebRenderView(lists)
-  }
-  // 仅切 tab / 翻页时复用列表与计数，不重绘顶部总览环与统计；切页更跟手
-  function ebRenderTab() {
-    var lists = ebComputeLists()
-    ebTabs(lists); ebRenderView(lists)
-  }
+  function ebRender() { ebRenderOverview(); ebTabs(); ebRenderView() }
   function ebOpen(ids, label, mode, recordId) {
     if (!ids.length) { say('当前没有可复盘的题目'); return }
     // mode='memory'：仅作针对性记忆，不推进/不回退艾宾浩斯档位、不写云端
@@ -4204,8 +3677,7 @@
     }
     xcPushOne(q)
     ebSaveDaily()
-    var lists = ebComputeLists()
-    ebRenderModal(); ebRenderOverview(lists); ebTabs(lists)
+    ebRenderModal(); ebRenderOverview(); ebTabs()
     clearTimeout(eb.timer)
     eb.timer = setTimeout(function () {
       if (!eb.modal) return
@@ -4253,10 +3725,9 @@
         '<div class="eb-bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div></div>' +
       '<div class="eb-modalbody">' +
         '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + ebModBadge(q.module, true) + '<span class="eb-chip">' + q.tag + '</span><span class="eb-chip warn">' + q.wrong + '</span><span class="eb-chip blue">' + EB_LABELS[q.stage] + '</span>' + ebDots(q) + '</div>' +
-        (q.embed ? '<div class="eb-material" style="margin-top:10px">' + materialParagraphHtml(q.embed) + '</div>' : '') +
-        (q.materialImgs && q.materialImgs.length ? imageHtml(q.materialImgs, 'eb-q-images') : '') +
         '<p style="font-size:.95em;font-weight:600;line-height:1.6;margin:12px 0">' + q.stem + '</p>' +
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
+        (q.embed ? '<div style="font-size:.74em;line-height:1.6;border:1px solid hsl(var(--eb-border));border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>材料</b> ' + q.embed + '</div>' : '') +
         opts +
         '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">' + (q.sec ? ('用时 ' + q.sec + 's' + (q.sec_target ? ' / 目标 ' + q.sec_target + 's' : '') + (slow ? ' · 超时' : '')) : '未记录用时') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
         '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +
@@ -4274,53 +3745,44 @@
     eb.view = v
     eb.page = 1
     if (hash !== false && location.hash !== '#' + v) location.hash = v
-    ebRenderTab()
+    ebRender()
   }
   window.addEventListener('hashchange', function () {
     var h = location.hash.replace('#', '')
-    if (EB_VIEWS.indexOf(h) >= 0 && h !== eb.view) { eb.view = h; eb.page = 1; ebRenderTab() }
+    if (EB_VIEWS.indexOf(h) >= 0 && h !== eb.view) { eb.view = h; ebRender() }
   })
   ebReset()
-  ebLoadDaily(false); ebRenderOverview(ebComputeLists())
+  ebLoadDaily(false); ebRenderOverview()
   if (EB_VIEWS.indexOf(location.hash.replace('#', '')) >= 0) { eb.view = location.hash.replace('#', ''); ebRender() }
   // SDK 异步加载：onload 与主流程双触发，幂等保证只初始化一次
   var xcBooted = false
   function xcBoot() { if (xcBooted) return; xcBooted = true; xcInitCloud() }
   window.__xcOnSdkReady = xcBoot
   if (typeof window.WorkBuddyCloud !== 'undefined') xcBoot()
-  // 长按排除选项（粉笔同款）：仅触摸且按住 550ms、无位移才触发；鼠标点击不触发
-  // 旧实现每次 pointerdown 都挂 500ms 定时器，且触发后设 __lpSuppress 抑制后续 400ms 点击，
-  // iPad 上手指轻按稍久/点击冒泡稍慢即被判成长按，导致普通点选被吞、要再点一次才选中（卡顿/无反应）。
-  var lpTimer = null, lpXY = null, lpFiredAt = 0
+  // 长按排除选项（粉笔同款）：500ms 触发排除/恢复；滚动或抬起取消
+  var lpTimer = null, lpXY = null
   function lpClear() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null } }
   document.addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse') return
     var t = e.target.closest('[data-pick]')
     if (!t) return
     lpXY = [e.clientX, e.clientY]
     lpClear()
     lpTimer = setTimeout(function () {
       lpTimer = null
-      lpFiredAt = Date.now()
       var lq = parseInt(t.dataset.qi, 10), ll = t.dataset.pick
       var lex = runnerState.excluded[lq] || []
       runnerState.excluded[lq] = lex.indexOf(ll) >= 0 ? lex.filter(function (x) { return x !== ll }) : lex.concat([ll])
       if (runnerState.picked[lq] === ll) delete runnerState.picked[lq]
-      refreshPickUI(lq)
-    }, 550)
+      window.__lpSuppress = true
+      setTimeout(function () { window.__lpSuppress = false }, 400)
+      renderRunner()
+    }, 500)
   }, true)
   document.addEventListener('pointermove', function (e) {
     if (lpTimer && lpXY && (Math.abs(e.clientX - lpXY[0]) > 10 || Math.abs(e.clientY - lpXY[1]) > 10)) lpClear()
   }, true)
   document.addEventListener('pointerup', lpClear, true)
   document.addEventListener('pointercancel', lpClear, true)
-  // 只有「长按刚发生」才吞掉紧随的 click（排除本身就是操作结果）；一次性消费，绝不影响之后的正常点选
-  function lpShouldSuppressClick() {
-    if (!lpFiredAt) return false
-    var recent = (Date.now() - lpFiredAt) < 700
-    lpFiredAt = 0
-    return recent
-  }
   document.addEventListener('contextmenu', function (e) {
     if (e.target.closest('[data-pick]')) e.preventDefault()
   })
@@ -4360,6 +3822,7 @@
       else if (act === 'rd-close') { ebRedrillClose() }
       else if (act === 'rd-done') { ebDrillStart(eb.rdCtx || 'archive') }
       else if (act === 'all') { ebDrillStart('today') }
+      else if (act === 'regressed') { ebOpen(ebRegressed().map(function (q) { return q.id }), '针对性记忆', 'memory') }
       else if (act === 'one') { ebOpen([id], eb.view === 'regressed' ? '针对性记忆' : '单题复盘', eb.view === 'regressed' ? 'memory' : 'eb') }
       else if (act === 'pass') { ebAnswer('pass') }
       else if (act === 'fail') { ebAnswer('fail') }
@@ -4414,7 +3877,6 @@
     }
     if (e.target.closest('#reportReview')) {
       closeExamReport()
-      runnerState.reportIsTodayDrill = false
       var revIds = (eb.drillIds && eb.drillIds.length) ? eb.drillIds.slice() : ebDue().map(function (q) { return q.id })
       eb.drillIds = null
       show('s-mistakes'); ebRender()
@@ -4439,7 +3901,7 @@
     if (qi) { scrollToQuestion(parseInt(qi.dataset.qindex, 10)); return }
     var pick = e.target.closest('[data-pick]')
     if (pick) {
-      if (lpShouldSuppressClick()) return
+      if (window.__lpSuppress) { window.__lpSuppress = false; return }
       var pq = parseInt(pick.dataset.qi, 10), pl = pick.dataset.pick
       var pex = runnerState.excluded[pq] || []
       if (pex.indexOf(pl) >= 0) {
@@ -4447,7 +3909,7 @@
       } else {
         runnerState.picked[pq] = pl
       }
-      refreshPickUI(pq)
+      renderRunner()
       return
     }
     var mk = e.target.closest('[data-mark]')
@@ -4461,10 +3923,8 @@
     if (ds) { toggleDispute(parseInt(ds.dataset.dispute, 10)); return }
     var fv = e.target.closest('[data-fav]')
     if (fv) { toggleFav(parseInt(fv.dataset.fav, 10)); return }
-    var ebs = e.target.closest('[data-ebsketch]')
-    if (ebs) { qsEnter(ebs.dataset.ebsketch, 'eb'); return }
     var sk = e.target.closest('[data-sketch]')
-    if (sk) { qsEnter(parseInt(sk.dataset.sketch, 10), 'runner'); return }
+    if (sk) { qsEnter(parseInt(sk.dataset.sketch, 10)); return }
     var qt = e.target.closest('[data-qstool]')
     if (qt) {
       runnerState.sketchTool = qt.dataset.qstool
@@ -4691,31 +4151,21 @@
     if (runnerState.sketchId === null) return
     var qi = runnerState.sketchId
     var c = qsCanvas(); if (!c) return
-    var hk = qsHistKey(qi)
-    var stack = runnerState.sketchHistory[hk] || (runnerState.sketchHistory[hk] = [])
-    stack.push(qsSnapshot(qi)); if (stack.length > 20) stack.shift()
-    runnerState.sketchRedo[hk] = []
+    var stack = runnerState.sketchHistory[qi] || (runnerState.sketchHistory[qi] = [])
+    stack.push(c.toDataURL('image/png')); if (stack.length > 20) stack.shift()
+    runnerState.sketchRedo[qi] = []
     qsDrawing = true
     qsLast = qsPt(x, y)
-    var stroke = { tool: runnerState.sketchTool, color: runnerState.sketchColor,
-      width: runnerState.sketchTool === 'eraser' ? 22 : 3, points: [[x, y]] }
-    var list = qsStrokes[qi] || (qsStrokes[qi] = [])
-    list.push(stroke)
     var ctx = c.getContext('2d'); if (!ctx) return
-    ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
-    ctx.strokeStyle = stroke.tool === 'eraser' ? '#000' : stroke.color
-    ctx.lineWidth = stroke.width
+    ctx.globalCompositeOperation = runnerState.sketchTool === 'eraser' ? 'destination-out' : 'source-over'
+    ctx.strokeStyle = runnerState.sketchTool === 'eraser' ? '#000' : runnerState.sketchColor
+    ctx.lineWidth = runnerState.sketchTool === 'eraser' ? 22 : 3
     ctx.beginPath(); ctx.moveTo(qsLast.x, qsLast.y); ctx.lineTo(qsLast.x + 0.01, qsLast.y + 0.01); ctx.stroke()
   }
   function qsDraw(x, y) {
     if (!qsDrawing || runnerState.sketchId === null) return
-    var p = qsPt(x, y)
-    // 触点采样：距离过近的点直接丢弃，避免高频触屏灌入海量点造成卡顿与存储膨胀
-    if (Math.abs(p.x - qsLast.x) + Math.abs(p.y - qsLast.y) < 1.5) return
     var c = qsCanvas(); if (!c) return
-    var list = qsStrokes[runnerState.sketchId] || []
-    var cur = list[list.length - 1]
-    if (cur && cur.points) cur.points.push([x, y])
+    var p = qsPt(x, y)
     var ctx = c.getContext('2d'); if (!ctx) return
     ctx.beginPath(); ctx.moveTo(qsLast.x, qsLast.y); ctx.lineTo(p.x, p.y); ctx.stroke()
     qsLast = p
@@ -4741,32 +4191,16 @@
   })
   document.addEventListener('pointerup', qsEndDraw)
   document.addEventListener('pointercancel', qsEndDraw)
-  // iOS 兜底：手写模式触摸一律阻止默认（选中文字/滚动）；工具栏按钮必须放行，否则删除/撤销/退出点了没反应
-  function qsIsToolTarget(t) {
-    return !!(t && t.closest && (t.closest('#qsTools') || t.closest('.qs-tools')))
-  }
-  // 只有全屏画布真正显示时才拦截：sketchId 异常残留但画布已隐藏时不能吞掉刷题选项点击
-  function qsIsBlocking() {
-    if (runnerState.sketchId === null) return false
-    var layer = document.getElementById('qsFullLayer')
-    return !!(layer && layer.classList.contains('show'))
-  }
+  // iOS 兜底：手写模式触摸一律阻止默认（选中文字/滚动），工具栏按钮在画布上层不受影响
   document.addEventListener('touchstart', function (e) {
-    if (!qsIsBlocking()) return
-    if (qsIsToolTarget(e.target)) return
+    if (runnerState.sketchId === null) return
+    if (e.target.closest && e.target.closest('#qsTools')) return
     e.preventDefault()
   }, { passive: false })
   document.addEventListener('touchmove', function (e) {
-    if (!qsIsBlocking()) return
-    if (qsIsToolTarget(e.target)) return
+    if (runnerState.sketchId === null) return
     e.preventDefault()
   }, { passive: false })
-  // 工具栏自己吃掉触摸冒泡，双保险：即便 SVG <use> 目标差异也不会被全局 preventDefault 吞掉
-  ;(function bindQsToolTouch() {
-    var tools = document.getElementById('qsTools'); if (!tools) return
-    tools.addEventListener('touchstart', function (e) { e.stopPropagation() }, { passive: true })
-    tools.addEventListener('touchmove', function (e) { e.stopPropagation() }, { passive: true })
-  })()
   document.addEventListener('change', function (e) {
     var sel = e.target.closest('[data-type-filter]')
     if (!sel) return

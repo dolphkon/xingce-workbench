@@ -21,10 +21,19 @@ assert.ok(authSrc.includes('setSessionExpired(true)'), 'SIGNED_OUT 且之前已�
 assert.ok(authSrc.includes('!manualSignOutRef.current'), '用户主动退出不能误判为会话过期')
 assert.ok(authSrc.includes('sessionExpired: boolean'), 'AuthState 必须暴露 sessionExpired')
 assert.ok(authSrc.includes('lastUser: SyncUser | null'), 'AuthState 必须暴露 lastUser')
+// ③ 防「刚登录就误报过期」：区分事件类型 + SIGNED_OUT 二次确认 + 忽略 INITIAL_SESSION 空值
+assert.ok(/onAuthStateChange\(\(event, session\)/.test(authSrc), '回调必须接收 event 参数以区分事件类型')
+assert.ok(authSrc.includes("event === 'SIGNED_OUT'"), '仅在 SIGNED_OUT 事件判定过期')
+assert.ok(authSrc.includes('confirmSignedOut'), 'SIGNED_OUT 必须二次确认会话后才判过期')
+assert.ok(authSrc.includes("cloud.auth.getSession()"), '二次确认需调用 getSession')
+assert.ok(authSrc.includes('INITIAL_SESSION'), '必须显式忽略 INITIAL_SESSION 的空 session')
+
+const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'utf8')
+assert.ok(syncSrc.includes('const retry = await cloud.auth.getSession()'), 'OAuth 回调未返回 session 时须复核真实会话')
 
 // ③ 两处提示文案都已更新
 assert.ok(mistakesSrc.includes('云登录已过期'), '错题库提示须区分登录过期')
 assert.ok(mistakesSrc.includes('重新登录并同步'), '错题库过期态按钮文案须更新')
 assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分登录过期')
 
-console.log('会话保活 + 过期提示测试：13/13 通过')
+console.log('会话保活 + 过期提示 + 防误报测试：19/19 通过')

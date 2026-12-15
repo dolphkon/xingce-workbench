@@ -1351,6 +1351,14 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.6 iPad 错题库"40+变3道"修复（2026-12-15）
+- **现象**：iPad 错题库从 40+ 道骤减到 3 道，顶部同步条显示"错题仅在本地"（未登录）。
+- **根因**：`xcApplyMistakes()`（导入 Web 错题）用新数据全量覆盖 `eb.qs` 与 `localStorage('xingce-web-mistakes-import')`。任一次只含少量题目的导入（或 Web 端当前未掌握题恰好很少）就把本地 40+ 静默截断；iPad 未登录时 `xcPullMistakes()` 直接 return false，无法从云端拉回。经 migrate 绕过 RLS 核实云端真源完好：`workbench_items(store=mistakes)` unmastered 36 + learning 14 = 50 道（mastered 3、deleted 2），字段完整（50 标题/选项、47 答案）——数据未真正丢失。
+- **修复**：三份 HTML 同步把导入语义由"替换"改为"按 webId 合并去重"——新导入覆盖同 id 旧项、新 id 追加、无 id 按题干前 120 字去重；localStorage 备份写回合并后的全集。少量导入不再删除已有错题。
+- **验证**：headless 模拟"本地 40 + 导入 3（1 重复 + 2 新）"得 42 道（原 40 保留 / 重复去重 / 新题追加 / 缓存 42），三份一致；三份 JS `node --check` 通过。
+- **恢复途径**：工作区 `ipad-错题恢复备份-50题.json`（50 道完整、含 `{mistakes:[...]}`）可在 iPad「导入 Web 错题」一键恢复；或重新登录微信云同步由 `xcPullMistakes()` 自动拉回 50 道。
+- **发布**：三处 md5 `6891a1c85daef9850958fd365d1fac21` 一致，deploy verified，线上 grep 命中合并逻辑、md5 与本地一致。
+
 ### 16.4.5 iPad 端代码全面审查 + 收藏/争议题 Tab 闭环修复（2026-12-12 21:4x）
 - **审查方式**：提取 ipad-app.html 主 JS（2463 行/168 函数），headless 探索性覆盖——顶部 5 tab、真题筛选（48 chip）、set4 130 题答题/交卷/报告/解析、组卷 4 模式、材料分栏、草稿画布、字体/暂停/答题卡跳转、打卡/主题、报告返回链、刷新持久化。结论：除收藏/争议外全部正常、零 pageerror（错题重练空态、字体等几处「疑似 bug」经修正选择器后均属误报）。
 - **确认 bug**：学习记录「收藏」「争议题」两个 Tab 是空壳——`data-rview=fav/dispute` 的 `.record-list` 从未被任何渲染函数填充；`toggleFav/toggleDispute` 仅改 `runnerState`，退出练习即丢失、切换 Tab 永远空白；localStorage 无任何收藏键。

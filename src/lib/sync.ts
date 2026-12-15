@@ -85,6 +85,10 @@ export async function restoreAuth(): Promise<SyncUser | null> {
     for (const key of ['code', 'state', 'provider']) url.searchParams.delete(key)
     history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
     if (session) return currentUser(session)
+    // 回调已消费但 handleWechatWebCallback 未返回 session（竞态/重复处理）：
+    // 复核一次真实会话，避免"扫码成功却显示未登录/已过期"。
+    const retry = await cloud.auth.getSession()
+    return currentUser(retry.data)
   }
 
   const result = await cloud.auth.getSession()

@@ -125,27 +125,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       let prevId: string | null = restored?.id ?? null
-      const off = cloud.auth.onAuthStateChange((_event, session) => {
+      // SIGNED_OUT 可能来自「登录回调消费瞬间的竞态」「INITIAL_SESSION 空值」「另一标签页刷新令牌」，
+      // 不能直接判成过期。二次 getSession 确认确实无会话后才标记，避免"刚登录就显示登录已过期"。
+      const confirmSignedOut = (expectedPrevId: string) => {
+        window.setTimeout(async () => {
+          if (!active) return
+          try {
+            const { data } = await cloud.auth.getSession()
+            if (!active) return
+            if (data?.user?.id) {
+              // 会话其实还在（竞态/瞬时事件），恢复登录态，清除误报
+              const still: SyncUser = { id: data.user.id, name: data.user.name || '用户' }
+              setUser(still)
+              setLastUser(still)
+              rememberUser(still)
+              setSessionExpired(false)
+              prevId = still.id
+              triggerIfSignedIn(true)
+              return
+            }
+            if (prevId === expectedPrevId && !manualSignOutRef.current) setSessionExpired(true)
+            prevId = null
+            setLastSyncedAt(null)
+          } catch {
+            // 确认请求失败时保守处理：不误报过期，等下次事件/轮询再判
+          }
+        }, 400)
+      }
+      const off = cloud.auth.onAuthStateChange((event, session) => {
         if (!active) return
         const id = session?.user?.id ?? null
-        const nextUser = id ? { id, name: session?.user?.name || '用户' } : null
-        setUser(nextUser)
-        if (nextUser) {
+        if (id) {
+          const nextUser: SyncUser = { id, name: session?.user?.name || '用户' }
+          setUser(nextUser)
           setLastUser(nextUser)
           rememberUser(nextUser)
           setSessionExpired(false)
           manualSignOutRef.current = false
+          if (id !== prevId) {
+            // 本机或另一标签页新登录：立即拉取云端数据到本机
+            prevId = id
+            triggerIfSignedIn(true)
+          }
+          return
         }
-        if (id && id !== prevId) {
-          // 本机或另一标签页新登录：立即拉取云端数据到本机
-          prevId = id
-          triggerIfSignedIn(true)
-        } else if (!id) {
-          // 从「已登录」变为「无会话」= 令牌过期被 SDK 清理；用户主动点退出不算过期。
-          if (prevId && !manualSignOutRef.current) setSessionExpired(true)
-          prevId = null
-          setLastSyncedAt(null)
+        // 无 session：不同事件区别对待
+        if (event === 'SIGNED_OUT') {
+          if (prevId && !manualSignOutRef.current) confirmSignedOut(prevId)
+          else prevId = null
         }
+        // INITIAL_SESSION / TOKEN_REFRESHED 等携带 null 的事件一律忽略，不判过期，
+        // 也不清空已有登录态（修复 OAuth 回调后 SDK 立即回调空 session 造成的误报）。
       })
 
       const timer = window.setInterval(() => triggerIfSignedIn(true), 30_000)
