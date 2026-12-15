@@ -643,7 +643,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 | `/plans` | PlansPage |
 | `*` | Dashboard（兜底） |
 
-Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / 母题库 / 学习计划，右侧仅保留设置面板。2026-12-02 晚将「题库管理」（原顶部导航项）、「数据管理」（原总览页卡片）、「GitHub 同步」（原顶栏按钮）三项统一移入设置：设置面板含快捷入口（题库管理）/ 外观 / 账户 / 数据管理 / GitHub 数据同步五区。知识库侧栏「文档转刷题」链接指向 `/question-bank`。
+Layout 顶部导航含 6 项：总览 / 错题库 / 知识库 / 在线刷题 / 母题库 / 学习计划，右侧为「云同步虚拟头像 + 设置齿轮」。2026-12-02 晚将「题库管理」（原顶部导航项）、「数据管理」（原总览页卡片）、「GitHub 同步」（原顶栏按钮）三项统一移入设置：设置面板含快捷入口（题库管理）/ 外观 / 账户 / 数据管理 / GitHub 数据同步五区。知识库侧栏「文档转刷题」链接指向 `/question-bank`。
+- **顶部云同步虚拟头像（2026-12-15）**：`Layout.tsx` 在 `topbar-right` 设置齿轮左侧新增 `TopbarAvatar`，仅作 WorkBuddy 云同步的登录/同步入口，与设置面板相互独立。未登录显示灰色圆形占位头像（`user` 图标 + 灰角标），点击 `signIn()` 登录并同步，会话过期时 title 显示上次登录名提示重新扫码；已登录显示昵称首字圆形头像 + 绿点（同步中为橙色脉冲点），点击 `sync(true)` 立即同步，title 显示上次同步时间。复用 `useAuth` 的 `available/ready/user/lastUser/sessionExpired/syncing/lastSyncedAt/signIn/sync`；`available=false` 或 `ready=false` 时不渲染（与错库提示条同规则，仅发布域名可见）。新增 `user` 图标（`components/ui.tsx`）与 `.topbar-avatar*` 样式（`global.css`，含窄屏 `display` 覆盖规则）。错题库原「登录并同步」提示条按用户要求原样保留，两处入口并存。验证：`test:refine` 全通过、`build`（严格 TS）通过，headless 断言头像渲染/位置/占位图标/角标/错库提示条保留均通过、0 pageerror。
 
 ---
 
@@ -834,7 +835,7 @@ font-family: -apple-system, "PingFang SC", ...
 
 | 前缀 | 用途 |
 |---|---|
-| `.topbar/.topnav/.settings-panel/.settings-link/.settings-data-management` | 顶部导航与设置（`.topbar-sync` 已退役） |
+| `.topbar/.topnav/.topbar-avatar/.settings-panel/.settings-link/.settings-data-management` | 顶部导航与设置（`.topbar-sync` 已退役；`.topbar-avatar` 为云同步虚拟头像入口） |
 | `.btn/.modal/.card/.form-field/.chip/.notice/.segmented/.empty-state` | 通用 UI |
 | `.question-text/.question-images/.be-lightbox` | 题目与图片 |
 | `.kb-*`（旧）/ `.fw-*`（新） | 知识库工作台 |

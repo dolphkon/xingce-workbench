@@ -270,6 +270,45 @@ function WorkbuddySyncPanel() {
   )
 }
 
+/** 顶部虚拟头像：仅作云同步登录/同步入口，与设置齿轮相互独立 */
+function TopbarAvatar() {
+  const { available, ready, user, sessionExpired, lastUser, syncing, lastSyncedAt, signIn, sync } = useAuth()
+  if (!available || !ready) return null
+
+  if (!user) {
+    return (
+      <button
+        className="topbar-avatar"
+        onClick={() => void signIn()}
+        disabled={syncing}
+        title={sessionExpired
+          ? `云登录已过期${lastUser?.name ? `（上次登录：${lastUser.name}）` : ''}，点击重新扫码登录并同步`
+          : '点击登录微信账号，开启跨设备云同步'}
+        aria-label="登录并同步"
+      >
+        <span className="topbar-avatar-placeholder"><Icon name="user" size={18} /></span>
+        <span className="topbar-avatar-badge" />
+      </button>
+    )
+  }
+
+  const tip = syncing
+    ? '正在同步云端数据…'
+    : `已登录 ${user.name}${lastSyncedAt ? ` · 上次同步 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}，点击立即同步`
+  return (
+    <button
+      className="topbar-avatar signed-in"
+      onClick={() => void sync(true)}
+      disabled={syncing}
+      title={tip}
+      aria-label="立即同步"
+    >
+      <span className="topbar-avatar-initial">{user.name.slice(0, 1)}</span>
+      <span className={`topbar-avatar-dot${syncing ? ' syncing' : ''}`} />
+    </button>
+  )
+}
+
 function GlobalGithubConfigModal() {
   const { config, configOpen, closeConfig, saveConfig, connect } = useGitHubSync()
   if (!configOpen) return null
@@ -392,6 +431,7 @@ export default function Layout() {
           <WorkbenchBrand />
           <WorkbenchNavLinks />
           <div className="topbar-right">
+            <TopbarAvatar />
             <button
               className={`topbar-settings${settingsOpen ? ' active' : ''}`}
               onClick={() => setSettingsOpen((value) => !value)}
