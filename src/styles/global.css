@@ -2019,36 +2019,9 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   transition: all .15s;
 }
 .topbar-settings:hover, .topbar-settings.active { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
-/* 顶部虚拟头像：云同步登录/同步入口 */
-.topbar-avatar {
-  position: relative; width: 34px; height: 34px; flex: 0 0 34px;
-  display: inline-grid; place-items: center;
-  border: 1px solid var(--border); border-radius: 50%;
-  background: var(--surface); color: var(--text-light); cursor: pointer;
-  transition: all .15s;
-}
-.topbar-avatar:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
-.topbar-avatar:disabled { opacity: 1; cursor: wait; }
-.topbar-avatar .topbar-avatar-placeholder { display: inline-grid; place-items: center; }
-.topbar-avatar .topbar-avatar-initial { font-size: calc(14px * var(--font-scale)); font-weight: 700; }
-.topbar-avatar.signed-in {
-  background: var(--primary); border-color: var(--primary); color: #fff;
-}
-.topbar-avatar.signed-in:hover { filter: brightness(1.06); }
-.topbar-avatar-badge {
-  position: absolute; right: -1px; bottom: -1px;
-  width: 10px; height: 10px; border-radius: 50%;
-  border: 2px solid var(--surface); background: var(--text-light);
-}
-.topbar-avatar-dot {
-  position: absolute; right: -1px; bottom: -1px;
-  width: 10px; height: 10px; border-radius: 50%;
-  border: 2px solid var(--surface); background: #22c55e;
-}
-.topbar-avatar-dot.syncing { background: #f5a524; animation: avatar-pulse 1s ease-in-out infinite; }
-/* 覆盖窄屏下 .topbar-right span{display:none}，保证头像内部元素始终可见 */
-.topbar-right .topbar-avatar span { display: inline-grid; }
-@keyframes avatar-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+/* 账户同步操作：收敛在设置面板内，轻量小按钮并排，减小视觉存在感 */
+.sync-actions { display: flex; gap: 8px; }
+.sync-actions .btn { flex: 1; min-width: 0; }
 .topbar-sync.github {
   background: var(--primary-light); border-color: #bcd6ff; color: var(--primary);
   padding: 6px 12px; border-radius: 8px;

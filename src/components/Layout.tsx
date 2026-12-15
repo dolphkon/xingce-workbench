@@ -229,24 +229,23 @@ function GithubSyncPanel() {
 function WorkbuddySyncPanel() {
   const { available, user, lastUser, sessionExpired, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
   if (!available) return null
-  if (!ready) return <p className="small muted">正在检查登录状态…</p>
+  if (!ready) return <p className="small muted">检查登录状态…</p>
   if (!user) {
     return (
       <div className="sync-panel">
         <button className="btn btn-primary btn-sm" onClick={() => void signIn()} style={{ width: '100%' }}>
-          <Icon name="refresh" size={14} /> {sessionExpired ? '重新扫码登录' : '微信扫码登录'}
+          <Icon name="refresh" size={14} /> {sessionExpired ? '重新登录' : '扫码登录'}
         </button>
         {sessionExpired && (
-          <p className="sync-note">
-            云登录已过期{lastUser?.name ? `（上次：${lastUser.name}）` : ''}，本地数据已保留，重新登录后自动补同步
-          </p>
+          <p className="sync-note">云登录已过期{lastUser?.name ? `（上次：${lastUser.name}）` : ''}，本地数据已保留</p>
         )}
         {lastResult && <span className="sync-hint">{lastResult}</span>}
-        {!sessionExpired && <p className="sync-note">登录后在其它设备登录同一微信账号，即可自动同步全部数据</p>}
       </div>
     )
   }
-  const syncLabel = syncing ? '同步中…' : '立即同步'
+  const status = syncing
+    ? '同步中…'
+    : `自动同步${lastSyncedAt ? ` · 上次 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}`
   return (
     <div className="sync-panel">
       <div className="sync-user">
@@ -255,57 +254,16 @@ function WorkbuddySyncPanel() {
       </div>
       <p className="sync-auto-status">
         <span className="sync-auto-dot" />
-        {syncing ? '正在自动同步…' : '自动同步已开启'}
-        {!syncing && lastSyncedAt ? ` · 上次 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}
+        {status}
       </p>
-      <button className="btn btn-sm" onClick={() => void sync(true)} disabled={syncing} style={{ width: '100%' }}>
-        <Icon name="refresh" size={14} /> {syncLabel}
-      </button>
+      <div className="sync-actions">
+        <button className="btn btn-sm" onClick={() => void sync(true)} disabled={syncing}>
+          <Icon name="refresh" size={13} /> {syncing ? '同步中…' : '立即同步'}
+        </button>
+        <button className="btn btn-sm" onClick={() => void signOut()}>退出</button>
+      </div>
       {lastResult && <span className="sync-hint">{lastResult}</span>}
-      <p className="sync-note">换设备后登录同一微信账号，数据自动保持一致</p>
-      <button className="btn btn-sm btn-danger" onClick={() => void signOut()} style={{ width: '100%' }}>
-        <Icon name="back" size={14} /> 退出登录
-      </button>
     </div>
-  )
-}
-
-/** 顶部虚拟头像：仅作云同步登录/同步入口，与设置齿轮相互独立 */
-function TopbarAvatar() {
-  const { available, ready, user, sessionExpired, lastUser, syncing, lastSyncedAt, signIn, sync } = useAuth()
-  if (!available || !ready) return null
-
-  if (!user) {
-    return (
-      <button
-        className="topbar-avatar"
-        onClick={() => void signIn()}
-        disabled={syncing}
-        title={sessionExpired
-          ? `云登录已过期${lastUser?.name ? `（上次登录：${lastUser.name}）` : ''}，点击重新扫码登录并同步`
-          : '点击登录微信账号，开启跨设备云同步'}
-        aria-label="登录并同步"
-      >
-        <span className="topbar-avatar-placeholder"><Icon name="user" size={18} /></span>
-        <span className="topbar-avatar-badge" />
-      </button>
-    )
-  }
-
-  const tip = syncing
-    ? '正在同步云端数据…'
-    : `已登录 ${user.name}${lastSyncedAt ? ` · 上次同步 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}，点击立即同步`
-  return (
-    <button
-      className="topbar-avatar signed-in"
-      onClick={() => void sync(true)}
-      disabled={syncing}
-      title={tip}
-      aria-label="立即同步"
-    >
-      <span className="topbar-avatar-initial">{user.name.slice(0, 1)}</span>
-      <span className={`topbar-avatar-dot${syncing ? ' syncing' : ''}`} />
-    </button>
   )
 }
 
@@ -431,7 +389,6 @@ export default function Layout() {
           <WorkbenchBrand />
           <WorkbenchNavLinks />
           <div className="topbar-right">
-            <TopbarAvatar />
             <button
               className={`topbar-settings${settingsOpen ? ' active' : ''}`}
               onClick={() => setSettingsOpen((value) => !value)}
