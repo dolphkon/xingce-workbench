@@ -31,7 +31,20 @@ assert.deepEqual(r.bannerTexts, [], '不应残留旧横幅按钮/提示文案')
 r.settingsCount = await page.locator('.topbar-settings').count()
 assert.equal(r.settingsCount, 1, '顶部设置入口应保留')
 
-// 4. 无 JS 报错
+// 4. 同步中旋转动画 CSS 生效：注入同 class 元素，读取计算样式的 animation-name
+const anim = await page.evaluate(() => {
+  const el = document.createElement('div')
+  el.className = 'topbar-sync-mini syncing'
+  el.innerHTML = '<svg></svg>'
+  document.body.appendChild(el)
+  const name = getComputedStyle(el.querySelector('svg')).animationName
+  el.remove()
+  return name
+})
+r.syncAnimationName = anim
+assert.equal(anim, 'tsb-spin', '同步中图标应应用 tsb-spin 旋转动画')
+
+// 5. 无 JS 报错
 r.errors = errors
 assert.deepEqual(errors, [], '不应有 JS 报错')
 

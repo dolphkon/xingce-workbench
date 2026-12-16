@@ -8,6 +8,7 @@ const authSrc = readFileSync(new URL('../src/lib/auth.tsx', import.meta.url), 'u
 const mistakesSrc = readFileSync(new URL('../src/features/mistakes/MistakesPage.tsx', import.meta.url), 'utf8')
 const layoutSrc = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
 const cloudSrc = readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')
+const cssSrc = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8')
 
 // ⓪ 根治「刚登录就过期」：同步与 LLM 必须共用同一个 SDK client，
 // 杜绝两个独立 SessionManager 用同一 refresh_token 并发刷新 → invalid_grant → 误登出。
@@ -51,4 +52,16 @@ assert.ok(layoutSrc.includes('云登录已过期'), '顶部同步入口须区分
 assert.ok(layoutSrc.includes('点击重新登录'), '顶部同步入口过期态须提示重新登录')
 assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分登录过期')
 
-console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重/待推送冲刷根治测试：28/28 通过')
+// ⑤ 同步数据可见性：auth 沉淀最近一次同步的上传/下载条数，顶部按钮悬停展示；旋转动画保证可见
+assert.ok(authSrc.includes('lastSyncStats: { pushed: number; pulled: number; at: number } | null'), 'AuthState 须声明同步统计字段')
+assert.ok(authSrc.includes('setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })'), '每次同步成功都须记录上传/下载条数（含登录自动同步）')
+assert.ok((authSrc.match(/setLastSyncStats\(\{ pushed: result\.pushed/g) || []).length >= 2, '手动同步与首屏自动同步两处都须记录统计')
+assert.ok(authSrc.includes('setLastSyncStats(null)'), '退出/过期须清空同步统计')
+assert.ok(authSrc.includes('lastSyncStats, signIn'), '同步统计须暴露到 context value')
+assert.ok(layoutSrc.includes('上次同步：上传 ${lastSyncStats.pushed} 项 / 下载 ${lastSyncStats.pulled} 项'), '顶部按钮悬停须显示上传/下载具体条数')
+// 旋转动画：同步中 svg 持续旋转 + 最短展示时长，避免一闪而过
+assert.ok(cssSrc.includes('.topbar-sync-mini.syncing svg { animation: tsb-spin .7s linear infinite; }'), '同步中按钮图标须持续旋转')
+assert.ok(cssSrc.includes('@keyframes tsb-spin'), '旋转动画关键帧须存在')
+assert.ok(authSrc.includes('SYNC_SPINNER_MIN_MS = 600') && authSrc.includes('finishSyncing()'), '同步中状态须保证最短展示时长，让旋转可见')
+
+console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重/待推送冲刷 + 同步数据可见性测试：38/38 通过')

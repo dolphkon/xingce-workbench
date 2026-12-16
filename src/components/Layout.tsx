@@ -270,11 +270,15 @@ function WorkbuddySyncPanel() {
 
 /** 顶部栏极简同步入口：一个安静的小图标，未登录点击登录、已登录点击手动同步；完整操作仍在设置面板。 */
 function TopbarSyncButton() {
-  const { available, ready, user, sessionExpired, syncing, signIn, sync } = useAuth()
+  const { available, ready, user, sessionExpired, syncing, lastSyncStats, signIn, sync } = useAuth()
   if (!available || !ready) return null
+  // 悬停能看到最近一次同步的具体数据：上传/下载条数与时间（登录后自动同步也会记录）
+  const statsTip = lastSyncStats
+    ? ` · 上次同步：上传 ${lastSyncStats.pushed} 项 / 下载 ${lastSyncStats.pulled} 项（${new Date(lastSyncStats.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}）`
+    : ''
   const label = !user
     ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
-    : syncing ? '正在同步…' : '点击立即同步'
+    : syncing ? '正在同步…' : `点击立即同步${statsTip}`
   return (
     <button
       className={`topbar-sync-mini${user ? ' signed' : ''}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}

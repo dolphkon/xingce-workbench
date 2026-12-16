@@ -14,6 +14,8 @@ interface AuthState {
   syncing: boolean
   lastResult: string | null
   lastSyncedAt: number | null
+  /** 最近一次成功同步的上传/下载条数与时间，供顶部按钮悬停展示具体同步数据 */
+  lastSyncStats: { pushed: number; pulled: number; at: number } | null
   signIn: () => Promise<void>
   signOut: () => Promise<void>
   sync: (manual?: boolean) => Promise<void>
@@ -30,6 +32,8 @@ const LAST_USER_KEY = 'xingce-last-user-v1'
  */
 const KEEPALIVE_REFRESH_AHEAD_MS = 10 * 60 * 1000
 const KEEPALIVE_CHECK_MS = 5 * 60 * 1000
+/** 顶部同步按钮旋转动画最短展示时长，避免同步过快时一闪而过看不到旋转 */
+const SYNC_SPINNER_MIN_MS = 600
 
 function readLastUser(): SyncUser | null {
   try {
@@ -58,23 +62,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [syncing, setSyncing] = useState(false)
   const [lastResult, setLastResult] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
+  const [lastSyncStats, setLastSyncStats] = useState<{ pushed: number; pulled: number; at: number } | null>(null)
   const appliedListeners = useRef(new Set<() => void>())
   const syncingRef = useRef(false)
   const manualSignOutRef = useRef(false)
+  const syncStartRef = useRef(0)
+  const syncEndTimerRef = useRef<number | null>(null)
+
+  // 延迟结束 syncing 状态，保证顶部同步按钮的旋转动画至少展示 SYNC_SPINNER_MIN_MS，
+  // 否则同步很快完成时旋转一闪而过、用户看不到「正在同步」的反馈。
+  const finishSyncing = useCallback(() => {
+    const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
+    if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
+    syncEndTimerRef.current = window.setTimeout(() => {
+      syncEndTimerRef.current = null
+      setSyncing(false)
+    }, remain)
+  }, [])
 
   const sync = useCallback(async (manual = false) => {
     if (!CLOUD_AVAILABLE || syncingRef.current) return
     syncingRef.current = true
+    syncStartRef.current = Date.now()
     setSyncing(true)
     try {
       const result = await syncNow()
-      if (result.ok) setLastSyncedAt(Date.now())
+      if (result.ok) {
+        const at = Date.now()
+        setLastSyncedAt(at)
+        setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
+      }
       if (manual || !result.ok) setLastResult(result.message)
     } finally {
       syncingRef.current = false
-      setSyncing(false)
+      finishSyncing()
     }
-  }, [])
+  }, [finishSyncing])
 
   useEffect(() => {
     const onApplied = () => appliedListeners.current.forEach((fn) => fn())
@@ -102,14 +125,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true)
       if (restored) {
         syncingRef.current = true
+        syncStartRef.current = Date.now()
         setSyncing(true)
         try {
           const result = await syncNow()
           setLastResult(result.message)
-          if (result.ok) setLastSyncedAt(Date.now())
+          if (result.ok) {
+            const at = Date.now()
+            setLastSyncedAt(at)
+            setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
+          }
         } finally {
           syncingRef.current = false
-          setSyncing(false)
+          finishSyncing()
         }
       }
 
@@ -147,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (prevId === expectedPrevId && !manualSignOutRef.current) setSessionExpired(true)
             prevId = null
             setLastSyncedAt(null)
+            setLastSyncStats(null)
           } catch {
             // 确认请求失败时保守处理：不误报过期，等下次事件/轮询再判
           }
@@ -222,8 +251,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
       cleanup?.()
+      if (syncEndTimerRef.current !== null) {
+        window.clearTimeout(syncEndTimerRef.current)
+        syncEndTimerRef.current = null
+      }
     }
-  }, [sync])
+  }, [sync, finishSyncing])
 
   const signIn = useCallback(async () => {
     const error = await signInWithWechat()
@@ -236,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setSessionExpired(false)
     setLastSyncedAt(null)
+    setLastSyncStats(null)
     setLastResult('已退出登录')
   }, [])
 
@@ -247,7 +281,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       available: CLOUD_AVAILABLE, user, lastUser, sessionExpired, ready, syncing,
-      lastResult, lastSyncedAt, signIn, signOut, sync, subscribeApplied,
+      lastResult, lastSyncedAt, lastSyncStats, signIn, signOut, sync, subscribeApplied,
     }}>
       {children}
     </AuthContext.Provider>
