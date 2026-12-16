@@ -122,6 +122,22 @@ assert.equal(r.manageBlocksAfter, 1, '应能在当前类别下新增模块')
 const savedCats = await page.evaluate(() => JSON.parse(localStorage.getItem('xingce-cache-v1-categories') || '[]'))
 r.newCatExam = savedCats.find((c) => c.name === '新模块')?.examCategory
 assert.equal(r.newCatExam, '模考职测C类', '新增模块必须归属当前考试类别')
+
+// 6b. 模块下只有「添加题型」：题型即考点，无独立考点/对应考点配置
+r.noPointInput = await page.locator('.category-manager input[placeholder="新增考点，如：主旨概括"]').count()
+assert.equal(r.noPointInput, 0, '模块展开区不应再有独立「新增考点」输入')
+r.noTypePointsArea = await page.locator('.category-type-points').count()
+assert.equal(r.noTypePointsArea, 0, '模块展开区不应再有「题型对应考点」配置区')
+await page.locator('.category-block input[aria-label="新增题型"]').fill('片段阅读')
+await page.locator('.category-block button[title="添加题型"]').click()
+await page.waitForTimeout(200)
+const savedAfterType = await page.evaluate(() => JSON.parse(localStorage.getItem('xingce-cache-v1-categories') || '[]'))
+const newMod = savedAfterType.find((c) => c.name === '新模块')
+r.typeSaved = newMod?.types ?? []
+r.pointSynced = newMod?.points ?? []
+assert.ok(r.typeSaved.includes('片段阅读'), '题型应写入 types')
+assert.ok(r.pointSynced.includes('片段阅读'), '添加题型必须自动写入考点 points')
+
 await page.getByRole('button', { name: '完成' }).click()
 await page.waitForTimeout(200)
 

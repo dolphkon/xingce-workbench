@@ -2029,3 +2029,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **按钮**：`MistakesPage.tsx` 的 `.header-actions` 内两处文案改名，链接目标与行为保持不变（归档库页 / 带 `exam` 参数的全屏刷题 / 录入弹窗）；三按钮本就渲染在全局 header，不随类别切换隐藏。
 3. **防回归**：`scripts/test-exam-category.mjs` 增加类别顺序断言与按钮文案断言；`scripts/e2e-exam-category.mjs` 更新 `CATS` 顺序，并遍历 6 个 tab 校验三按钮均出现。
 4. **验证**：`npm run test:refine` 全绿（含 test-exam-category 7 组断言）、`npm run build`（严格 TS + 生产构建）通过；E2E `e2e-exam-category.mjs` PASS，tab 顺序与 6 类按钮可见性全部符合预期，0 JS 报错。
+
+**本轮（2026-12-16 22:0x · 模块管理整合为「添加题型」）**：用户截图模块管理弹窗，要求把一个模块下的配置整合为「添加题型」。明确后按「模块下只保留添加题型，题型自动作为考点，不再单独维护考点/对应关系」实现。
+1. **`CategoryManager.tsx`**：模块展开区由「题型 + 考点 + 题型对应考点」三块简化为单列「题型（添加后自动作为考点）」；移除 `newPoint/selectedType` 草稿字段、`addPoint/removePoint/setTypePoints/toggleTypePoint` 与考点点选区。新增题型时同步写入 `types` 与 `points`（去重），删除题型时同步移除同名考点并清理 `typePoints` 映射；历史已有考点保留不删除，避免已关联母题失效。标题改「管理考试模块 · 题型」，头部计数只显示题型数。
+2. **样式**：`global.css` 新增 `.category-body-single`，单列题型区撑满宽度。
+3. **数据兼容性**：`pointsForType` / `CategoryFields` 的错题、母题考点下拉逻辑保持不变——历史考点仍在 `points` 中可用，新题型自动出现在考点候选中，错题与母题按考点自动关联不受影响。
+4. **防回归**：`test-exam-category.mjs` 断言添加/删除题型同步维护 points、界面无独立考点输入与配置区；`e2e-exam-category.mjs` 在新增模块后填「片段阅读」验证落库 types/points 双写、无考点输入/配置区。
+5. **验证**：`npm run test:refine` 全绿、`npm run build`（严格 TS + 生产构建）通过；E2E PASS，0 JS 报错。

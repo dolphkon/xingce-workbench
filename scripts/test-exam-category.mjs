@@ -49,6 +49,14 @@ assert.ok(/<div className="header-actions">[\s\S]*?<\/div>/.test(mistakes), '三
 assert.ok(/examCategory\?: ExamCategory/.test(manager), '模块管理需支持类别参数')
 assert.ok(manager.includes('readCategories(category)'), '管理弹窗需只加载当前类别模块')
 assert.ok(manager.includes('examCategory: category'), '新增模块需归属当前类别')
+// 模块下只保留「添加题型」：题型即考点，不再单独维护考点/对应关系
+assert.ok(manager.includes('新增题型，如：片段阅读'), '模块展开区需保留「新增题型」入口')
+assert.ok(manager.includes('points: d.points.includes(value) ? d.points : [...d.points, value]'), '添加题型必须同步写入考点')
+assert.ok(manager.includes('points: d.points.filter((p) => p !== type)'), '删除题型必须同步移除同名考点')
+assert.ok(!manager.includes('新增考点'), '不应再有独立的「新增考点」输入')
+assert.ok(!manager.includes('题型对应考点'), '不应再有「题型对应考点」配置区')
+assert.ok(!manager.includes('category-type-points'), '不应再渲染题型对应考点区块')
+assert.ok(css.includes('.category-body-single'), '单列题型区需有撑满样式')
 
 // ⑤ 录入表单：继承类别并写回
 assert.ok(/examCategory\?: ExamCategory/.test(form), '录入表单需接收类别')

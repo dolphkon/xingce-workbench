@@ -555,6 +555,7 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .category-block { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
 .category-head { display: flex; align-items: center; gap: 8px; padding: 9px 10px; }
 .category-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 14px 14px 46px; border-top: 1px solid var(--border); background: var(--surface-muted); }
+.category-body-single { grid-template-columns: 1fr; }
 .category-col .input { padding: 7px 10px; font-size: calc(12px * var(--font-scale)); }
 .category-type-points { grid-column: 1 / -1; padding-top: 10px; border-top: 1px dashed var(--border); }
 .category-type-points .chip { cursor: pointer; }
