@@ -45,9 +45,10 @@ assert.ok(/finally\(\(\) => \{ oauthRestoreInFlight = null \}\)/.test(syncSrc), 
 assert.ok(/if \(sessionError \|\| !session\) return[\s\S]{0,400}await flushPushes\(\)/.test(syncSrc), 'syncNow 确认登录后必须先 flushPushes 补传本地编辑，再拉取云端')
 assert.ok(syncSrc.indexOf('await flushPushes()') < syncSrc.indexOf("select('store, item_id, payload, updated_at, deleted')"), '冲刷必须在拉取云端之前，避免读到未补传的旧数据')
 
-// ③ 两处提示文案都已更新
-assert.ok(mistakesSrc.includes('云登录已过期'), '错题库提示须区分登录过期')
-assert.ok(mistakesSrc.includes('重新登录并同步'), '错题库过期态按钮文案须更新')
+// ③ 过期提示文案已更新（错题库横幅已移除，过期态改由顶部极简同步按钮 + 设置面板承担）
+assert.ok(!mistakesSrc.includes('云登录已过期'), '错题库蓝色横幅已移除，不再内嵌过期提示')
+assert.ok(layoutSrc.includes('云登录已过期'), '顶部同步入口须区分登录过期')
+assert.ok(layoutSrc.includes('点击重新登录'), '顶部同步入口过期态须提示重新登录')
 assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分登录过期')
 
 console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重/待推送冲刷根治测试：28/28 通过')

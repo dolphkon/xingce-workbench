@@ -11,8 +11,14 @@ const ok = (cond, msg) => {
   pass++
 }
 
+const mistakes = readFileSync(root + 'features/mistakes/MistakesPage.tsx', 'utf8')
+
 const syncBlock = layout.slice(
   layout.indexOf('function WorkbuddySyncPanel()'),
+  layout.indexOf('function GlobalGithubConfigModal()'),
+)
+const topbarSyncBlock = layout.slice(
+  layout.indexOf('function TopbarSyncButton()'),
   layout.indexOf('function GlobalGithubConfigModal()'),
 )
 
@@ -44,5 +50,19 @@ ok(syncBlock.includes('className="sync-actions"'), '同步按钮改为并排行'
 ok(!syncBlock.includes('btn-danger'), '退出不再使用危险色按钮')
 ok(syncBlock.includes('onClick={() => void signOut()}>退出</button>'), '退出按钮精简为「退出」')
 ok(css.includes('.sync-actions { display: flex; gap: 8px; }'), '并排按钮样式存在')
+
+// 5. 顶部极简同步入口：小图标在设置按钮左侧，未登录登录/已登录同步，样式低调
+ok(layout.includes('<TopbarSyncButton />'), '顶部栏须渲染极简同步入口')
+ok(topbarSyncBlock.includes('topbar-sync-mini'), '顶部同步入口使用低调样式类')
+ok(topbarSyncBlock.includes('if (user) void sync(true); else void signIn()'), '未登录点击登录、已登录点击同步')
+ok(topbarSyncBlock.includes('sessionExpired'), '同步入口感知登录过期')
+ok(css.includes('.topbar-settings {'), '顶部同步入口样式与设置按钮同区存在')
+
+// 6. 错题库页面不再有醒目的云同步蓝色横幅（登录/同步按钮已收敛到顶部）
+ok(!mistakes.includes("'当前未登录云同步"), '移除未登录蓝色提示横幅')
+ok(!mistakes.includes('登录并同步'), '移除横幅上的「登录并同步」大按钮')
+ok(!mistakes.includes('云同步已开启'), '移除已登录蓝色提示横幅')
+ok(!mistakes.includes('onClick={() => void sync(true).then(() => refresh())}'), '移除横幅上的「立即同步」按钮')
+ok(mistakes.includes('const { ready, user, sync, subscribeApplied } = useAuth()'), '错题库仅保留首屏同步所需字段')
 
 console.log(`sync-entry: ${pass}/${pass} 断言通过`)

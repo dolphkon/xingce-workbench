@@ -2050,6 +2050,13 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
   transition: all .15s;
 }
 .topbar-settings:hover, .topbar-settings.active { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+/* 顶部极简同步入口：无边框小图标，默认低调，hover 才显色；完整操作仍在设置面板 */
+.topbar-sync-mini { position: relative; width: 30px; height: 30px; flex: 0 0 30px; display: inline-grid; place-items: center; border: none; border-radius: 8px; background: transparent; color: var(--text-light); cursor: pointer; transition: color .15s, background .15s; }
+.topbar-sync-mini:hover { color: var(--primary); background: var(--primary-light); }
+.topbar-sync-mini.signed { color: var(--success); }
+.topbar-sync-mini:disabled { cursor: wait; }
+.topbar-sync-mini.syncing svg { animation: fr-spin .9s linear infinite; }
+.topbar-sync-mini-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warning, #d97706); border: 1px solid var(--surface); }
 /* 账户同步操作：收敛在设置面板内，轻量小按钮并排，减小视觉存在感 */
 .sync-actions { display: flex; gap: 8px; }
 .sync-actions .btn { flex: 1; min-width: 0; }

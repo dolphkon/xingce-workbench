@@ -18,7 +18,7 @@ import MistakeForm from './MistakeForm'
 
 export default function MistakesPage() {
   const { items, loading, error, refresh } = useCollection('mistakes')
-  const { available, user, lastUser, sessionExpired, ready, syncing, lastResult, lastSyncedAt, signIn, sync, subscribeApplied } = useAuth()
+  const { ready, user, sync, subscribeApplied } = useAuth()
   // 任何来源的云同步落地后（首屏同步/30s 轮询/切前台/手动同步），都主动刷新错题库列表，
   // 避免「同步在页面挂载前完成、事件已发出但列表停留在旧数据」。useCollection 自身也监听
   // SYNC_EVENT，这里再订阅一层是为确保 refresh 副作用（含 tick 触发 listAll 重读 IndexedDB）。
@@ -206,31 +206,6 @@ export default function MistakesPage() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-
-      {available && ready && !user && (
-        <div className="notice" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ flex: 1 }}>
-            {sessionExpired
-              ? `云登录已过期${lastUser?.name ? `（上次登录：${lastUser.name}）` : ''}，请重新扫码登录。本地错题与解析已保留，重新登录后会自动补同步。`
-              : '当前未登录云同步，iPad 上的套卷错题不会显示在这里。登录同一微信账号后即可自动同步。'}
-          </span>
-          <button className="btn btn-primary btn-sm" onClick={() => void signIn()} disabled={syncing}>
-            {sessionExpired ? '重新登录并同步' : '登录并同步'}
-          </button>
-        </div>
-      )}
-      {available && ready && user && (
-        <div className="notice" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className="sync-auto-dot" style={{ flex: 'none' }} />
-          <span style={{ flex: 1 }}>
-            {syncing ? '正在同步云端错题…' : `云同步已开启${lastSyncedAt ? ` · 上次同步 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}，iPad 错题会自动出现在这里。`}
-            {lastResult && <span className="small muted" style={{ marginLeft: 6 }}>{lastResult}</span>}
-          </span>
-          <button className="btn btn-sm" onClick={() => void sync(true).then(() => refresh())} disabled={syncing}>
-            {syncing ? '同步中…' : '立即同步'}
-          </button>
-        </div>
-      )}
 
       <div className="mistakes-layout">
         {/* 左侧竖排考试类别 tab，与右侧模块联动 */}

@@ -268,6 +268,27 @@ function WorkbuddySyncPanel() {
   )
 }
 
+/** 顶部栏极简同步入口：一个安静的小图标，未登录点击登录、已登录点击手动同步；完整操作仍在设置面板。 */
+function TopbarSyncButton() {
+  const { available, ready, user, sessionExpired, syncing, signIn, sync } = useAuth()
+  if (!available || !ready) return null
+  const label = !user
+    ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
+    : syncing ? '正在同步…' : '点击立即同步'
+  return (
+    <button
+      className={`topbar-sync-mini${user ? ' signed' : ''}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}
+      onClick={() => { if (user) void sync(true); else void signIn() }}
+      disabled={syncing}
+      title={label}
+      aria-label={label}
+    >
+      <Icon name="refresh" size={16} />
+      {sessionExpired && <span className="topbar-sync-mini-dot" />}
+    </button>
+  )
+}
+
 function GlobalGithubConfigModal() {
   const { config, configOpen, closeConfig, saveConfig, connect } = useGitHubSync()
   if (!configOpen) return null
@@ -394,6 +415,7 @@ export default function Layout() {
           <WorkbenchBrand />
           <WorkbenchNavLinks />
           <div className="topbar-right">
+            <TopbarSyncButton />
             <button
               className={`topbar-settings${settingsOpen ? ' active' : ''}`}
               onClick={() => setSettingsOpen((value) => !value)}

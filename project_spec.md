@@ -2058,3 +2058,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **`ArchivePage.tsx`**：顶部新增 `.module-tabs` 模块 tab 栏（「全部」+ 有归档题的模块，顺序按 `readCategories()` 模块配置），点 tab 筛选并按题目 type 过滤；列表每页 20 条，底部新增 `.bank-pagination`（上一页/第 N/M 页·共 X 题/下一页），切 tab 回第一页、页码 `Math.min(page, pageCount)` 收敛。空归档库不显示 tab，单页不显示分页；新增「该模块暂无归档题」空态。归档归类 `isArchived`、档位 chip、移回清 eb 标记逻辑不变。
 2. **防回归**：`test-eb-sync.mjs` 加 3 组断言（tab 栏/分页/页码收敛，共 34 组）；`e2e-eb-sync.mjs` 注入 25 道归档题（23 言语理解 + 1 判断推理 + 1 常识判断）验证 tab 四项、每页 20 道/共 2 页、翻页显示剩余 5 道、切 tab 回第一页且单页隐藏分页。
 3. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过、E2E `e2e-eb-sync` + `e2e-exam-category` 均 PASS（0 JS 报错）。
+
+**本轮（2026-12-17 00:0x · 同步登录入口收敛到顶部极简图标）**：用户截图错题库顶部蓝色同步横幅（「当前未登录云同步…」+「登录并同步」大按钮），要求把同步登录按钮移到顶部不显眼处、尽量简洁干净。
+1. **`Layout.tsx`**：新增 `TopbarSyncButton`，放在 `topbar-right` 设置按钮左侧——一个无边框小图标（`refresh`），未登录点击 `signIn()`、已登录点击 `sync(true)`、同步中旋转、登录过期加警示小圆点；`title` 区分「点击登录…/正在同步…/云登录已过期，点击重新登录」。云服务不可用（`available=false`）时不渲染。设置面板 `WorkbuddySyncPanel`（扫码登录/立即同步/退出）完整保留不变。
+2. **`global.css`**：新增 `.topbar-sync-mini`（低调 34×34 图标、hover 才显主色）、`.topbar-sync-mini.syncing` 旋转、`.topbar-sync-mini-dot` 过期警示点。
+3. **`MistakesPage.tsx`**：移除顶部两条醒目蓝色 notice（未登录/已登录同步横幅及其大按钮），保留 error banner；`useAuth` 仅保留首屏同步所需的 `ready/user/sync/subscribeApplied`。页面顶部更干净。
+4. **防回归**：`test-sync-entry.mjs` 加 11 组断言（顶部极简入口存在/登录同步分流/过期感知、错题库无蓝色横幅与旧按钮文案、仅保留必要字段）；`test-auth-keepalive.mjs` 过期提示断言改由顶部按钮 title + 设置面板承担；新增 `e2e-sync-entry.mjs` 验证错题库页面无 notice、无旧横幅文案、设置入口仍在、0 JS 报错，接入 runner。
+5. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过、E2E `e2e-sync-entry` + `e2e-eb-sync` PASS（0 JS 报错）。
