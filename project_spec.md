@@ -2053,3 +2053,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **消费层**：① `MistakesPage` 列表 chip 由「未掌握/掌握中」改为档位 chip（title 带「连续通过 n/6 档」），活跃/归档判断统一 `isArchived`；② `MistakeDetail` 加档位 chip、归档判断用统一函数；③ `ArchivePage` 归类用 `isArchived`、chip 显示档位、移回时清 `ebArchived/ebStage` 防移回无效；④ `MistakeForm` 编辑保存透传全部 eb* 字段，防止 web 编辑抹掉 iPad 档位（关键联动隐患）；⑤ `PracticePage`/`Dashboard`/`paperComposer` 归档口径统一 `isArchived`。
 - **防回归**：`test-eb-sync.mjs`（31 组断言：字段/档位函数/各消费点/编辑透传/web 不推进档位）接入 `test:refine`；`e2e-eb-sync.mjs`（注入真实档位题+历史题，验证列表 D0/D7/D30 chip、无掌握度文案、归档题进归档库、0 JS 报错）接入 `e2e-runner`。
 - **验证**：`npm run test:refine` 全绿、`npm run build`（严格 TS）通过、E2E `e2e-eb-sync` + `e2e-exam-category` 均 PASS（0 JS 报错）。
+
+**本轮（2026-12-16 23:5x · 归档库加顶部模块 tab 与底部分页）**：用户截图要求归档库像错题库一样有顶部 tab 和底部分页。
+1. **`ArchivePage.tsx`**：顶部新增 `.module-tabs` 模块 tab 栏（「全部」+ 有归档题的模块，顺序按 `readCategories()` 模块配置），点 tab 筛选并按题目 type 过滤；列表每页 20 条，底部新增 `.bank-pagination`（上一页/第 N/M 页·共 X 题/下一页），切 tab 回第一页、页码 `Math.min(page, pageCount)` 收敛。空归档库不显示 tab，单页不显示分页；新增「该模块暂无归档题」空态。归档归类 `isArchived`、档位 chip、移回清 eb 标记逻辑不变。
+2. **防回归**：`test-eb-sync.mjs` 加 3 组断言（tab 栏/分页/页码收敛，共 34 组）；`e2e-eb-sync.mjs` 注入 25 道归档题（23 言语理解 + 1 判断推理 + 1 常识判断）验证 tab 四项、每页 20 道/共 2 页、翻页显示剩余 5 道、切 tab 回第一页且单页隐藏分页。
+3. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过、E2E `e2e-eb-sync` + `e2e-exam-category` 均 PASS（0 JS 报错）。

@@ -28,6 +28,11 @@ const seed = [
   mk('eb-arch', '已归档题（iPad六档全过）', { ebArchived: true, ebStage: 6, reviewStatus: 'mastered' }),
   mk('eb-legacy-u', '历史题无档位未掌握', {}),
   mk('eb-legacy-l', '历史题无档位掌握中', { reviewStatus: 'learning' }),
+  // 归档库 tab + 分页用：23 道「言语理解」归档题（触发第 2 页）+ 1 道「判断推理」归档题（触发第 2 个 tab）
+  ...Array.from({ length: 23 }, (_, i) => mk(`arch-yy-${i}`, `归档言语理解题${i + 1}`, {
+    type: '言语理解', ebArchived: true, ebStage: 6, reviewStatus: 'mastered', createdAt: now - i * 1000,
+  })),
+  mk('arch-pd', '归档判断推理题', { type: '判断推理', ebArchived: true, ebStage: 6, reviewStatus: 'mastered' }),
 ]
 
 await page.goto(BASE)
@@ -78,11 +83,35 @@ assert.equal(r.d7Count, 2, 'D7 应为 2 道（真实档位 + 历史掌握中推�
 // 4. 归档库显示已归档题，档位 chip 为「归档」
 await page.goto(BASE + '#/archive')
 await page.waitForSelector('.list-item', { timeout: 10000 })
-r.archiveCount = await page.locator('.list-item').count()
-assert.equal(r.archiveCount, 1, '归档库应显示 1 道已归档题')
+r.archiveTotal = await page.locator('.list-item').count()
+assert.equal(r.archiveTotal, 20, '归档库每页显示 20 道（共 25 道归档题）')
 const archChips = (await page.locator('.item-meta .chip').allTextContents()).map((c) => c.trim())
 r.archChips = archChips
 assert.ok(archChips.includes('归档'), '归档库 chip 应显示「归档」')
+
+// 4a. 顶部模块 tab：全部 + 常识判断/言语理解/判断推理（按模块配置顺序：言语理解在常识判断前）
+const archTabs = (await page.locator('.module-tabs .module-tab').allTextContents()).map((t) => t.trim())
+r.archTabs = archTabs
+assert.ok(archTabs.includes('全部'), '归档库顶部须有「全部」tab')
+assert.ok(archTabs.includes('言语理解'), '归档库顶部须有「言语理解」tab')
+assert.ok(archTabs.includes('判断推理'), '归档库顶部须有「判断推理」tab')
+assert.ok(archTabs.includes('常识判断'), '归档库顶部须有「常识判断」tab')
+
+// 4b. 底部分页：共 25 题、2 页，当前第 1 页
+const pagerText = (await page.locator('.bank-pagination').textContent() || '').trim()
+r.pagerText = pagerText
+assert.ok(/第 1 \/ 2 页 · 共 25 题/.test(pagerText), '分页须显示「第 1 / 2 页 · 共 25 题」')
+// 点下一页，应显示第 2 页剩余 5 道
+await page.getByRole('button', { name: '下一页' }).click()
+r.archivePage2 = await page.locator('.list-item').count()
+assert.equal(r.archivePage2, 5, '第 2 页应显示剩余 5 道')
+assert.ok(/第 2 \/ 2 页/.test(await page.locator('.bank-pagination').textContent() || ''), '应切到第 2 页')
+
+// 4c. 切 tab 回第一页：点「判断推理」只剩 1 道、分页消失
+await page.locator('.module-tabs .module-tab', { hasText: '判断推理' }).click()
+r.pdCount = await page.locator('.list-item').count()
+assert.equal(r.pdCount, 1, '切「判断推理」tab 应只剩 1 道')
+assert.equal(await page.locator('.bank-pagination').count(), 0, '单页时不应显示分页')
 
 // 5. 无 JS 报错
 r.errors = errors

@@ -38,10 +38,13 @@ ok(/filter\(\(i\) => !isArchived\(i\)\)/.test(mistakes), '错题库活跃列表�
 ok(!/masteryChip\(|masteryLabel\(/.test(mistakes), '错题库不应再显示「未掌握/掌握中」')
 ok(mistakes.includes('连续通过 ${item.ebStreak}/6 档'), '档位 chip 须带连续通过进度提示')
 
-// ④ 归档库：归类统一 + 移回清 eb 标记
+// ④ 归档库：归类统一 + 移回清 eb 标记 + 顶部模块 tab + 底部分页
 ok(/items\.filter\(\(i\) => isArchived\(i\)\)/.test(archive), '归档库须用 isArchived 归类')
 ok(archive.includes('ebArchived: false') && archive.includes('ebStage: 0'), '移回错题库须清 eb 归档标记，否则移回无效')
 ok(archive.includes('ebStageLabel(item)'), '归档库 chip 显示档位')
+ok(archive.includes('className="module-tabs"') && archive.includes('role="tablist"'), '归档库须有顶部模块 tab 栏')
+ok(archive.includes('className="bank-pagination"') && archive.includes('第 {currentPage} / {pageCount} 页'), '归档库须有底部分页')
+ok(/setPage\(1\)/.test(archive) && /Math\.min\(page, pageCount\)/.test(archive), '切 tab 回第一页且页码收敛')
 
 // ⑤ 详情页：档位 chip + 归档判断统一
 ok(detail.includes('ebStageLabel(item)') && detail.includes('ebStageChip(item)'), '详情页须显示档位 chip')
