@@ -30,9 +30,9 @@ webUpserts.forEach((call, i) => {
   assert.ok(call.includes('onConflict: UPSERT_ON_CONFLICT'), `Web upsert #${i + 1} 必须传 onConflict`)
 })
 
-// ③ iPad 端所有 upsert 调用都必须带 onConflict（2 处）
+// ③ iPad 端所有 upsert 调用都必须带 onConflict（完整版 2 处：导入 Web 错题上云 + 掌握库回写）
 const ipadUpserts = upsertCalls(ipadSrc)
-assert.equal(ipadUpserts.length, 2, 'ipad-app.html 应有 2 处 upsert')
+assert.equal(ipadUpserts.length, 2, 'ipad-app.html 应有 2 处 upsert（防止完整版被退化版覆盖）')
 ipadUpserts.forEach((call, i) => {
   assert.ok(call.includes("onConflict: 'owner_id,store,item_id'"), `iPad upsert #${i + 1} 必须传 onConflict`)
 })

@@ -1,3 +1,5 @@
+import { storeImage } from './imageStore'
+
 /**
  * 读取图片原始内容为 DataURL（不压缩、不重绘），专供 OCR 使用。
  * 关键：JPEG 压缩会把圆圈选项标记（ⒶⒷⒸⒹ）压成乱码，直接用原图可显著提升识别正确率。
@@ -13,6 +15,16 @@ export function fileToDataUrl(file: File): Promise<string> {
     reader.onload = () => resolve(reader.result as string)
     reader.readAsDataURL(file)
   })
+}
+
+/**
+ * 压缩并外置：压缩后优先上传 Storage，返回 cloud:// 引用；未登录/未开通/失败自动回退 dataURL。
+ * 三个录入 Form 与富文本插入统一走这里，调用方无需感知存储后端。
+ * OCR 场景仍用 fileToDataUrl 的原始清晰图，不经此函数，识别质量不受影响。
+ */
+export async function compressAndStore(file: File, maxSize = 3200, quality = 0.95): Promise<string> {
+  const dataUrl = await compressImage(file, maxSize, quality)
+  return storeImage(dataUrl)
 }
 
 /**

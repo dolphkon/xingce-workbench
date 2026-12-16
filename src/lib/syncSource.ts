@@ -21,10 +21,18 @@ export interface LocalEntry { payload: Record<string, unknown>; updatedAt: numbe
  */
 export function hasRealImage(payload: Record<string, unknown> | undefined): boolean {
   if (!payload || typeof payload !== 'object') return false
+  // 图片「有值」判据：dataURL（历史/回退）或 cloud:// 引用（外置到 Storage）都算真实图片。
+  // 外置后 payload 只留指针不含 base64，若仍只认 data: 会把云端有图误判为无图精简版，反复重推。
+  // 注意保留原有 data: 前缀判据（不收窄成 data:image），兼容历史数据与既有测试约定。
+  const isImage = (x: unknown) => typeof x === 'string' && (x.indexOf('data:') === 0 || x.indexOf('cloud://') === 0)
   const imgs = payload.images
-  if (Array.isArray(imgs) && imgs.some((x) => typeof x === 'string' && x.indexOf('data:') === 0)) return true
-  if (typeof payload.materialHtml === 'string' && payload.materialHtml.indexOf('data:image') >= 0) return true
-  if (typeof payload.material === 'string' && payload.material.indexOf('data:image') >= 0) return true
+  if (Array.isArray(imgs) && imgs.some(isImage)) return true
+  const mats = payload.materialImages
+  if (Array.isArray(mats) && mats.some(isImage)) return true
+  for (const key of ['materialHtml', 'material']) {
+    const val = payload[key]
+    if (typeof val === 'string' && (val.indexOf('data:image') >= 0 || val.indexOf('cloud://') >= 0)) return true
+  }
   return false
 }
 

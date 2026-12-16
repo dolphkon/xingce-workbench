@@ -4,7 +4,7 @@ import { Icon } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
 import { put } from '../../lib/db'
 import { readCategories } from '../../lib/categories'
-import { compressImage, fileToDataUrl } from '../../lib/image'
+import { compressAndStore, fileToDataUrl } from '../../lib/image'
 import { parseQuestionText, recognizeImage, warmupOcr } from '../../lib/ocr'
 import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
 import { formatQuestionText, parseTags, uid } from '../../lib/utils'
@@ -106,7 +106,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
     const room = 8 - imagesRef.current.length
     const picked = files.slice(0, Math.max(0, room))
     const [compressed, originals] = await Promise.all([
-      Promise.all(picked.map((file) => compressImage(file))),
+      Promise.all(picked.map((file) => compressAndStore(file))),
       Promise.all(picked.map((file) => fileToDataUrl(file).catch(() => ''))),
     ])
     const added = compressed.map((stored, i) => ({ stored, ocr: originals[i] || stored }))

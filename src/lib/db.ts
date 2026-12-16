@@ -2,6 +2,8 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { notifySync } from './syncHook'
 import { currentOwner } from './owner'
 import { normalizeMistakePayload } from './mistakeNormalize'
+import { collectCloudRefs } from './imageRef'
+import { deleteImages } from './imageStore'
 import type {
   BackupData, BankQuestion, KnowledgeDoc, KnowledgeFolder, Mistake, MotherQuestion, Paper,
   PracticeRecord, QuestionCategory, StudyPlan,
@@ -214,7 +216,12 @@ function stripHeavyImages<K extends StoreName>(item: EntityMap[K]): EntityMap[K]
   const out = { ...item } as Record<string, unknown>
   let stripped = false
   if (Array.isArray(out.images) && out.images.length) {
-    out.images = out.images.map(() => '')
+    // 只剥离占空间的 dataURL；cloud:// 只是短指针（几十字节），必须保留否则跨设备图片引用丢失
+    out.images = out.images.map((src) => (typeof src === 'string' && src.indexOf('data:') === 0 ? '' : src))
+    stripped = true
+  }
+  if (Array.isArray(out.materialImages) && out.materialImages.length) {
+    out.materialImages = out.materialImages.map((src) => (typeof src === 'string' && src.indexOf('data:') === 0 ? '' : src))
     stripped = true
   }
   const materialHtml = out.materialHtml
@@ -351,10 +358,32 @@ export async function put<K extends StoreName>(store: K, rawValue: EntityMap[K])
 /** 同步移除缓存并立即返回；IndexedDB 删除在后台进行 */
 export async function remove<K extends StoreName>(store: K, id: string): Promise<void> {
   const state = stateOf(store)
+  // 删除前收集该实体引用的云端图片；删除成功后异步回收 Storage 对象。
+  // 用内容 hash 去重，同图被多实体引用时由 deleteImages 的调用方（此处）逐个提交；
+  // SDK 对不存在路径的 remove 幂等，重复删除安全。
+  const removed = state.items.find((item) => item.id === id)
+  const refs = removed ? collectCloudRefs(removed as unknown as Record<string, unknown>) : []
   persistDeleted(store, [...state.deleted, id])
   persistCache(store, state.items.filter((item) => item.id !== id))
   mirror((db) => db.delete(store, id))
   notifySync(store, id, null, Date.now())
+  // 内容 hash 去重：同图可能被多个实体引用。缓存已更新后异步扫描全库，
+  // 只回收「不再被任何实体引用」的孤儿对象，避免误删共享图。
+  if (refs.length) void gcOrphanImages(refs)
+}
+
+/** 删除实体后回收孤儿云端图片：扫描内存镜像全库，仅删除已无任何实体引用的对象 */
+async function gcOrphanImages(candidates: string[]): Promise<void> {
+  // 让本次 remove 的缓存写入先生效（persistCache 同步，但跨 store 仍按模块状态读取）
+  await Promise.resolve()
+  const inUse = new Set<string>()
+  cacheMap.forEach((cacheState) => {
+    cacheState.items.forEach((item) => {
+      collectCloudRefs(item as unknown as Record<string, unknown>).forEach((ref) => inUse.add(ref))
+    })
+  })
+  const orphans = candidates.filter((ref) => !inUse.has(ref))
+  if (orphans.length) await deleteImages(orphans)
 }
 
 export async function count(store: StoreName): Promise<number> {

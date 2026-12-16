@@ -927,6 +927,21 @@ font-family: -apple-system, "PingFang SC", ...
 - **【2026-12-15 07:2x iPad 错题库切页/滑动卡顿 + 手写按键无反应】**：① 错库渲染根因：`ebRender()` 每次都让总览、tab 计数、列表各自 filter/sort 整库（同一份列表重复算 4 次），切 tab 还重绘总览环。修复：新增 `ebComputeLists()` 一次算齐 `active/today/regressed/ladder/archive`，`ebRenderOverview/ebTabs/ebRenderView` 复用；切 tab 与 hash 切换改走 `ebRenderTab()` 只重绘 tab + 列表，不重绘总览；`ebSetView` 也重置分页。② 手写按键根因：全局 `touchstart` 在 sketchId 非空时对工具栏内 SVG `<use>` 目标也可能 `preventDefault`，导致清空/撤销/退出点了没反应；且撤销/重做用 `if (!prev)` 判断，空画布快照 `0` 被误当空值。修复：工具栏触摸放行 + 容器 `stopPropagation` 双保险、按钮 `touch-action: manipulation`；历史快照改 `prev === undefined` / `next === undefined` 判定。③ 错库列表新增手写按钮 `data-ebsketch`，全屏画布与工具栏移到所有 `.screen` 之外（仍在 `#app` 内），并通过 `sketchScope='eb'` 隔离存储键与历史栈，避免和做题页同号题串草稿。④ 按用户要求取消「需巩固」整批「针对性复盘」入口（单题复盘保留）。新增 `scripts/test-eb-perf.mjs`（18 断言），扩充 `test-ipad-sketch.mjs` 至 35 断言。
 - **【2026-12-15 07:4x iPad 刷题选项点击延迟/卡顿】**：用户反馈「选项有卡顿、点了没反应，要过一会儿才能选中」。根因两条：① `.exam-option` 未声明 `touch-action: manipulation`，iPad Safari 需等待双击缩放判定，普通点选被延迟约 300ms；② 长按排除逻辑每次 `pointerdown` 都挂 500ms 定时器，触发后设 `window.__lpSuppress = true` 并抑制随后 400ms 内**所有**选项点击——手指轻按稍久或点击冒泡稍慢即被误判成长按，普通点选被吞、必须再点一次，表现为卡顿/无反应。修复：① `.exam-option` 加 `touch-action: manipulation` 与透明点击高亮；② 长按仅触摸启用（鼠标直接跳过），阈值 550ms，触发改用一次性时间戳 `lpFiredAt` + `lpShouldSuppressClick()`，只吞掉紧随的 click 并立即消费，移除 400ms 全局抑制窗口；③ 全局 `touchstart`/`touchmove` 改由 `qsIsBlocking()` 守卫，必须 sketchId 非空且全屏画布处于 `show` 才拦截，避免异常残留时吞掉刷题点击。新增 `scripts/test-option-tap.mjs`（13 断言）接入 `test:refine`。
 
+### 12.4 图片 Storage 外置（P0，2026-12-16）
+
+**目标**：把题目/材料大图从同步 payload 与 localStorage 里搬出去，改存 WorkBuddy 云对象存储，payload 只留短引用，根治「base64 撑爆 localStorage 5MB 配额 → 有题无图」「同步包体积大」「iPad 单 HTML 十几 MB 首屏慢」。**不自建后端、不重构数据层**——SDK 已提供 `auth/database/storage/llm` 四件套。
+
+- **引用协议（`lib/imageRef.ts`，纯函数可单测）**：业务字段类型不变，`images: string[]` / `src: string` 继续存字符串，只是多一种形态 `cloud://users/<uid>/images/<16位内容hash>.<ext>`。三态共存：`data:image/...`（历史/回退）、`cloud://...`（外置引用）、`http(s):/blob:`（外链/临时）。路径用**内容 hash**（FNV-1a 变体，定长 16 位 base36）→ 天然去重、幂等上传、跨设备同图同路径；uid 白名单清洗防路径注入；SDK 强制路径形如 `users/<uid>/...`（`validateObjectPath`）。
+- **服务层（`lib/imageStore.ts`）**：`storeImage`（dataURL→上传→引用，任何异常回退 dataURL）、`resolveImage`（cloud://→鉴权 `storage.download()`→blob URL，带缓存/并发去重/15s 失败冷却）、`deleteImages`、`migrateImage`/`migrateAllImages`。**关键：用 `download(path)`（每次现取 token，与 auth 5 分钟保活配合）而非 `createSignedUrl`（默认仅 10s、最大 60s 且无自动续期，写进 `<img src>` 必裂图）**。blob URL 引用计数：resolve 时 +1、组件卸载 `releaseImage` -1，归零才 revoke，杜绝长会话内存泄漏与共享图误释放。
+- **总开关**：`localStorage[xingce-image-storage-v1] !== 'off'`，设置面板「存储—图片云存储」可秒级回滚；关闭只影响新上传，旧 cloud:// 引用始终可读。`CLOUD_AVAILABLE=false`（GitHub Pages 等）全程走 dataURL，首屏不下载 SDK。
+- **上传链路**：`lib/image.ts` 新增 `compressAndStore`（压缩后外置），错题库/母题库/题库后台三个录入 Form 的 `stored` 图改走它；**OCR 仍用 `fileToDataUrl` 原始清晰图不经外置**，识别质量不变。富文本内嵌图（`materialHtml`/知识库 block 的 `<img src=data:>` 在 contentEditable 内）P0 保持 dataURL 不外置（改造风险高、占比小），见 17 章边界说明。
+- **读取链路（`lib/useImageSrc.ts`）**：统一解析 hook，三态透传。`QuestionImages`（题图统一展示，内部拆 `QuestionImageItem` 承载 hook）与 `ImageLightbox`（含下载链接）接入后，所有表单/刷题/知识库调用方零改动。首次渲染 cloud:// 短暂占位、异步填充。
+- **删除链路（`lib/db.ts`）**：`remove` 前用 `collectCloudRefs`（正则扫 JSON 全字段、只认合法 users/shared 路径）收集引用；缓存更新后异步 `gcOrphanImages` 扫描内存镜像全库，只回收「无任何实体引用」的孤儿对象，避免内容 hash 去重下的共享图误删。
+- **同步兼容**：`lib/syncSource.ts` 的 `hasRealImage` 扩展为 dataURL + cloud:// 都算「有图」，防止外置后被误判为无图精简版反复重推；`lib/db.ts` 的 `stripHeavyImages` 只剥 dataURL、保留 cloud:// 短指针，避免降级缓存丢失跨设备引用。
+- **迁移**：设置面板「迁移存量图片到云端」按钮，`migrateAllImages` 扫 mistakes/mothers/bank/docs/papers，dataURL 上传后写回并 bump `updatedAt`（否则与云端同时间戳判为不推，云端一直留着大 base64）。幂等可重复执行。存量 dataURL 不强制迁移——读取层原样支持，零丢失。
+- **iPad 端（`public/ipad-app.html`）**：云端 payload 里的 cloud:// 引用不能直接 `<img src>`。`imageHtml` 对 cloud:// 渲染 `<img class="xc-cloud-img" data-cloud="...">` 占位，MutationObserver 全局拦截新增节点，用同源 SDK 的 `storage.from().download(path)` 转 blob URL（全局缓存）填充；未登录/SDK 未就绪隐藏裂图不影响刷题。**版本统一（同轮修复）**：此前源码目录 `public/ipad-app.html` 是一份**退化版**（6.87MB，`qsStrokes=0`，缺手写/状态栏/分组归一化等 8 类功能），而发布目录根/`dist` 是**完整版**（6.90MB，功能齐全）；测试读源码退化版导致 `test-ipad-sketch` 等长期失败，且按静态发布流程会用退化版覆盖线上造成 iPad 功能回退。本轮把发布目录完整版同步回源码 `public/ipad-app.html`，在其上重施 cloud 垫片，`test:upsert-conflict` 断言恢复为完整版真实的 2 处 upsert——8 类 iPad 测试全部转绿，线上功能不回退。
+- **验证**：`scripts/test-image-ref.mjs`（内容寻址/路径安全/三态/dataURL 往返/引用收集）接入 `test:refine`；修复 `syncSource.hasRealImage` 回归（收窄成 `data:image` 会让简化 mock `data:X` 误判无图，恢复 `data:` 前缀判据 + 新增 cloud://）；`npm run test:all` 全绿。真机验证要点见 16.x 与交付概览。
+
 ### 12.3 GitHub 私有仓库同步（lib/github.ts + useGitHubSync.ts）
 
 - 任何域名可用；Fine-grained PAT 存本机 `xingce-github-config-v1`。
@@ -1401,13 +1416,14 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **严格 TS 检查**：`noUnusedLocals`/`noUnusedParameters` 开启，任何未使用变量/参数都会让 `npm run build` 失败。
 3. **云同步域名校验**：WorkBuddy 云服务严格执行 Origin 白名单，GitHub Pages 域名下云同步/AI 不可用（本地功能和 GitHub 同步正常）。平台无白名单配置入口，故 `index.html` 加了 GitHub Pages→WorkBuddy 域名的自动跳转（见 16.2）；要用静态版排查加 `?nojump=1`。
 4. **SDK 依赖安装**：`@tencent-ai/workbuddy-cloud-sdk` 走内部渠道，`npm install` 普通 `pdfjs-dist` 等操作可能清掉 `--no-save` 的 playwright-core；云 SDK 安装失败时按 skill 指引切换 CDN。
-5. **图片存储**：OCR 识别用原图（不压缩），存储用压缩图；两种 DataURL 都要保留在 `image.ts` 的逻辑里。
+5. **图片存储**：OCR 识别用原图（不压缩，`fileToDataUrl`），入库用压缩图（`compressImage`）；外置开启后压缩图再经 `compressAndStore` 上传 Storage。三态并存：`data:`（历史/回退）、`cloud://`（外置引用）、`http(s)/blob`（外链）。任何读取点必须用 `useImageSrc` 解析，不可直接 `<img src={ref}>`，否则 cloud:// 裂图。
 6. **首帧性能**：`readCachedAll` 必须同步读 localStorage 内存镜像，否则含大图 Base64 的 JSON.parse 会阻塞首屏。
 7. **墓碑机制**：删除是写墓碑而非真删（同步需要），`clearAll` 写全量墓碑；不要绕过直接操作 IndexedDB。
 8. **HashRouter**：所有链接用 `#/path` 形式；OAuth 回调 redirectTo 必须用站点根（否则 code 落入 hash 片段读不到）。**动态 ID 必须 URI 编码**：云端套卷错题 ID 形如「2027年国考卷#118」，直接拼 `/mistakes/${id}` 会把 `#118` 当 fragment 截断，`useParams` 拿到残缺 ID → 详情显示「错题不存在或已被删除」。统一走 `utils.ts` 的 `detailPath(base,id)`（`encodeURIComponent`，`#`→`%23`、`/`→`%2F`），react-router v6 匹配参数时自动 decode 回完整 ID；`QuestionNavigator` 翻页同样编码。回归用例 `scripts/test-detail-path.mjs`（挂 test:refine）用真实 `matchRoutes` 锁定编码→还原闭环。
 9. **块编辑器 XSS**：所有 HTML 注入前必须 `escapeHtml` / `DOMPurify.sanitize`，URL 走 safeUrl 白名单。
 10. **Prism CDN**：代码块高亮依赖外部 CDN，离线时降级为纯文本（不影响功能）。
 11. **flowus-editor/ 是死代码**：早期原型，主站不引用，复现时可忽略。
+12. **图片外置边界（2026-12-16）**：① `materialHtml`/知识库 block 内嵌图仍在 contentEditable 里以 dataURL 保存，**未外置**（改造 innerHTML 双向转换风险高、占比小）；只外置 `images`/`materialImages` 结构化字段。② blob URL 生命周期必须 resolve/release 成对，归零才 revoke；组件卸载忘记 release 会导致共享图提前裂图或长会话内存泄漏。③ 跨设备删除语义：删除实体只回收「本地全库已无引用」的孤儿对象；另一设备若仍引用同 hash 图且本地缓存被清，理论上无法从已删的 Storage 恢复——内容 hash 去重下极低频，接受此权衡。④ `cloud://` 路径绝不能用 `createSignedUrl`（10s 过期），必须 `storage.download()`。⑤ 开关关闭只影响新上传，旧引用照常可读（回滚安全）。
 
 ---
 

@@ -8,6 +8,7 @@ import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../lib/t
 import { GITHUB_DEFAULTS, tokenCreateUrl, type GitHubConfig } from '../lib/github'
 import { Icon, Modal } from './ui'
 import DataManagement from './DataManagement'
+import ImageStoragePanel from './ImageStoragePanel'
 
 function defaultConfig(): GitHubConfig {
   return {
@@ -352,6 +353,10 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             <WorkbuddySyncPanel />
           </div>
         )}
+        <div className="settings-section">
+          <div className="settings-section-title">存储</div>
+          <ImageStoragePanel />
+        </div>
         <div className="settings-section">
           <div className="settings-section-title">数据管理</div>
           <DataManagement />

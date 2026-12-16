@@ -6,7 +6,7 @@ import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
-import { compressImage, fileToDataUrl } from '../../lib/image'
+import { compressAndStore, fileToDataUrl } from '../../lib/image'
 import { richHtmlForPreview, richTextToPlain } from '../../lib/richText'
 import { formatMaterialText, formatQuestionText } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
@@ -323,7 +323,7 @@ export default function QuestionBankPage() {
   // 把一批图片文件压缩后加入待识别列表，返回合并后的最新批次
   const addImageFiles = async (files: File[]): Promise<DraftImage[]> => {
     const [stored, originals] = await Promise.all([
-      Promise.all(files.map((f) => compressImage(f))),
+      Promise.all(files.map((f) => compressAndStore(f))),
       Promise.all(files.map((f) => fileToDataUrl(f).catch(() => ''))),
     ])
     const added = stored.map((s, i) => ({ stored: s, ocr: originals[i] || s }))
