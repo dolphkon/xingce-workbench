@@ -60,6 +60,15 @@ function currentUser(session: { user: { id: string; name?: string } } | null | u
   return { id: session.user.id, name: session.user.name || '用户' }
 }
 
+/**
+ * OAuth 回调全局只消费一次。
+ * React StrictMode 会双挂载 effect → restoreAuth 被并发调用两次；若各自调用
+ * handleWechatWebCallback，第二次会因 code 已被消费拿到 invalid_grant，甚至把
+ * 第一次刚写入的 session 冲掉，表现为「刚扫码成功就显示未登录/已过期」。
+ * 用模块级 in-flight 去重：两次调用共享同一个 Promise，只走一次回调消费。
+ */
+let oauthRestoreInFlight: Promise<SyncUser | null> | null = null
+
 /** 启动页处理微信 OAuth 回调；普通访问时仅恢复会话。必须在任何渲染前调用。 */
 export async function restoreAuth(): Promise<SyncUser | null> {
   const url = new URL(window.location.href)
@@ -69,30 +78,31 @@ export async function restoreAuth(): Promise<SyncUser | null> {
   if (!cloudPromise) return null
   const cloud = await cloudPromise
 
-  if (hasCallback) {
-    const provider = url.searchParams.get('provider')
-    let session: Awaited<ReturnType<typeof cloud.auth.handleWechatWebCallback>>['data'] = null
-    if (provider === 'wechat' || !provider) {
-      const result = await cloud.auth.handleWechatWebCallback()
-      session = result.data
-      if (result.error) {
-        // 回调失败：清掉参数，避免刷新时重放已消费的 code
-        for (const key of ['code', 'state', 'provider']) url.searchParams.delete(key)
-        history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-        return null
-      }
-    }
-    for (const key of ['code', 'state', 'provider']) url.searchParams.delete(key)
-    history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-    if (session) return currentUser(session)
-    // 回调已消费但 handleWechatWebCallback 未返回 session（竞态/重复处理）：
-    // 复核一次真实会话，避免"扫码成功却显示未登录/已过期"。
-    const retry = await cloud.auth.getSession()
-    return currentUser(retry.data)
+  if (!hasCallback) {
+    const result = await cloud.auth.getSession()
+    return currentUser(result.data)
   }
 
-  const result = await cloud.auth.getSession()
-  return currentUser(result.data)
+  if (!oauthRestoreInFlight) {
+    oauthRestoreInFlight = (async () => {
+      const provider = url.searchParams.get('provider')
+      let session: Awaited<ReturnType<typeof cloud.auth.handleWechatWebCallback>>['data'] = null
+      let callbackError = false
+      if (provider === 'wechat' || !provider) {
+        const result = await cloud.auth.handleWechatWebCallback()
+        session = result.data
+        callbackError = Boolean(result.error)
+      }
+      // 无论成功失败都清掉 URL 参数，避免刷新/重复挂载时重放已消费的 code
+      for (const key of ['code', 'state', 'provider']) url.searchParams.delete(key)
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+      if (session && !callbackError) return currentUser(session)
+      // 回调失败或竞态未返回 session：复核真实会话，避免"扫码成功却显示未登录/已过期"。
+      const retry = await cloud.auth.getSession()
+      return currentUser(retry.data)
+    })().finally(() => { oauthRestoreInFlight = null })
+  }
+  return oauthRestoreInFlight
 }
 
 /** 发起微信扫码登录：同标签页跳转，回调落在站点根路径 */

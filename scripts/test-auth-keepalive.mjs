@@ -7,6 +7,15 @@ import { readFileSync } from 'node:fs'
 const authSrc = readFileSync(new URL('../src/lib/auth.tsx', import.meta.url), 'utf8')
 const mistakesSrc = readFileSync(new URL('../src/features/mistakes/MistakesPage.tsx', import.meta.url), 'utf8')
 const layoutSrc = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
+const cloudSrc = readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')
+
+// ⓪ 根治「刚登录就过期」：同步与 LLM 必须共用同一个 SDK client，
+// 杜绝两个独立 SessionManager 用同一 refresh_token 并发刷新 → invalid_grant → 误登出。
+assert.ok(cloudSrc.includes('sharedClientPromise'), '必须存在全局唯一的共享 client promise')
+assert.ok(/function getSharedClient\(\)/.test(cloudSrc), '必须提供统一实例获取函数')
+assert.ok(/export function getCloud\(\)[\s\S]*?return getSharedClient\(\)/.test(cloudSrc), 'getCloud 必须返回共享实例')
+assert.ok(/export function getCloudForLlm\(\)[\s\S]*?return getSharedClient\(\)/.test(cloudSrc), 'getCloudForLlm 必须返回共享实例')
+assert.ok(!/llmCloudPromise/.test(cloudSrc), '不得保留独立的 LLM client 实例')
 
 // ① 保活常量与刷新调用
 assert.ok(/KEEPALIVE_REFRESH_AHEAD_MS\s*=\s*10\s*\*\s*60\s*\*\s*1000/.test(authSrc), '必须提前 10 分钟续期（SDK 默认仅 90 秒）')
@@ -30,10 +39,12 @@ assert.ok(authSrc.includes('INITIAL_SESSION'), '必须显式忽略 INITIAL_SESSI
 
 const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'utf8')
 assert.ok(syncSrc.includes('const retry = await cloud.auth.getSession()'), 'OAuth 回调未返回 session 时须复核真实会话')
+assert.ok(syncSrc.includes('oauthRestoreInFlight'), 'StrictMode 双挂载时 OAuth 回调必须去重，只消费一次 code')
+assert.ok(/finally\(\(\) => \{ oauthRestoreInFlight = null \}\)/.test(syncSrc), '回调去重锁消费后须复位，避免阻塞后续真实登录')
 
 // ③ 两处提示文案都已更新
 assert.ok(mistakesSrc.includes('云登录已过期'), '错题库提示须区分登录过期')
 assert.ok(mistakesSrc.includes('重新登录并同步'), '错题库过期态按钮文案须更新')
 assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分登录过期')
 
-console.log('会话保活 + 过期提示 + 防误报测试：19/19 通过')
+console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重根治测试：26/26 通过')

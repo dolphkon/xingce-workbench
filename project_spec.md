@@ -1351,6 +1351,22 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.8 Web 端"反复扫码登录、刚登录又过期"+ 跨设备笔记丢失根治（2026-12-16）
+- **现象**：用户多次扫码登录（微信显示 13:17 登录成功），网站立刻又显示"云登录已过期（上次登录：dolphkon）"；同时反馈其他电脑设备写的笔记找不到。
+- **诊断**：migrate 绕 RLS 查云端真源完好——`docs` 13 条未删除（地理常识之地形和地势、易错知识点总结、UI优化之题库功能模块、网站更新明细等）、1 个 owner，`mistakes` 53 条。笔记没丢，是登录过期后 `syncNow()` 在 `!session` 时直接 return，拉不下来，属下游效应。
+- **真正根因（比 16.4.7 更底层）**：`cloud.ts` 里 `getCloud()`（同步）与 `getCloudForLlm()`（AI 拆题）各自 `createClient()`，形成**两个独立 SDK client 实例**。SDK 的 session 存 localStorage（按 publishableKey 共享），但每个 client 各有独立 `SessionManager`/`inflight` 刷新锁/失败冷却。access token 临期（`<90s`）时两实例用**同一个 refresh_token** 并发请求 `/v1/token`；服务端轮换 refresh_token（SDK `doRefresh` 内 `refreshToken !== s` 检查可证），必然一个成功、一个 `invalid_grant` → SDK `isCredentialsRejected` → `abandon()` **清空共享 session + 广播 SIGNED_OUT** → 16.4.7 的二次确认此时读到 null，判过期。用户点 AI 拆题或 30s 轮询撞上即触发，与"刚登录又过期"完全吻合。第二隐患：React StrictMode 双挂载使 `restoreAuth()` 并发两次，各自消费 OAuth code，第二个拿 `invalid_grant` 并可能冲掉刚写入的 session。
+- **修复**（`src/lib/cloud.ts` + `src/lib/sync.ts`，同步发布副本）：① 用模块级 `sharedClientPromise` + `getSharedClient()` 让 `getCloud`/`getCloudForLlm` 返回**同一个 client 实例**，所有 getSession/LLM 调用共享 `inflight` 锁与刷新冷却，刷新串行化，根治并发登出；加载失败时重置 promise 允许重试；② `restoreAuth()` 用 `oauthRestoreInFlight` 去重，StrictMode 双挂载共享同一次回调消费，`finally` 复位避免阻塞后续真实登录；回调失败也清 URL 参数防重放，并复核真实会话。非发布域名 `getCloud` 仍返回 null（首屏不加载 SDK），LLM 用共享实例不受域名限制。
+- **验证**：`test-auth-keepalive.mjs` 扩充至 26 项断言（新增共享实例 5 项、回调去重 2 项）全通过；`npm run build` 严格 TS 通过；两处 md5 一致。
+- **发布**：从发布副本 deploy verified；线上 `/src/lib/cloud.ts` 含 `sharedClientPromise/getSharedClient`，`getCloudForLlm` 不再有独立实例。
+
+### 16.4.7 Web 端"刚登录就显示云登录已过期"修复（2026-12-15）
+- **现象**：Web 错题库反复提示"云登录已过期（上次登录：xxx），请重新扫码登录"，用户多次扫码登录、刚登上又过期。
+- **根因**：`auth.tsx` 的 `onAuthStateChange` 回调不区分事件类型，只看 session 是否为 null。SDK（workbuddy-cloud-sdk）注册监听时会**立即同步回调 `INITIAL_SESSION`**，且在 OAuth 回调消费 code 的竞态窗口、令牌刷新（TOKEN_REFRESHED）等时刻会携带 null session；旧逻辑把这些 null 一律当作"从已登录变为无会话"，`prevId` 非空即 `setSessionExpired(true)`，造成误报。此外 OAuth 回调 `handleWechatWebCallback()` 在竞态下返回 null 却未复核真实会话。
+- **修复**（`src/lib/auth.tsx` + `src/lib/sync.ts`，同步发布副本）：① 回调接收 `event`，只在 `event==='SIGNED_OUT'` 时判过期；② SIGNED_OUT 先 `confirmSignedOut()` 延迟 400ms 二次 `getSession()` 确认确实无会话才标记过期，若会话仍在则恢复登录态并清除误报；③ `INITIAL_SESSION`/`TOKEN_REFRESHED` 携带 null 一律忽略，不清空登录态；④ OAuth 回调未返回 session 时复核一次 `getSession()`，避免"扫码成功却显示未登录/过期"。主动退出仍不算过期。
+- **验证**：`test-auth-keepalive.mjs` 扩充至 19 项断言（事件区分、二次确认、忽略 INITIAL_SESSION、sync 复核）全通过；`npm run build` 严格 TS 通过。
+- **发布**：commit `c4fac31` push origin main；deploy verified；线上 `/src/lib/auth.tsx` 含 `event === "SIGNED_OUT"` + `confirmSignedOut` 二次确认，`/src/lib/sync.ts` 含回调复核。
+- 注：`npm run test:refine` 中 `test-upsert-conflict.mjs` 期望 iPad `public/ipad-app.html` 有 2 处 upsert，实际长期为 1 处（含合并导入修复前备份），属既有陈旧断言，与本次 auth 改动无关。
+
 ### 16.4.6 iPad 错题库"40+变3道"修复（2026-12-15）
 - **现象**：iPad 错题库从 40+ 道骤减到 3 道，顶部同步条显示"错题仅在本地"（未登录）。
 - **根因**：`xcApplyMistakes()`（导入 Web 错题）用新数据全量覆盖 `eb.qs` 与 `localStorage('xingce-web-mistakes-import')`。任一次只含少量题目的导入（或 Web 端当前未掌握题恰好很少）就把本地 40+ 静默截断；iPad 未登录时 `xcPullMistakes()` 直接 return false，无法从云端拉回。经 migrate 绕过 RLS 核实云端真源完好：`workbench_items(store=mistakes)` unmastered 36 + learning 14 = 50 道（mastered 3、deleted 2），字段完整（50 标题/选项、47 答案）——数据未真正丢失。
