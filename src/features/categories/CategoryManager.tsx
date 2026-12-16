@@ -154,11 +154,15 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
                 <div className="category-body category-body-single">
                   <div className="category-col">
                     <div className="form-label" style={{ marginBottom: 6 }}>题型（添加后自动作为考点）</div>
-                    <div className="tag-row" style={{ marginBottom: 8 }}>
-                      {d.types.map((t) => (
-                        <span className="chip chip-closable" key={t} onClick={() => removeType(d.id, t)} title="点击删除">{t} <Icon name="x" size={11} /></span>
+                    <div className="type-list" style={{ marginBottom: 8 }}>
+                      {d.types.map((t, i) => (
+                        <div className="type-list-item" key={t}>
+                          <span className="type-list-index">{i + 1}</span>
+                          <span className="type-list-name">{t}</span>
+                          <button className="icon-btn danger" onClick={() => removeType(d.id, t)} title={`删除题型「${t}」`}><Icon name="x" size={13} /></button>
+                        </div>
                       ))}
-                      {d.types.length === 0 && <span className="small light">暂无题型</span>}
+                      {d.types.length === 0 && <span className="small light">暂无题型，在下方添加</span>}
                     </div>
                     <div className="row" style={{ gap: 6 }}>
                       <input

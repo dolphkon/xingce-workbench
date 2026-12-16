@@ -2036,3 +2036,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **数据兼容性**：`pointsForType` / `CategoryFields` 的错题、母题考点下拉逻辑保持不变——历史考点仍在 `points` 中可用，新题型自动出现在考点候选中，错题与母题按考点自动关联不受影响。
 4. **防回归**：`test-exam-category.mjs` 断言添加/删除题型同步维护 points、界面无独立考点输入与配置区；`e2e-exam-category.mjs` 在新增模块后填「片段阅读」验证落库 types/points 双写、无考点输入/配置区。
 5. **验证**：`npm run test:refine` 全绿、`npm run build`（严格 TS + 生产构建）通过；E2E PASS，0 JS 报错。
+
+**本轮（2026-12-16 22:1x · 题型区竖排列表化）**：延续 22:0x 的模块管理整合，用户要求模块下题型由横向 chip 改为竖直排列、类似展开后的列表效果。
+1. **`CategoryManager.tsx`**：题型区 `.tag-row`（横向 chip，整块可点删除）改为 `.type-list` 竖排列表——每行一个题型项，含序号圆点、题型名与独立删除按钮（hover 显示），避免误点整块删除。
+2. **样式**：`global.css` 新增 `.type-list / .type-list-item / .type-list-index`，列表项带边框与卡片底色，序号圆点用主色浅底。
+3. **验证**：`npm run test:refine` 全绿、`npm run build`（严格 TS）通过、E2E `e2e-exam-category.mjs` PASS（0 JS 报错）。
