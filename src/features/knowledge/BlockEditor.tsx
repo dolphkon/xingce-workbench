@@ -22,8 +22,10 @@ type SlashItem = { id: string; name: string; icon: string; hint: string; type: B
 
 /** 插入后需要在下方补一个空文本块的基础块类型（这些块自身不可直接输入文字） */
 const TEXT_AFTER_TYPES: BlockType[] = ['code', 'table', 'divider', 'image', 'video', 'docref']
-/** 斜杠菜单里「就地转换当前块」的类型（正文与标题），文字后输入时也转换而不是往下插新块 */
-const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'number']
+/** 斜杠菜单里「就地转换当前块」的类型：正文、标题、列表、待办、引用。
+ *  这些都只是格式变化，文字后输入时必须就地转换并完整保留原文，
+ *  不能走「清空当前块再插新块」的分支（那会清空/截断/重复已有内容）。 */
+const CONVERT_SLASH_TYPES: BlockType[] = ['text', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'number', 'bullet', 'todo', 'quote']
 
 /** 图片说明区自动写入的文件名不应展示为正文文字；用户手写的说明不受影响 */
 function isGeneratedImageCaption(text: string): boolean {
@@ -110,7 +112,7 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'h5', name: '五级标题', icon: 'H⁵', hint: 'h5 五级标题', type: 'h5', contexts: ['empty', 'text'] },
   { id: 'h6', name: '六级标题', icon: 'H⁶', hint: 'h6 六级标题', type: 'h6', contexts: ['empty', 'text'] },
   { id: 'todo', name: '待办', icon: '☑', hint: 'todo 待办 任务', type: 'todo', contexts: ['empty'] },
-  { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty'] },
+  { id: 'bullet', name: '无序列表', icon: '•', hint: 'bullet 列表 无序', type: 'bullet', contexts: ['empty', 'text'] },
   { id: 'number', name: '有序列表', icon: '1.', hint: 'number 有序 列表 编号', type: 'number', contexts: ['empty', 'text'] },
   { id: 'quote', name: '引用', icon: '❝', hint: 'quote 引用', type: 'quote', contexts: ['empty'] },
   { id: 'code', name: '代码块', icon: '</>', hint: 'code 代码', type: 'code', contexts: ['empty'] },
@@ -793,7 +795,12 @@ function BlockItem({
     const slashActiveHere = slashIdx >= 0 && !/[\s/]/.test(slashTail) && prevChar !== '/' && prevChar !== ':'
     if (slashActiveHere) {
       const query = slashTail.toLowerCase()
-      const slashContext: SlashContext = before.slice(0, slashIdx).trim() ? 'text' : 'empty'
+      // 上下文判定必须看「整块去掉 /query 后是否还有文字」，不能只看斜杠前的前缀：
+      // 选中文字后直接输入「/」会先替换掉选区，斜杠前为空但块内其余文字仍在，
+      // 若据此判为 empty 会在选工具时走 el.innerHTML='' 清空整块（内容丢失根因）。
+      const blockText = (el?.innerText ?? before).replace(/\n$/, '')
+      const withoutToken = (blockText.slice(0, slashIdx) + blockText.slice(slashIdx + 1 + slashTail.length)).trim()
+      const slashContext: SlashContext = withoutToken ? 'text' : (before.slice(0, slashIdx).trim() ? 'text' : 'empty')
       const candidates = SLASH_ITEMS.filter((item) => item.contexts.includes(slashContext))
       // 「是否仍在选工具」只按 id/name 判定：hint 里的 h1~h6 会让 24/7、3/4 中的数字
       // 被误当成筛选词（h4 hint 含 4），菜单就不关了。hint 仍可用于菜单内部展示。
@@ -902,6 +909,23 @@ function BlockItem({
     if (slashActive || mentionActive) return
     // 中文等输入法组合输入期间不劫持按键：回车选字、空格选字不应触发新建块/退出列表
     if (event.nativeEvent.isComposing) return
+    // 选中文字后按「/」：浏览器默认会用 / 替换整个选区，把原文吞掉（格式切换丢内容根因之一）。
+    // 拦截：先把光标折叠到选区末尾再插入 /，原文完整保留，同时照常弹出工具列表。
+    if (event.key === '/' && isRich) {
+      const el = ref.current
+      const selection = window.getSelection()
+      if (el?.isContentEditable && selection && !selection.isCollapsed && selection.rangeCount
+        && selection.anchorNode && el.contains(selection.anchorNode)
+        && selection.focusNode && el.contains(selection.focusNode)) {
+        event.preventDefault()
+        const range = selection.getRangeAt(0)
+        range.collapse(false)
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.execCommand('insertText', false, '/')
+        return
+      }
+    }
     // 特殊块把事件挂在块容器上；若焦点在表格单元格/代码框内部，不劫持其输入
     const onWrapper = (event.currentTarget as HTMLElement).classList.contains('kb-be-block')
     const deleteKey = event.key === 'Backspace' || event.key === 'Delete'
@@ -2847,8 +2871,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
       // 正文/标题/有序列表属于「就地转换」：保留原文字，只切换块类型，不在下方插新块
       if (CONVERT_SLASH_TYPES.includes(item.type)) {
-        const html = el?.innerHTML ?? ''
-        const text = (el?.innerText ?? '').replace(/\n$/, '')
+        const current = blocksRef.current.find((block) => block.id === slash.blockId)
+        const html = el ? cleanDecoratedHtml(el) : (current?.html ?? '')
+        const text = el ? (el.innerText ?? '').replace(/\n$/, '') : (current?.text ?? '')
         updateBlock(slash.blockId, { type: item.type, html, text, numberLabel: undefined })
         setSlash(null)
         focusBlock(slash.blockId)
@@ -2873,9 +2898,32 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       return
     }
 
-    // 空白块：直接转换为所选类型，先清空 DOM 避免残留「/xxx」文本
-    if (el) el.innerHTML = ''
-    const patch: Partial<DocBlock> = { type: item.type, html: '', text: '' }
+    // 空白块：直接转换为所选类型，只移除「/xxx」命令 token，绝不连带清空块里原有的文字。
+    // 即使判定为 empty，也要按偏移把 token 之外的文字保留下来（选中文字后输 / 的场景）。
+    let keptHtml = ''
+    let keptText = ''
+    if (el) {
+      const start = findTextPosition(el, slash.tokenStart)
+      const end = findTextPosition(el, slash.tokenEnd)
+      if (start && end) {
+        try {
+          const range = document.createRange()
+          range.setStart(start.node, start.offset)
+          range.setEnd(end.node, end.offset)
+          range.deleteContents()
+        } catch { /* token 定位失效时保持 DOM 原样 */ }
+      }
+      keptHtml = cleanDecoratedHtml(el)
+      keptText = (el.innerText ?? '').replace(/\n$/, '')
+      // 「/」命令 token 被删除后，剩余内容若为空则按纯空块处理
+      el.innerHTML = keptHtml
+    }
+    const current = blocksRef.current.find((block) => block.id === slash.blockId)
+    if (!keptText && current && current.text && !current.text.trim().startsWith('/')) {
+      keptText = current.text
+      keptHtml = current.html ?? ''
+    }
+    const patch: Partial<DocBlock> = { type: item.type, html: keptHtml, text: keptText }
     if (item.type !== 'number') patch.numberLabel = undefined
     if (item.type === 'todo') patch.checked = false
     if (item.type === 'code') patch.language = 'javascript'
@@ -3348,15 +3396,23 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     setToolbar(null)
   }
 
-  /** 切换块类型（保留文字内容）；可传 blockId 供工具栏下拉使用，避免弹层抢焦点后选区丢失 */
+  /** 切换块类型（保留文字内容）；可传 blockId 供工具栏下拉使用，避免弹层抢焦点后选区丢失。
+   *  只改 type，html/text 一律以「当前 DOM 实际文字」为准；DOM 取不到时回退到 blocks 快照，
+   *  绝不用空串覆盖——否则弹层抢焦点 / DOM 卸载瞬间会把整块内容清空。 */
   const convertBlockType = (type: BlockType, explicitId?: string) => {
     const blockId = explicitId ?? selectionBlockId()
     if (!blockId) return
     const el = getBlockEl(containerRef.current, blockId)
-    const html = el?.innerHTML ?? ''
-    const text = (el?.innerText ?? '').replace(/\n$/, '')
     const previous = blocksRef.current.find((block) => block.id === blockId)
-    updateBlock(blockId, { type, html, text, numberLabel: type === 'number' ? previous?.numberLabel : undefined })
+    const html = el ? cleanDecoratedHtml(el) : (previous?.html ?? '')
+    const domText = el ? (el.innerText ?? '').replace(/\n$/, '') : ''
+    const text = el ? domText : (previous?.text ?? '')
+    updateBlock(blockId, {
+      type,
+      html,
+      text,
+      numberLabel: type === 'number' ? previous?.numberLabel : undefined,
+    })
     focusBlock(blockId)
   }
 

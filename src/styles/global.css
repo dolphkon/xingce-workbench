@@ -1188,7 +1188,7 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
   --ol-active: var(--fw-active);
   --ol-popup: #ffffff;
   flex: 0 0 236px; width: 236px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
-  overflow-y: auto; padding: 10px 8px 24px; font-size: calc(12.5px * var(--font-scale));
+  overflow-y: auto; padding: 10px 8px 24px 4px; font-size: calc(12.5px * var(--font-scale));
 }
 html[data-theme='dark'] .fw-doc-outline {
   --ol-bg: var(--fw-side-bg);
@@ -1208,20 +1208,22 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-more-menu button { width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-parent); font-size: 12px; text-align: left; cursor: pointer; }
 .fw-outline-more-menu button:hover { background: var(--ol-hover); }
 .fw-outline-list { display: flex; flex-direction: column; gap: 1px; }
-.fw-outline-item { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 2px 8px 2px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
+/* 层级缩进收敛：原 caret 16px + level3 36px 挤占标题文字导致大纲被 ellipsis 截断；
+   压缩 caret 与各层缩进、允许标题两行显示，让「知识点1：我国的四大盆地」这类长标题完整可见。 */
+.fw-outline-item { display: flex; align-items: flex-start; width: 100%; min-height: 26px; padding: 3px 6px 3px 2px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
 .fw-outline-item:hover { background: var(--ol-hover); }
 .fw-outline-item.active { background: var(--ol-active); color: var(--ol-parent); }
 .fw-outline-item.level-1 { font-weight: 700; color: var(--ol-parent); }
-.fw-outline-item.level-2 { font-weight: 400; padding-left: 24px; }
-.fw-outline-item.level-3 { font-weight: 400; padding-left: 36px; color: var(--ol-caret); }
-.fw-outline-item.level-4 { font-weight: 400; padding-left: 48px; font-size: calc(12px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-5 { font-weight: 400; padding-left: 58px; font-size: calc(11.5px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-6 { font-weight: 400; padding-left: 68px; font-size: calc(11px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-caret { flex: 0 0 16px; width: 16px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 9px; display: grid; place-items: center; transition: transform .15s ease; }
+.fw-outline-item.level-2 { font-weight: 400; padding-left: 12px; }
+.fw-outline-item.level-3 { font-weight: 400; padding-left: 18px; color: var(--ol-caret); }
+.fw-outline-item.level-4 { font-weight: 400; padding-left: 24px; font-size: calc(12px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-item.level-5 { font-weight: 400; padding-left: 30px; font-size: calc(11.5px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-item.level-6 { font-weight: 400; padding-left: 36px; font-size: calc(11px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-caret { flex: 0 0 12px; width: 12px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 9px; display: grid; place-items: center; transition: transform .15s ease; }
 .fw-outline-caret:hover { color: var(--ol-parent); }
 .fw-outline-caret.collapsed { transform: rotate(-90deg); }
 .fw-outline-caret.placeholder { pointer-events: none; }
-.fw-outline-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-outline-text { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
 .fw-outline-children { animation: fw-outline-expand .14s ease-out; }
 @keyframes fw-outline-expand { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .fw-doc-canvas-file { max-width: 100%; }

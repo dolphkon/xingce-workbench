@@ -40,6 +40,7 @@ const SCRIPTS = [
   'e2e-editor-images-outline.mjs',
   'e2e-editor-outline-context.mjs',
   'e2e-editor-toolbar.mjs',
+  'e2e-editor-format-preserve.mjs',
   'e2e-editor-format-delete.mjs',
   'e2e-clear-format-all.mjs',
   'e2e-link-insert.mjs',
