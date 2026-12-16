@@ -140,6 +140,45 @@ export function masteryChip(status: Mastery): string {
 
 export const reviewStatusChip = masteryChip
 
+/* ---------- 艾宾浩斯档位（iPad 端复盘写入，web 端只读展示） ----------
+ * iPad 把档位状态写入云端 payload 的独立字段（ebStage/ebArchived/...），
+ * web 端整包同步后这些字段已在本地，这里声明类型并提供统一读取函数。
+ * 档位索引与 ipad-app.html 的 EB_LABELS 完全一致：0=D0 … 5=D30，6=归档。
+ * web 端不推进档位，只做错题重做与查看；归档由 iPad 复盘流程驱动。
+ */
+export const EB_STAGE_LABELS = ['D0', 'D1', 'D3', 'D7', 'D15', 'D30', '归档'] as const
+export const EB_ARCHIVED_STAGE = 6
+
+/**
+ * 读取档位索引：优先用 iPad 写入的真实 ebStage；
+ * 旧题/纯 web 题无该字段时，按掌握度推算（与 iPad xcMasteryToStage 一致）：
+ * 已掌握→归档(6)、掌握中→D7(3)、未掌握→D0(0)。这样 web 与 iPad 展示口径一致。
+ */
+export function ebStageOf(item: { ebStage?: number; ebArchived?: boolean; reviewStatus?: string }): number {
+  if (item.ebArchived || masteryOf(item) === 'mastered') return EB_ARCHIVED_STAGE
+  if (typeof item.ebStage === 'number') return Math.max(0, Math.min(EB_ARCHIVED_STAGE, item.ebStage))
+  return masteryOf(item) === 'learning' ? 3 : 0
+}
+
+/** 档位节点文案：D0/D1/D3/D7/D15/D30/归档 */
+export function ebStageLabel(item: { ebStage?: number; ebArchived?: boolean; reviewStatus?: string }): string {
+  return EB_STAGE_LABELS[ebStageOf(item)]
+}
+
+/** 档位 chip 颜色：D0 警示、D1-D3 主色、D7+ 成功色、归档成功色 */
+export function ebStageChip(item: { ebStage?: number; ebArchived?: boolean; reviewStatus?: string }): string {
+  const s = ebStageOf(item)
+  if (s >= EB_ARCHIVED_STAGE) return 'chip-success'
+  if (s === 0) return 'chip-warning'
+  if (s >= 4) return 'chip-success'
+  return 'chip-primary'
+}
+
+/** 是否已归档：档位到归档 / ebArchived / web 历史「已掌握」三种口径统一 */
+export function isArchived(item: { ebStage?: number; ebArchived?: boolean; reviewStatus?: string }): boolean {
+  return ebStageOf(item) >= EB_ARCHIVED_STAGE
+}
+
 export interface Mistake {
   id: string
   /** 数据归属：一期写本地常量，三期多用户时切为真实用户 id */
@@ -175,6 +214,18 @@ export interface Mistake {
   linkMother?: boolean
   /** 掌握度：未掌握 / 掌握中 / 已掌握；已掌握的题目进入归档库、不再显示在错题库 */
   reviewStatus?: Mastery
+  /** 艾宾浩斯档位索引（iPad 端写入）：0=D0,1=D1,2=D3,3=D7,4=D15,5=D30,6=归档；web 端只读展示 */
+  ebStage?: number
+  /** 艾宾浩斯是否已归档（与 ebStage>=6 等价，双保险） */
+  ebArchived?: boolean
+  /** 归档日期 YYYY-MM-DD */
+  ebArchivedDate?: string
+  /** 距下次到期天数（<=0 今日到期） */
+  ebDueIn?: number
+  /** 连续通过档数 */
+  ebStreak?: number
+  /** 今日最后一次复盘操作 {d:日期,k:操作,t:时间戳}，跨设备统计用 */
+  ebLastReview?: { d: string; k: string; t: number }
   /** 关联题库后台记录 ID：录入错题时自动同步题库，编辑时按此 ID 更新同一条题库记录 */
   bankId?: string
   /** 题库类别（单选题/多选题），与题库后台保持一致 */

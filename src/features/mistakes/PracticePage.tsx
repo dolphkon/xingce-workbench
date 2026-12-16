@@ -15,7 +15,7 @@ import { useCollection } from '../../lib/hooks'
 import { readCategories } from '../../lib/categories'
 import { dateKey, detailPath, formatClock, formatQuestionText } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
-import { examCategoryOf, masteryOf, type Mistake, type QuestionType } from '../../types'
+import { examCategoryOf, isArchived, type Mistake, type QuestionType } from '../../types'
 
 interface PracticeResult {
   id: string
@@ -100,7 +100,7 @@ export default function PracticePage() {
   // 类别来自 URL：只有显式传 exam 时才按类别过滤；缺省（老链接/直接打开）保持不过滤，兼容历史行为
   const filterByExam = params.has('exam')
   const eligible = useMemo(() => items.filter((item) => {
-    if (masteryOf(item) === 'mastered') return false
+    if (isArchived(item)) return false
     if (filterByExam && examCategoryOf(item.examCategory) !== examCategory) return false
     if (!matchesDate(item.createdAt, days, startDate, endDate)) return false
     if (type !== '全部' && item.type !== type) return false

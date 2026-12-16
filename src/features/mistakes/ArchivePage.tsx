@@ -4,7 +4,7 @@ import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { put, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { detailPath, formatQuestionText, pluralDays } from '../../lib/utils'
-import { masteryOf, type Mistake } from '../../types'
+import { ebStageChip, ebStageLabel, isArchived, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
 
 /** 归档库（原掌握库）：掌握度为「已掌握」的题目，功能与原掌握库一致。 */
@@ -14,10 +14,18 @@ export default function ArchivePage() {
   const [editing, setEditing] = useState<Mistake | null>(null)
   const [deleting, setDeleting] = useState<Mistake | null>(null)
 
-  const archived = useMemo(() => items.filter((i) => masteryOf(i) === 'mastered'), [items])
+  const archived = useMemo(() => items.filter((i) => isArchived(i)), [items])
 
+  // 移回错题库：清掌握度与艾宾浩斯归档标记，避免移回后仍被判为归档；档位重置到 D0 由 iPad 端后续复盘推进
   const moveBack = async (item: Mistake) => {
-    await put('mistakes', { ...item, reviewStatus: 'learning', updatedAt: Date.now() })
+    await put('mistakes', {
+      ...item,
+      reviewStatus: 'learning',
+      ebArchived: false,
+      ebStage: 0,
+      ebArchivedDate: '',
+      updatedAt: Date.now(),
+    })
     refresh()
   }
   const handleDelete = async () => {
@@ -61,7 +69,7 @@ export default function ArchivePage() {
                       {formatQuestionText(item.title).replace(/\n/g, ' ')}
                     </Link>
                     <div className="item-meta">
-                      <span className="chip chip-success">已掌握</span>
+                      <span className={`chip ${ebStageChip(item)}`}>{ebStageLabel(item)}</span>
                       <span className="chip chip-primary">{item.type}</span>
                       {item.subType && <span className="chip">{item.subType}</span>}
                       {item.point && <span className="chip chip-warning">考点：{item.point}</span>}

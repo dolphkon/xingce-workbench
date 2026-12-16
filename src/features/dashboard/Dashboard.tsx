@@ -5,7 +5,7 @@ import { useCollection } from '../../lib/hooks'
 import { loadPlans, readCachedPlans } from '../../lib/plans'
 import { SYNC_EVENT } from '../../lib/sync'
 import { detailPath, pluralDays } from '../../lib/utils'
-import { masteryOf, type StudyPlan } from '../../types'
+import { isArchived, type StudyPlan } from '../../types'
 
 export default function Dashboard() {
   const mistakes = useCollection('mistakes')
@@ -21,8 +21,8 @@ export default function Dashboard() {
     return () => window.removeEventListener(SYNC_EVENT, onApplied)
   }, [])
 
-  // 统计口径与错题库列表一致：只计未掌握（已归档/已掌握不计入错题总数）
-  const activeMistakes = mistakes.items.filter((item) => masteryOf(item) !== 'mastered')
+  // 统计口径与错题库列表一致：只计未归档（iPad 归档/已掌握不计入错题总数）
+  const activeMistakes = mistakes.items.filter((item) => !isArchived(item))
   const recent = [...activeMistakes].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5)
   const weekCount = activeMistakes.filter((item) => Date.now() - item.createdAt < 7 * 86_400_000).length
 

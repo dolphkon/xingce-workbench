@@ -255,6 +255,13 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
         materialHtml: safeHtml || undefined,
         materialImages: initial?.materialImages,
         examCategory: formExamCategory,
+        // 透传 iPad 艾宾浩斯档位：web 端只做查看/重做，编辑不得抹掉同步来的复盘状态
+        ebStage: initial?.ebStage,
+        ebArchived: initial?.ebArchived,
+        ebArchivedDate: initial?.ebArchivedDate,
+        ebDueIn: initial?.ebDueIn,
+        ebStreak: initial?.ebStreak,
+        ebLastReview: initial?.ebLastReview,
       }
       await put('mistakes', record)
       onSaved()

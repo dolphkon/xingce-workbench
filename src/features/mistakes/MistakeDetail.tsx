@@ -11,7 +11,7 @@ import { formatDate, formatQuestionText } from '../../lib/utils'
 import { richHtmlForPreview } from '../../lib/richText'
 import { backfillMistakeMaterial } from '../../lib/materialBackfill'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
-import { masteryOf, type Mistake } from '../../types'
+import { masteryOf, isArchived as isItemArchived, ebStageLabel, ebStageChip, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
 import QuestionSketch from './QuestionSketch'
 
@@ -93,7 +93,7 @@ export default function MistakeDetail() {
     await put('mistakes', { ...item, reviewStatus: 'mastered', updatedAt: Date.now() })
     navigate('/mistakes')
   }
-  const isArchived = masteryOf(item ?? {}) === 'mastered'
+  const isArchived = isItemArchived(item ?? {})
 
   if (loading) return <div className="loading">加载中…</div>
 
@@ -187,6 +187,10 @@ export default function MistakeDetail() {
               <Icon name="edit" size={14} /> {sketchId === item.id && sketchEditing ? '退出草稿' : '手写草稿'}
             </button>
             <span className={`chip ${revealed ? 'chip-success' : 'chip-primary'}`}>{revealed ? '对答案' : '做题模式'}</span>
+            <span
+              className={`chip ${ebStageChip(item)}`}
+              title={typeof item.ebStreak === 'number' ? `艾宾浩斯进度：连续通过 ${item.ebStreak}/6 档` : '艾宾浩斯档位（iPad 端复盘推进）'}
+            >{ebStageLabel(item)}</span>
             <span className="chip chip-primary">{item.type}</span>
             {/* 沉浸模式：做题阶段隐藏考点/正确率/来源/标签，避免暗示与干扰；对答案时恢复 */}
             {revealed && item.subType && <span className="chip">{item.subType}</span>}

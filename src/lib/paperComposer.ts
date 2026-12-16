@@ -10,7 +10,7 @@
  */
 import { uid } from './utils'
 import { compareByQuestionNo } from './bankSets'
-import type { BankQuestion, Mistake, Paper, QuizQuestion } from '../types'
+import { isArchived, type BankQuestion, type Mistake, type Paper, type QuizQuestion } from '../types'
 
 export type ComposeMode = 'full' | 'chapter' | 'random' | 'mistake'
 
@@ -120,7 +120,7 @@ export function composeQuestions(
 
   if (mode === 'mistake') {
     const pool = mistakes
-      .filter((item) => (item.reviewStatus ?? 'unmastered') !== 'mastered')
+      .filter((item) => !isArchived(item))
       .filter((item) => matchModules(item.module || item.type, selected))
     if (!pool.length) return { questions: [], distribution: [], error: '没有符合条件的错题，可调整模块或先做几套题。' }
     const questions = shuffle(pool).slice(0, limit).map((item, index) => mistakeToQuiz(item, index))

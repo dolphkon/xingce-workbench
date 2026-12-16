@@ -11,7 +11,8 @@ import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type
 import { dateKey, detailPath, formatFullDateTime, formatQuestionText, stripImagePlaceholder, uid } from '../../lib/utils'
 import {
   EXAM_CATEGORIES, examCategoryOf, type BankQuestion, type ExamCategory,
-  type Mistake, type QuestionType, masteryChip, masteryLabel, masteryOf,
+  type Mistake, type QuestionType,
+  ebStageLabel, ebStageChip, isArchived,
 } from '../../types'
 import MistakeForm from './MistakeForm'
 
@@ -95,10 +96,10 @@ export default function MistakesPage() {
   useEffect(() => { if (bankInitial) setEditing(bankInitial) }, [bankInitial])
   const [deleting, setDeleting] = useState<Mistake | null>(null)
 
-  // 先按考试类别筛选（历史无类别的错题归入行测），再排除已掌握（已掌握移入归档库）
+  // 先按考试类别筛选（历史无类别的错题归入行测），再排除已归档（iPad 艾宾浩斯归档 / web 已掌握）
   const examItems = useMemo(() => items.filter((i) => examCategoryOf(i.examCategory) === examCategory), [items, examCategory])
-  const activeItems = useMemo(() => examItems.filter((i) => masteryOf(i) !== 'mastered'), [examItems])
-  const archivedCount = useMemo(() => examItems.filter((i) => masteryOf(i) === 'mastered').length, [examItems])
+  const activeItems = useMemo(() => examItems.filter((i) => !isArchived(i)), [examItems])
+  const archivedCount = useMemo(() => examItems.filter((i) => isArchived(i)).length, [examItems])
 
   // 模块 tab：有题的模块 + 用户自定义添加的模块（预置空模块不显示，保持行测页原有观感）
   const moduleTabs = useMemo(() => {
@@ -141,7 +142,7 @@ export default function MistakesPage() {
 
   const filtered = activeItems
     .filter((item) => {
-      if (masteryOf(item) === 'mastered') return false
+      if (isArchived(item)) return false
       if (activeType !== '全部' && item.type !== activeType) return false
       if (subType !== '全部' && item.subType !== subType) return false
       if (!matchesDate(item.createdAt, days, startDate, endDate)) return false
@@ -345,7 +346,10 @@ export default function MistakesPage() {
                       {formatQuestionText(item.title).replace(/\n/g, ' ')}
                     </Link>
                     <div className="item-meta">
-                      <span className={`chip ${masteryChip(masteryOf(item))}`}>{masteryLabel(masteryOf(item))}</span>
+                      <span
+                        className={`chip ${ebStageChip(item)}`}
+                        title={typeof item.ebStreak === 'number' ? `艾宾浩斯进度：连续通过 ${item.ebStreak}/6 档` : '艾宾浩斯档位（iPad 端复盘推进）'}
+                      >{ebStageLabel(item)}</span>
                       <span className="chip chip-primary">{item.type}</span>
                       <span className="small light">{formatFullDateTime(item.createdAt)}</span>
                     </div>
