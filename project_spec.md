@@ -1351,6 +1351,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.9 编辑错题的笔记/解析丢失根治（2026-12-16）
+- **现象**：用户反馈编辑错题时笔记和解析丢失，截图显示编辑弹窗解析有内容、笔记框空。
+- **诊断**：E2E 复现（headless 编辑→填笔记/解析→保存→重开）证明编辑保存功能本身正常，字段 `notes`/`analysis` 均保留；云端 53 条错题 `analysis` 全在、`notes` 仅 2 条。排除表单/富文本/缓存丢字段。真正根因：`syncNow()` 在确认 session 后直接拉取云端，**未冲刷待推送队列**——登录过期期间用户编辑笔记，`queuePush` 落盘到 `PENDING_PUSH_KEY`，700ms 定时冲刷因无 session return 而保留；重新扫码登录后 `onAuthStateChange → sync()` 只拉取不补传，且 `flushPendingNow` 仅绑在 online/pagehide（同标签页 OAuth 回调不触发），本地笔记被云端无笔记旧版覆盖，永久丢失。
+- **修复**（`src/lib/sync.ts`）：`syncNow()` 确认 session 后先 `await flushPushes()` 再拉取合并，让登录恢复/轮询/前台任一触发面都先补传本地编辑。函数声明提升保证前向调用安全，`flushPushes` 内部已 try/catch 不阻塞主流程。
+- **验证**：`test-auth-keepalive.mjs` 28/28（新增冲刷存在性与时序断言 2 项）；`test-notes-sketch.mjs` 13/13；E2E 编辑保存复现 notes/analysis 重开保留；`npm run build` 严格 TS 通过。
+- **发布**：commit `6654376` push origin main；deploy verified。
+
 ### 16.4.8 Web 端"反复扫码登录、刚登录又过期"+ 跨设备笔记丢失根治（2026-12-16）
 - **现象**：用户多次扫码登录（微信显示 13:17 登录成功），网站立刻又显示"云登录已过期（上次登录：dolphkon）"；同时反馈其他电脑设备写的笔记找不到。
 - **诊断**：migrate 绕 RLS 查云端真源完好——`docs` 13 条未删除（地理常识之地形和地势、易错知识点总结、UI优化之题库功能模块、网站更新明细等）、1 个 owner，`mistakes` 53 条。笔记没丢，是登录过期后 `syncNow()` 在 `!session` 时直接 return，拉不下来，属下游效应。
