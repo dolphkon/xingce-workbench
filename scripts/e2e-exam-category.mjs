@@ -12,7 +12,7 @@ page.on('pageerror', (e) => {
   errors.push(msg)
 })
 
-const CATS = ['行测', '职测A类', '职测C类', '模考行测', '模考职测A类', '模考职测C类']
+const CATS = ['行测', '模考行测', '职测A类', '职测C类', '模考职测A类', '模考职测C类']
 await page.goto(BASE)
 // 预置错题：行测 2 题（无类别字段=历史数据）、职测A类 1 题；预置模块：行测「言语理解」、职测A类同名「言语理解」
 await page.evaluate(() => {
@@ -131,7 +131,22 @@ await page.waitForTimeout(200)
 r.xcCountBack = await page.locator('.list-item').count()
 assert.equal(r.xcCountBack, 2, '切回行测应仍显示 2 题')
 
-// 8. 无 JS 报错
+// 8. 右上角三按钮：每个类别 tab 下均可见且名称正确
+const headerBtnLabels = ['艾宾浩斯复盘', '错题重刷', '录入错题']
+r.headerBtnsByTab = {}
+for (const cat of CATS) {
+  await page.getByRole('tab', { name: cat, exact: true }).click()
+  await page.waitForTimeout(80)
+  r.headerBtnsByTab[cat] = {}
+  for (const label of headerBtnLabels) {
+    const links = await page.locator('.header-actions a').filter({ hasText: label }).count()
+    const buttons = await page.locator('.header-actions button').filter({ hasText: label }).count()
+    r.headerBtnsByTab[cat][label] = links + buttons
+    assert.ok(links + buttons >= 1, `「${cat}」下应显示「${label}」按钮`)
+  }
+}
+
+// 9. 无 JS 报错
 r.errors = errors
 assert.equal(errors.length, 0, `不应有 JS 报错：${errors.join(' | ')}`)
 

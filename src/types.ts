@@ -18,7 +18,7 @@ export interface QuestionCategory {
 }
 
 /** 错题库/专项刷题的考试类别，左侧竖排 tab 由此驱动 */
-export const EXAM_CATEGORIES = ['行测', '职测A类', '职测C类', '模考行测', '模考职测A类', '模考职测C类'] as const
+export const EXAM_CATEGORIES = ['行测', '模考行测', '职测A类', '职测C类', '模考职测A类', '模考职测C类'] as const
 export type ExamCategory = (typeof EXAM_CATEGORIES)[number]
 export const DEFAULT_EXAM_CATEGORY: ExamCategory = '行测'
 

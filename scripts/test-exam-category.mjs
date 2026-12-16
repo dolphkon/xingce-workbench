@@ -12,10 +12,11 @@ const manager = read('src/features/categories/CategoryManager.tsx')
 const practice = read('src/features/mistakes/PracticePage.tsx')
 const css = read('src/styles/global.css')
 
-// ① 6 类常量 + 默认行测 + 兼容函数
-for (const name of ['行测', '职测A类', '职测C类', '模考行测', '模考职测A类', '模考职测C类']) {
-  assert.ok(types.includes(`'${name}'`), `考试类别常量缺少：${name}`)
-}
+// ① 6 类常量（顺序固定）+ 默认行测 + 兼容函数
+const EXPECTED_CATS = ['行测', '模考行测', '职测A类', '职测C类', '模考职测A类', '模考职测C类']
+const declaredCats = types.match(/EXAM_CATEGORIES = \[([^\]]*)\] as const/)?.[1] ?? ''
+const actualCats = [...declaredCats.matchAll(/'([^']+)'/g)].map((m) => m[1])
+assert.deepEqual(actualCats, EXPECTED_CATS, `考试类别顺序应为：${EXPECTED_CATS.join(' / ')}`)
 assert.ok(/EXAM_CATEGORIES = \[[\s\S]*?\] as const/.test(types), 'EXAM_CATEGORIES 应为只读常量元组')
 assert.ok(types.includes("DEFAULT_EXAM_CATEGORY: ExamCategory = '行测'"), '默认类别必须是行测')
 assert.ok(/examCategoryOf\(value\?: string\): ExamCategory[\s\S]*?\?\? DEFAULT_EXAM_CATEGORY/.test(types), '历史数据缺省必须归一到行测')
@@ -36,6 +37,13 @@ assert.ok(mistakes.includes('setCategories(readCategories(next))'), '切换类�
 assert.ok(/examCategoryOf\(i\.examCategory\) === examCategory/.test(mistakes), '错题列表必须按类别过滤')
 assert.ok(mistakes.includes('examCategory={examCategory}'), '模块管理弹窗需接收当前类别')
 assert.ok(mistakes.includes('exam: examCategory'), '专项刷题链接需带当前类别')
+// 右上角三按钮：艾宾浩斯复盘 / 错题重刷 / 录入错题，全局渲染，所有类别 tab 下均可见
+assert.ok(mistakes.includes('艾宾浩斯复盘'), '右上角「归档库」需改名为「艾宾浩斯复盘」')
+assert.ok(mistakes.includes('错题重刷'), '右上角「专项刷题」需改名为「错题重刷」')
+assert.ok(mistakes.includes('录入错题'), '右上角需保留「录入错题」')
+assert.ok(!mistakes.includes('> 归档库'), '不应残留旧按钮文字「归档库」')
+assert.ok(!mistakes.includes('> 专项刷题'), '不应残留旧按钮文字「专项刷题」')
+assert.ok(/<div className="header-actions">[\s\S]*?<\/div>/.test(mistakes), '三按钮需在全局 header-actions 中渲染（每个类别 tab 均可见）')
 
 // ④ 模块管理：按类别增删，新增模块归属当前类别
 assert.ok(/examCategory\?: ExamCategory/.test(manager), '模块管理需支持类别参数')

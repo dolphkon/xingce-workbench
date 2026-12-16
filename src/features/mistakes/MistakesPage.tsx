@@ -196,8 +196,8 @@ export default function MistakesPage() {
           <p className="page-subtitle">沉淀每一道错题，按时间、题型与正确率进行专项突破 · 当前：{examCategory}</p>
         </div>
         <div className="header-actions">
-          <Link className="btn" to="/archive"><Icon name="check" size={16} /> 归档库{archivedCount > 0 ? ` ${archivedCount}` : ''}</Link>
-          <Link className="btn" to={practiceHref}><Icon name="play" size={16} /> 专项刷题</Link>
+          <Link className="btn" to="/archive"><Icon name="check" size={16} /> 艾宾浩斯复盘{archivedCount > 0 ? ` ${archivedCount}` : ''}</Link>
+          <Link className="btn" to={practiceHref}><Icon name="play" size={16} /> 错题重刷</Link>
           <button className="btn btn-primary" onClick={() => setEditing('new')}>
             <Icon name="plus" size={16} /> 录入错题
           </button>
