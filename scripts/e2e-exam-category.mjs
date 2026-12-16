@@ -148,7 +148,7 @@ r.xcCountBack = await page.locator('.list-item').count()
 assert.equal(r.xcCountBack, 2, '切回行测应仍显示 2 题')
 
 // 8. 右上角三按钮：每个类别 tab 下均可见且名称正确
-const headerBtnLabels = ['艾宾浩斯复盘', '错题重刷', '录入错题']
+const headerBtnLabels = ['归档库', '错题重刷', '录入错题']
 r.headerBtnsByTab = {}
 for (const cat of CATS) {
   await page.getByRole('tab', { name: cat, exact: true }).click()

@@ -37,11 +37,11 @@ assert.ok(mistakes.includes('setCategories(readCategories(next))'), '切换类�
 assert.ok(/examCategoryOf\(i\.examCategory\) === examCategory/.test(mistakes), '错题列表必须按类别过滤')
 assert.ok(mistakes.includes('examCategory={examCategory}'), '模块管理弹窗需接收当前类别')
 assert.ok(mistakes.includes('exam: examCategory'), '专项刷题链接需带当前类别')
-// 右上角三按钮：艾宾浩斯复盘 / 错题重刷 / 录入错题，全局渲染，所有类别 tab 下均可见
-assert.ok(mistakes.includes('艾宾浩斯复盘'), '右上角「归档库」需改名为「艾宾浩斯复盘」')
-assert.ok(mistakes.includes('错题重刷'), '右上角「专项刷题」需改名为「错题重刷」')
+// 右上角三按钮：归档库 / 错题重刷 / 录入错题，全局渲染，所有类别 tab 下均可见
+assert.ok(mistakes.includes('> 归档库'), '右上角按钮需恢复为「归档库」')
+assert.ok(mistakes.includes('> 错题重刷'), '右上角「专项刷题」需为「错题重刷」')
 assert.ok(mistakes.includes('录入错题'), '右上角需保留「录入错题」')
-assert.ok(!mistakes.includes('> 归档库'), '不应残留旧按钮文字「归档库」')
+assert.ok(!mistakes.includes('艾宾浩斯复盘'), '不应残留旧按钮文字「艾宾浩斯复盘」')
 assert.ok(!mistakes.includes('> 专项刷题'), '不应残留旧按钮文字「专项刷题」')
 assert.ok(/<div className="header-actions">[\s\S]*?<\/div>/.test(mistakes), '三按钮需在全局 header-actions 中渲染（每个类别 tab 均可见）')
 

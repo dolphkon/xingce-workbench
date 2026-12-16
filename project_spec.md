@@ -2041,3 +2041,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **`CategoryManager.tsx`**：题型区 `.tag-row`（横向 chip，整块可点删除）改为 `.type-list` 竖排列表——每行一个题型项，含序号圆点、题型名与独立删除按钮（hover 显示），避免误点整块删除。
 2. **样式**：`global.css` 新增 `.type-list / .type-list-item / .type-list-index`，列表项带边框与卡片底色，序号圆点用主色浅底。
 3. **验证**：`npm run test:refine` 全绿、`npm run build`（严格 TS）通过、E2E `e2e-exam-category.mjs` PASS（0 JS 报错）。
+
+**本轮（2026-12-16 23:0x · 右上角按钮恢复「归档库」）**：用户截图反馈右上角按钮，要求「艾宾浩斯复盘」改回「归档库」。
+1. **`MistakesPage.tsx`**：右上角第一个按钮文案由「艾宾浩斯复盘」恢复为「归档库」（保留已归档数量角标），跳转 `/archive` 与行为不变；其余两按钮「错题重刷 / 录入错题」不变。
+2. **防回归**：`test-exam-category.mjs` 断言按钮为「> 归档库」且不再含「艾宾浩斯复盘」；`e2e-exam-category.mjs` 的头按钮标签同步改回「归档库」。
+3. **验证**：`npm run test:refine` 全绿（7 组断言）、`npm run build` 严格 TS 通过、E2E `e2e-exam-category.mjs` PASS（0 JS 报错）。
