@@ -41,10 +41,13 @@ const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'ut
 assert.ok(syncSrc.includes('const retry = await cloud.auth.getSession()'), 'OAuth 回调未返回 session 时须复核真实会话')
 assert.ok(syncSrc.includes('oauthRestoreInFlight'), 'StrictMode 双挂载时 OAuth 回调必须去重，只消费一次 code')
 assert.ok(/finally\(\(\) => \{ oauthRestoreInFlight = null \}\)/.test(syncSrc), '回调去重锁消费后须复位，避免阻塞后续真实登录')
+// ④ 登录恢复后必须冲刷待推送队列，否则过期期间编辑的笔记/解析留在本地、被云端旧版覆盖
+assert.ok(/if \(sessionError \|\| !session\) return[\s\S]{0,400}await flushPushes\(\)/.test(syncSrc), 'syncNow 确认登录后必须先 flushPushes 补传本地编辑，再拉取云端')
+assert.ok(syncSrc.indexOf('await flushPushes()') < syncSrc.indexOf("select('store, item_id, payload, updated_at, deleted')"), '冲刷必须在拉取云端之前，避免读到未补传的旧数据')
 
 // ③ 两处提示文案都已更新
 assert.ok(mistakesSrc.includes('云登录已过期'), '错题库提示须区分登录过期')
 assert.ok(mistakesSrc.includes('重新登录并同步'), '错题库过期态按钮文案须更新')
 assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分登录过期')
 
-console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重根治测试：26/26 通过')
+console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重/待推送冲刷根治测试：28/28 通过')

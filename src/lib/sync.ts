@@ -146,6 +146,12 @@ export async function syncNow(): Promise<{ ok: boolean; message: string; pushed:
   const { data: session, error: sessionError } = await cloud.auth.getSession()
   if (sessionError || !session) return { ok: false, message: '请先登录', pushed: 0, pulled: 0 }
 
+  // 登录恢复后必须先冲刷待推送队列：登录过期期间本地编辑的笔记/解析会落盘在
+  // PENDING_PUSH_KEY，700ms 定时冲刷时因无 session 直接 return 而保留。若这里不
+  // flush，重新登录只拉取云端（无这些编辑），随后 mergeStores 还可能用云端旧版
+  // 覆盖本地，表现为「编辑的笔记和解析丢失」。先补传再拉取，本地编辑才能上云。
+  await flushPushes()
+
   try {
     const fetchResult = await cloud.database.from('workbench_items').select('store, item_id, payload, updated_at, deleted')
     if (fetchResult.error) throw fetchResult.error
