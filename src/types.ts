@@ -11,8 +11,20 @@ export interface QuestionCategory {
   points: string[]
   /** 题型 → 该题型可用考点；未配置的题型沿用模块全部考点 */
   typePoints?: Record<string, string[]>
+  /** 所属考试类别（模块按类别独立管理）；缺省视为「行测」，兼容历史数据 */
+  examCategory?: string
   createdAt: number
   updatedAt: number
+}
+
+/** 错题库/专项刷题的考试类别，左侧竖排 tab 由此驱动 */
+export const EXAM_CATEGORIES = ['行测', '职测A类', '职测C类', '模考行测', '模考职测A类', '模考职测C类'] as const
+export type ExamCategory = (typeof EXAM_CATEGORIES)[number]
+export const DEFAULT_EXAM_CATEGORY: ExamCategory = '行测'
+
+/** 历史数据无 examCategory 时统一归到「行测」，保证老错题不丢失 */
+export function examCategoryOf(value?: string): ExamCategory {
+  return EXAM_CATEGORIES.find((c) => c === value) ?? DEFAULT_EXAM_CATEGORY
 }
 
 export interface SeedCategory {
@@ -173,6 +185,8 @@ export interface Mistake {
   material?: string
   /** 材料富文本 HTML，与题库后台共用 */
   materialHtml?: string
+  /** 所属考试类别（行测/职测A类/职测C类/模考行测/模考职测A类/模考职测C类），缺省视为行测 */
+  examCategory?: string
 }
 
 /* ---------- 答案来源与校验 ---------- */

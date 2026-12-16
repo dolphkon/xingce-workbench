@@ -3,10 +3,12 @@ import { ConfirmDialog, Icon, Modal } from '../../components/ui'
 import { deleteCategory, readCategories, saveCategory } from '../../lib/categories'
 import { SYNC_EVENT } from '../../lib/sync'
 import { uid } from '../../lib/utils'
-import type { QuestionCategory } from '../../types'
+import { examCategoryOf, type ExamCategory, type QuestionCategory } from '../../types'
 
 interface Props {
   onClose: () => void
+  /** 管理的考试类别；缺省为行测（兼容母题库等其它调用点） */
+  examCategory?: ExamCategory
 }
 
 interface Draft extends QuestionCategory {
@@ -30,16 +32,19 @@ function toDraft(c: QuestionCategory, open = false): Draft {
 }
 
 /** 管理模块 / 题型 / 考点的增删。改动即时保存并随同步链路跨设备生效。 */
-export default function CategoryManager({ onClose }: Props) {
-  const [drafts, setDrafts] = useState<Draft[]>(() => readCategories().map((c) => toDraft(c)))
+export default function CategoryManager({ onClose, examCategory }: Props) {
+  const category = examCategory ? examCategoryOf(examCategory) : undefined
+  const load = () => readCategories(category).map((c) => toDraft(c))
+  const [drafts, setDrafts] = useState<Draft[]>(load)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    const onSync = () => setDrafts(readCategories().map((c) => toDraft(c)))
+    const onSync = () => setDrafts(load())
     window.addEventListener(SYNC_EVENT, onSync)
     return () => window.removeEventListener(SYNC_EVENT, onSync)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category])
 
   const patch = (id: string, fn: (d: Draft) => Draft) => setDrafts((prev) => prev.map((d) => (d.id === id ? fn(d) : d)))
 
@@ -120,7 +125,10 @@ export default function CategoryManager({ onClose }: Props) {
 
   const addCategory = () => {
     const now = Date.now()
-    const c: QuestionCategory = { id: uid(), name: '新模块', types: [], points: [], createdAt: now, updatedAt: now }
+    const c: QuestionCategory = {
+      id: uid(), name: '新模块', types: [], points: [], createdAt: now, updatedAt: now,
+      ...(category ? { examCategory: category } : {}),
+    }
     const next = toDraft(c, true)
     setDrafts((prev) => [...prev, next])
     void saveCategory(c)

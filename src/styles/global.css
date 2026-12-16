@@ -251,6 +251,27 @@ a { color: inherit; text-decoration: none; }
 .tag-input { display: flex; flex-wrap: wrap; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); min-height: 40px; }
 .tag-input input { flex: 1; min-width: 100px; border: none; outline: none; background: transparent; padding: 3px 4px; }
 
+/* ---------- 错题库：左侧考试类别竖排 tab + 右侧模块联动 ---------- */
+.mistakes-layout { display: flex; align-items: flex-start; gap: 20px; }
+.exam-cat-nav { flex: 0 0 148px; width: 148px; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+.exam-cat-nav-title { display: flex; align-items: center; gap: 6px; padding: 4px 10px 10px; color: var(--text-muted); font-size: calc(11px * var(--font-scale)); font-weight: 700; letter-spacing: .5px; }
+.exam-cat-tab { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-family: inherit; font-size: calc(13px * var(--font-scale)); font-weight: 600; text-align: left; cursor: pointer; transition: background .15s, color .15s; }
+.exam-cat-tab:hover { background: var(--surface-muted); color: var(--primary); }
+.exam-cat-tab.active { background: var(--primary-light); color: var(--primary); }
+.exam-cat-tab.active::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary); }
+.exam-cat-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.exam-cat-tab.active .exam-cat-dot { background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+.mistakes-main { flex: 1; min-width: 0; }
+.module-manage-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); font-family: inherit; font-size: calc(12px * var(--font-scale)); font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .15s, border-color .15s; }
+.module-manage-btn:hover { color: var(--primary); border-color: var(--primary); }
+@media (max-width: 900px) {
+  .mistakes-layout { flex-direction: column; gap: 14px; }
+  .exam-cat-nav { position: static; width: 100%; flex: none; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; padding: 6px; }
+  .exam-cat-nav-title { display: none; }
+  .exam-cat-tab { width: auto; flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; }
+  .exam-cat-tab.active::before { top: auto; left: 8px; right: 8px; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+}
+
 /* ---------- Filters ---------- */
 .module-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 26px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 .module-tab { position: relative; padding: 10px 2px 12px; border: none; background: transparent; color: var(--text-muted); font-size: calc(16px * var(--font-scale)); font-weight: 600; transition: color .15s; }

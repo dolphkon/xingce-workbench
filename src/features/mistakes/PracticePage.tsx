@@ -15,7 +15,7 @@ import { useCollection } from '../../lib/hooks'
 import { readCategories } from '../../lib/categories'
 import { dateKey, detailPath, formatClock, formatQuestionText } from '../../lib/utils'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
-import { masteryOf, type Mistake, type QuestionType } from '../../types'
+import { examCategoryOf, masteryOf, type Mistake, type QuestionType } from '../../types'
 
 interface PracticeResult {
   id: string
@@ -96,14 +96,18 @@ export default function PracticePage() {
   const restoredRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  const examCategory = examCategoryOf(params.get('exam') ?? undefined)
+  // 类别来自 URL：只有显式传 exam 时才按类别过滤；缺省（老链接/直接打开）保持不过滤，兼容历史行为
+  const filterByExam = params.has('exam')
   const eligible = useMemo(() => items.filter((item) => {
     if (masteryOf(item) === 'mastered') return false
+    if (filterByExam && examCategoryOf(item.examCategory) !== examCategory) return false
     if (!matchesDate(item.createdAt, days, startDate, endDate)) return false
     if (type !== '全部' && item.type !== type) return false
     if (subType !== '全部' && item.subType !== subType) return false
     if (!matchesAccuracy(item.accuracy, accuracy)) return false
     return true
-  }), [items, days, startDate, endDate, type, subType, accuracy])
+  }), [items, filterByExam, examCategory, days, startDate, endDate, type, subType, accuracy])
 
   const answerFor = (item: Mistake) => (answers[item.id] ?? textAnswers[item.id] ?? '').trim()
   const answeredCount = pool.filter((item) => Boolean(answerFor(item))).length
@@ -540,7 +544,7 @@ export default function PracticePage() {
               <div className="pr-section-head"><h2><span className="pr-section-icon">▤</span>考试情况</h2></div>
               <div className="pr-module-row">
                 <span className="pr-module-icon pr-module-main">行</span>
-                <b className="pr-module-name">行测</b>
+                <b className="pr-module-name">{examCategory}</b>
                 <div className="pr-module-stats">
                   <span>共计 <b>{results.length}</b>题</span>
                   <span>答对 <b className="blue">{correctCount}</b>题</span>

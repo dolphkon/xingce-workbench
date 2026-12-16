@@ -3,7 +3,7 @@
  * 首次使用时种子化默认模块；之后完全由用户自定义增删，并随 categories store 跨设备同步。
  */
 import { listAll, put, remove, readCachedAll } from './db'
-import { DEFAULT_CATEGORIES, type Mistake, type MotherQuestion, type QuestionCategory } from '../types'
+import { DEFAULT_CATEGORIES, examCategoryOf, type ExamCategory, type Mistake, type MotherQuestion, type QuestionCategory } from '../types'
 
 /** 合并两份题型考点映射，考点去重 */
 function mergeTypePoints(a?: Record<string, string[]>, b?: Record<string, string[]>): Record<string, string[]> | undefined {
@@ -18,6 +18,7 @@ function mergeTypePoints(a?: Record<string, string[]>, b?: Record<string, string
 /**
  * 同名模块去重：早期并发种子化 / 跨设备同步可能产生多条同名分类。
  * 保留最早创建的记录，合并其题型与考点，其余记录由 ensureCategories 清理。
+ * 去重键含考试类别——不同类别下允许存在同名模块（如行测和职测A类都有「言语理解」）。
  */
 function normalizeCategories(list: QuestionCategory[]): { items: QuestionCategory[]; duplicates: string[] } {
   const sorted = [...list].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
@@ -25,7 +26,7 @@ function normalizeCategories(list: QuestionCategory[]): { items: QuestionCategor
   const duplicates: string[] = []
   sorted.forEach((item) => {
     const name = item.name.trim()
-    const key = name || item.id
+    const key = `${examCategoryOf(item.examCategory)}\u0000${name || item.id}`
     const kept = byName.get(key)
     if (!kept) {
       byName.set(key, { ...item, name, types: [...item.types], points: [...item.points], typePoints: item.typePoints ? { ...item.typePoints } : undefined })
@@ -47,11 +48,13 @@ function withDefaultTypePoints(item: QuestionCategory): QuestionCategory {
   return seed?.typePoints ? { ...item, typePoints: { ...seed.typePoints } } : item
 }
 
-/** 同步读取（首帧渲染用）；同名记录即时去重，不在此写库 */
-export function readCategories(): QuestionCategory[] {
-  return normalizeCategories(readCachedAll('categories')).items
+/** 同步读取（首帧渲染用）；同名记录即时去重，不在此写库。传 examCategory 时按考试类别过滤（历史缺省归行测）。 */
+export function readCategories(examCategory?: ExamCategory | string): QuestionCategory[] {
+  const all = normalizeCategories(readCachedAll('categories')).items
     .map(withDefaultTypePoints)
     .sort((a, b) => a.createdAt - b.createdAt)
+  if (examCategory === undefined) return all
+  return all.filter((c) => examCategoryOf(c.examCategory) === examCategoryOf(examCategory))
 }
 
 /** 种子模块使用固定 id，避免多标签页 / 多设备同时初始化时产生重复记录 */
@@ -75,6 +78,8 @@ async function doEnsureCategories(): Promise<QuestionCategory[]> {
       types: [...item.types],
       points: [...item.points],
       ...(item.typePoints ? { typePoints: { ...item.typePoints } } : {}),
+      // 默认模块归到「行测」，其他考试类别由用户在错题库页自主添加
+      examCategory: '行测',
       createdAt: now + index,
       updatedAt: now + index,
     }))

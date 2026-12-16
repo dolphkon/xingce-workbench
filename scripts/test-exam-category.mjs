@@ -1,0 +1,60 @@
+// 错题库考试类别改造回归测试：左侧竖排 6 类 tab + 右侧模块按类别隔离/联动
+// 防复发点：① 6 类常量齐全 ② 历史数据缺省归行测 ③ 同名模块跨类别共存 ④ 模块/错题/录入/刷题全链路带类别
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+const types = read('src/types.ts')
+const cats = read('src/lib/categories.ts')
+const mistakes = read('src/features/mistakes/MistakesPage.tsx')
+const form = read('src/features/mistakes/MistakeForm.tsx')
+const manager = read('src/features/categories/CategoryManager.tsx')
+const practice = read('src/features/mistakes/PracticePage.tsx')
+const css = read('src/styles/global.css')
+
+// ① 6 类常量 + 默认行测 + 兼容函数
+for (const name of ['行测', '职测A类', '职测C类', '模考行测', '模考职测A类', '模考职测C类']) {
+  assert.ok(types.includes(`'${name}'`), `考试类别常量缺少：${name}`)
+}
+assert.ok(/EXAM_CATEGORIES = \[[\s\S]*?\] as const/.test(types), 'EXAM_CATEGORIES 应为只读常量元组')
+assert.ok(types.includes("DEFAULT_EXAM_CATEGORY: ExamCategory = '行测'"), '默认类别必须是行测')
+assert.ok(/examCategoryOf\(value\?: string\): ExamCategory[\s\S]*?\?\? DEFAULT_EXAM_CATEGORY/.test(types), '历史数据缺省必须归一到行测')
+assert.ok(types.includes('examCategory?: string'), 'Mistake 需带 examCategory 字段')
+assert.ok(/interface QuestionCategory[\s\S]*?examCategory\?: string/.test(types), 'QuestionCategory 需带 examCategory 字段')
+
+// ② 数据层：按类别过滤 + 同名模块跨类别共存 + 种子归行测
+assert.ok(/readCategories\(examCategory\?: ExamCategory \| string\)/.test(cats), 'readCategories 需支持按类别过滤')
+assert.ok(cats.includes('examCategoryOf(c.examCategory) === examCategoryOf(examCategory)'), '过滤须用归一后的类别比较')
+assert.ok(cats.includes('examCategoryOf(item.examCategory)}\\u0000${name || item.id}'), '去重键必须含考试类别，否则跨类别同名模块被合并')
+assert.ok(cats.includes("examCategory: '行测'"), '预置模块必须归到行测')
+
+// ③ 错题库页面：左侧竖排 tab + 联动
+assert.ok(mistakes.includes('EXAM_CATEGORIES.map'), '左侧竖排 tab 必须由 6 类常量渲染')
+assert.ok(mistakes.includes('className="exam-cat-nav"'), '需有左侧竖排容器')
+assert.ok(mistakes.includes('switchExamCategory'), '切换类别需有独立处理（重置筛选+重载模块）')
+assert.ok(mistakes.includes('setCategories(readCategories(next))'), '切换类别必须重载该类别的模块配置')
+assert.ok(/examCategoryOf\(i\.examCategory\) === examCategory/.test(mistakes), '错题列表必须按类别过滤')
+assert.ok(mistakes.includes('examCategory={examCategory}'), '模块管理弹窗需接收当前类别')
+assert.ok(mistakes.includes('exam: examCategory'), '专项刷题链接需带当前类别')
+
+// ④ 模块管理：按类别增删，新增模块归属当前类别
+assert.ok(/examCategory\?: ExamCategory/.test(manager), '模块管理需支持类别参数')
+assert.ok(manager.includes('readCategories(category)'), '管理弹窗需只加载当前类别模块')
+assert.ok(manager.includes('examCategory: category'), '新增模块需归属当前类别')
+
+// ⑤ 录入表单：继承类别并写回
+assert.ok(/examCategory\?: ExamCategory/.test(form), '录入表单需接收类别')
+assert.ok(form.includes('examCategoryOf(initial?.examCategory ?? examCategory)'), '编辑时以题目自身类别为准、新建继承页面类别')
+assert.ok(form.includes('examCategory: formExamCategory'), '保存时必须写入类别，防止归错 tab')
+assert.ok(form.includes('readCategories(formExamCategory)'), '表单模块下拉需按类别过滤')
+
+// ⑥ 专项刷题：显式 exam 参数才过滤，兼容老链接
+assert.ok(practice.includes('params.has(\'exam\')'), '只有显式 exam 参数才按类别过滤，兼容历史链接')
+assert.ok(practice.includes('filterByExam && examCategoryOf(item.examCategory) !== examCategory'), '刷题需按类别过滤')
+
+// ⑦ 样式：竖排 + 窄屏横排降级
+assert.ok(css.includes('.exam-cat-nav {'), '需有左侧竖排样式')
+assert.ok(css.includes('.exam-cat-tab.active'), '需有选中态样式')
+assert.ok(/@media \(max-width: 900px\)[\s\S]*?\.exam-cat-nav/.test(css), '窄屏需降级为横排滚动')
+
+console.log('test-exam-category: PASS (7 组断言)')

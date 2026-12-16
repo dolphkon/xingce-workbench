@@ -3,12 +3,16 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, Icon, Modal } from '../../components/ui'
 import { readCachedById, remove } from '../../lib/db'
 import { readCategories } from '../../lib/categories'
+import CategoryManager from '../categories/CategoryManager'
 import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
 import { dateKey, detailPath, formatFullDateTime, formatQuestionText, stripImagePlaceholder, uid } from '../../lib/utils'
-import { masteryChip, masteryLabel, masteryOf, type BankQuestion, type Mistake, type QuestionType } from '../../types'
+import {
+  EXAM_CATEGORIES, examCategoryOf, type BankQuestion, type ExamCategory,
+  type Mistake, type QuestionType, masteryChip, masteryLabel, masteryOf,
+} from '../../types'
 import MistakeForm from './MistakeForm'
 
 export default function MistakesPage() {
@@ -64,6 +68,7 @@ export default function MistakesPage() {
           correctCount: 0,
           source: q.source || '题库管理',
           reviewStatus: 'unmastered',
+          examCategory,
         })
       })
     }
@@ -72,8 +77,11 @@ export default function MistakesPage() {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
   const [keyword, setKeyword] = useState('')
+  // 考试类别（左侧竖排 tab）：默认行测，切换时右侧模块与列表联动
+  const [examCategory, setExamCategory] = useState<ExamCategory>('行测')
+  const [managingModules, setManagingModules] = useState(false)
   const [type, setType] = useState<QuestionType | '全部'>('全部')
-  const [categories] = useState(readCategories)
+  const [categories, setCategories] = useState(() => readCategories(examCategory))
   const [subType, setSubType] = useState('全部')
   const [days, setDays] = useState<DateRange>('all')
   const [accuracy, setAccuracy] = useState<AccuracyRange>('all')
@@ -87,15 +95,21 @@ export default function MistakesPage() {
   useEffect(() => { if (bankInitial) setEditing(bankInitial) }, [bankInitial])
   const [deleting, setDeleting] = useState<Mistake | null>(null)
 
-  // 错题库只显示未掌握 / 掌握中的题（已掌握移入归档库）
-  const activeItems = useMemo(() => items.filter((i) => masteryOf(i) !== 'mastered'), [items])
-  const archivedCount = useMemo(() => items.filter((i) => masteryOf(i) === 'mastered').length, [items])
+  // 先按考试类别筛选（历史无类别的错题归入行测），再排除已掌握（已掌握移入归档库）
+  const examItems = useMemo(() => items.filter((i) => examCategoryOf(i.examCategory) === examCategory), [items, examCategory])
+  const activeItems = useMemo(() => examItems.filter((i) => masteryOf(i) !== 'mastered'), [examItems])
+  const archivedCount = useMemo(() => examItems.filter((i) => masteryOf(i) === 'mastered').length, [examItems])
 
-  // 仅展示错题库中实际有题的模块（按配置顺序），作为导航 tab
+  // 模块 tab：有题的模块 + 用户自定义添加的模块（预置空模块不显示，保持行测页原有观感）
   const moduleTabs = useMemo(() => {
     const present = new Set(activeItems.map((i) => i.type))
     const order: string[] = []
-    categories.forEach((c) => { if (present.has(c.name) && !order.includes(c.name)) order.push(c.name) })
+    categories.forEach((c) => {
+      const isSeed = c.id.startsWith('seed-category-')
+      if (present.has(c.name) || !isSeed) {
+        if (!order.includes(c.name)) order.push(c.name)
+      }
+    })
     present.forEach((name) => { if (!order.includes(name)) order.push(name) })
     return order
   }, [activeItems, categories])
@@ -108,6 +122,21 @@ export default function MistakesPage() {
   const switchModule = (name: QuestionType | '全部') => {
     setType(name)
     setSubType('全部')
+  }
+
+  // 切换考试类别：重置模块/题型筛选，并按新类别读取其独立模块配置
+  const switchExamCategory = (next: ExamCategory) => {
+    if (next === examCategory) return
+    setExamCategory(next)
+    setType('全部')
+    setSubType('全部')
+    setCategories(readCategories(next))
+  }
+
+  // 模块管理弹窗关闭后，重新读取当前类别的模块配置
+  const closeManaging = () => {
+    setManagingModules(false)
+    setCategories(readCategories(examCategory))
   }
 
   const filtered = activeItems
@@ -136,7 +165,7 @@ export default function MistakesPage() {
   const hasFilters = Boolean(keyword.trim()) || subType !== '全部' || days !== 'all' || accuracy !== 'all' || Boolean(startDate) || Boolean(endDate)
 
   // 筛选条件变化后回到第一页，避免停在第 N 页却没结果；页码始终收敛在有效范围内
-  useEffect(() => { setPage(1) }, [keyword, type, subType, days, accuracy, startDate, endDate])
+  useEffect(() => { setPage(1) }, [keyword, examCategory, type, subType, days, accuracy, startDate, endDate])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
@@ -150,6 +179,7 @@ export default function MistakesPage() {
 
   const practiceParams = new URLSearchParams({
     days,
+    exam: examCategory,
     type: activeType,
     subType,
     accuracy,
@@ -163,7 +193,7 @@ export default function MistakesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">错题库</h1>
-          <p className="page-subtitle">沉淀每一道错题，按时间、题型与正确率进行专项突破</p>
+          <p className="page-subtitle">沉淀每一道错题，按时间、题型与正确率进行专项突破 · 当前：{examCategory}</p>
         </div>
         <div className="header-actions">
           <Link className="btn" to="/archive"><Icon name="check" size={16} /> 归档库{archivedCount > 0 ? ` ${archivedCount}` : ''}</Link>
@@ -201,20 +231,39 @@ export default function MistakesPage() {
         </div>
       )}
 
-      {moduleTabs.length > 0 && (
-        <div className="module-tabs" role="tablist" aria-label="按考试模块筛选">
-          <button className={`module-tab${activeType === '全部' ? ' active' : ''}`} role="tab" aria-selected={activeType === '全部'} onClick={() => switchModule('全部')}>
-            全部
-          </button>
-          {moduleTabs.map((name) => (
-            <button key={name} className={`module-tab${activeType === name ? ' active' : ''}`} role="tab" aria-selected={activeType === name} onClick={() => switchModule(name as QuestionType)}>
-              {name}
+      <div className="mistakes-layout">
+        {/* 左侧竖排考试类别 tab，与右侧模块联动 */}
+        <aside className="exam-cat-nav" role="tablist" aria-label="考试类别">
+          <div className="exam-cat-nav-title"><Icon name="layers" size={15} /> 考试类别</div>
+          {EXAM_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              className={`exam-cat-tab${examCategory === cat ? ' active' : ''}`}
+              role="tab"
+              aria-selected={examCategory === cat}
+              onClick={() => switchExamCategory(cat)}
+            >
+              <span className="exam-cat-dot" />{cat}
             </button>
           ))}
-        </div>
-      )}
+        </aside>
 
-      <div className="filter-bar">
+        <div className="mistakes-main">
+          <div className="module-tabs" role="tablist" aria-label="按考试模块筛选">
+            <button className={`module-tab${activeType === '全部' ? ' active' : ''}`} role="tab" aria-selected={activeType === '全部'} onClick={() => switchModule('全部')}>
+              全部
+            </button>
+            {moduleTabs.map((name) => (
+              <button key={name} className={`module-tab${activeType === name ? ' active' : ''}`} role="tab" aria-selected={activeType === name} onClick={() => switchModule(name as QuestionType)}>
+                {name}
+              </button>
+            ))}
+            <button className="module-manage-btn" onClick={() => setManagingModules(true)} title={`管理「${examCategory}」的考试模块`}>
+              <Icon name="settings" size={14} /> 管理模块
+            </button>
+          </div>
+
+          <div className="filter-bar">
         <div className="search-box">
           <Icon name="search" size={15} />
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索题干、解析、标签…" />
@@ -254,9 +303,9 @@ export default function MistakesPage() {
           ) : filtered.length === 0 ? (
             <EmptyState
               icon="target"
-              title={activeItems.length === 0 ? '错题库还是空的' : '没有符合条件的错题'}
+              title={activeItems.length === 0 ? `「${examCategory}」还没有错题` : '没有符合条件的错题'}
               description={activeItems.length === 0
-                ? '上传题目截图用 OCR 识别录入，或直接手动填写'
+                ? `在「${examCategory}」下录入错题，或先点右侧「管理模块」添加该类别的考试模块`
                 : '试试调整搜索词或筛选条件，也可以直接录入一道新错题'}
               action={
                 <div className="row" style={{ gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -312,12 +361,18 @@ export default function MistakesPage() {
         </div>
       </div>
 
-      {filtered.length > 0 && pageCount > 1 && (
-        <div className="bank-pagination">
-          <button className="btn btn-sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
-          <span className="small muted">第 {currentPage} / {pageCount} 页 · 共 {filtered.length} 题</span>
-          <button className="btn btn-sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
+          {filtered.length > 0 && pageCount > 1 && (
+            <div className="bank-pagination">
+              <button className="btn btn-sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
+              <span className="small muted">第 {currentPage} / {pageCount} 页 · 共 {filtered.length} 题</span>
+              <button className="btn btn-sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
+            </div>
+          )}
         </div>
+      </div>
+
+      {managingModules && (
+        <CategoryManager examCategory={examCategory} onClose={closeManaging} />
       )}
 
       {editing && (
@@ -325,6 +380,7 @@ export default function MistakesPage() {
           <MistakeForm
             initial={editing === 'new' ? undefined : editing}
             mothers={mothers.items}
+            examCategory={examCategory}
             onSaved={() => { setEditing(null); refresh() }}
             onCancel={() => setEditing(null)}
           />

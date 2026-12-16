@@ -11,6 +11,7 @@ import { formatQuestionText, parseTags, uid } from '../../lib/utils'
 import {
   BANK_CATEGORIES, BANK_MODULES, MASTERY_LEVELS, masteryOf,
   type BankCategory, type Mistake, type MotherQuestion, type QuestionType, type Mastery,
+  examCategoryOf, type ExamCategory,
 } from '../../types'
 import RichTextEditor from '../../components/RichTextEditor'
 import CategoryFields from '../categories/CategoryFields'
@@ -19,13 +20,17 @@ import CategoryManager from '../categories/CategoryManager'
 interface Props {
   initial?: Mistake
   mothers: MotherQuestion[]
+  /** 当前考试类别：新建错题继承它，编辑时以题目自身类别为准 */
+  examCategory?: ExamCategory
   onSaved: () => void
   onCancel: () => void
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
-export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Props) {
+export default function MistakeForm({ initial, mothers, examCategory, onSaved, onCancel }: Props) {
+  // 当前表单所属考试类别：编辑已有题时锁定题目自身类别，新建时继承页面所选 tab
+  const formExamCategory = examCategoryOf(initial?.examCategory ?? examCategory)
   // 与题库后台共有的字段：类别 / 模块 / 材料 / 题干
   const [category, setCategory] = useState<BankCategory>(initial?.category ?? '单选题')
   const [module, setModule] = useState(() => {
@@ -37,7 +42,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
     return sanitizeRichHtml(base)
   })
   const [title, setTitle] = useState(() => formatQuestionText(initial?.title ?? ''))
-  const [categories, setCategories] = useState(readCategories)
+  const [categories, setCategories] = useState(() => readCategories(formExamCategory))
   const [managing, setManaging] = useState(false)
   const [type, setType] = useState<QuestionType>(initial?.type ?? '言语理解')
   const [categoryId, setCategoryId] = useState<string | undefined>(initial?.categoryId)
@@ -249,6 +254,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
         material: richTextToPlain(safeHtml),
         materialHtml: safeHtml || undefined,
         materialImages: initial?.materialImages,
+        examCategory: formExamCategory,
       }
       await put('mistakes', record)
       onSaved()
@@ -500,7 +506,7 @@ export default function MistakeForm({ initial, mothers, onSaved, onCancel }: Pro
         </button>
       </div>
 
-      {managing && <CategoryManager onClose={() => { setManaging(false); setCategories(readCategories()) }} />}
+      {managing && <CategoryManager examCategory={formExamCategory} onClose={() => { setManaging(false); setCategories(readCategories(formExamCategory)) }} />}
     </>
   )
 }
