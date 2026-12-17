@@ -2059,6 +2059,9 @@ html[data-theme='dark'] .fw-main.flat-file .fr-embedded { background: var(--surf
 .topbar-sync-mini.phase-offline { color: var(--text-light); }
 .topbar-sync-mini.phase-synced { color: var(--success); }
 .topbar-sync-mini.phase-dirty { color: var(--warning, #d97706); }
+/* 同步失败：红色警示底 + 呼吸，和点击前的橙色待同步态明显区分，用户一眼看出"这次没成功" */
+.topbar-sync-mini.phase-error { color: var(--danger, #dc2626); background: var(--danger-bg, #fee2e2); animation: tsb-error 1.6s ease-in-out infinite; }
+@keyframes tsb-error { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 /* 同步中：明显的浅色底 + 主色 + 持续旋转，最短展示 600ms 保证肉眼可见，看门狗超时自动结束不会一直转 */
 .topbar-sync-mini.syncing,
 .topbar-sync-mini.phase-syncing {

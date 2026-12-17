@@ -54,7 +54,7 @@ ok(css.includes('.sync-actions { display: flex; gap: 8px; }'), '并排按钮样�
 // 5. 顶部极简同步入口：小图标在设置按钮左侧，未登录登录/已登录同步，样式低调
 ok(layout.includes('<TopbarSyncButton />'), '顶部栏须渲染极简同步入口')
 ok(topbarSyncBlock.includes('topbar-sync-mini'), '顶部同步入口使用低调样式类')
-ok(topbarSyncBlock.includes('if (user) void sync(true); else void signIn()'), '未登录点击登录、已登录点击同步')
+ok(topbarSyncBlock.includes('if (user && !sessionExpired) void sync(true); else void signIn()'), '未登录/过期点击登录、已登录点击同步')
 ok(topbarSyncBlock.includes('sessionExpired'), '同步入口感知登录过期')
 ok(css.includes('.topbar-settings {'), '顶部同步入口样式与设置按钮同区存在')
 

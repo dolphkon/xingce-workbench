@@ -268,25 +268,27 @@ function WorkbuddySyncPanel() {
   )
 }
 
-/** 顶部栏极简同步入口：四态（未登录/待同步/同步中/已同步）一个小图标，点击登录或手动同步；完整操作仍在设置面板。 */
+/** 顶部栏极简同步入口：五态（未登录/待同步/同步中/已同步/失败）一个小图标，点击登录或手动同步；完整操作仍在设置面板。 */
 function TopbarSyncButton() {
-  const { available, ready, user, sessionExpired, syncing, syncPhase, lastSyncStats, signIn, sync } = useAuth()
+  const { available, ready, user, sessionExpired, syncing, syncPhase, syncError, lastSyncStats, signIn, sync } = useAuth()
   if (!available || !ready) return null
   // 悬停能看到最近一次同步的具体数据：上传/下载条数与时间（登录后自动同步也会记录）
   const statsTip = lastSyncStats
     ? ` · 上次同步：上传 ${lastSyncStats.pushed} 项 / 下载 ${lastSyncStats.pulled} 项（${new Date(lastSyncStats.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}）`
     : ''
-  // 状态优先级：未登录 > 同步中 > 待同步 > 已同步；图标与颜色在三态间清晰区分。
-  const phase = !user ? 'offline' : syncing ? 'syncing' : syncPhase === 'dirty' ? 'dirty' : 'synced'
-  const icon = phase === 'synced' ? 'check' : 'refresh'
+  // 状态优先级：未登录/过期 > 同步中 > 失败 > 待同步 > 已同步。
+  // 关键：直接使用状态机的 syncPhase，不再把 offline/error 误归为 synced（那会让失败"看起来没变化"）。
+  const phase = !user || sessionExpired ? 'offline' : syncing ? 'syncing' : syncPhase
+  const icon = phase === 'synced' ? 'check' : phase === 'error' ? 'alert' : 'refresh'
   const label = phase === 'offline'
     ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
     : phase === 'syncing' ? '正在同步…'
-      : phase === 'dirty' ? `有改动待同步，点击立即同步${statsTip}` : `已同步，点击立即同步${statsTip}`
+      : phase === 'error' ? `同步失败：${syncError ?? '点击重试'} · 点击重试`
+        : phase === 'dirty' ? `有改动待同步，点击立即同步${statsTip}` : `已同步，点击立即同步${statsTip}`
   return (
     <button
       className={`topbar-sync-mini phase-${phase}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}
-      onClick={() => { if (user) void sync(true); else void signIn() }}
+      onClick={() => { if (user && !sessionExpired) void sync(true); else void signIn() }}
       disabled={syncing}
       title={label}
       aria-label={label}

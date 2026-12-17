@@ -5,12 +5,13 @@ import type { SyncUser } from './cloud'
 
 /**
  * 顶部同步图标状态机：
- * - offline  未登录/云不可用：点击登录
+ * - offline  未登录/云不可用/会话失效：点击登录
  * - dirty    已登录但本地有改动待同步：脉冲提示，自动同步随后触发
  * - syncing  正在同步：图标旋转
- * - synced   刚刚同步完成：短暂显示对勾后回落 idle（idle 并入 synced 的静止表现）
+ * - synced   同步成功：绿色对勾
+ * - error    同步失败：红色警示 + 失败原因，点击重试（不再回落到与点击前相同的 dirty 橙色）
  */
-export type SyncPhase = 'offline' | 'dirty' | 'syncing' | 'synced'
+export type SyncPhase = 'offline' | 'dirty' | 'syncing' | 'synced' | 'error'
 
 interface AuthState {
   available: boolean
@@ -21,8 +22,10 @@ interface AuthState {
   sessionExpired: boolean
   ready: boolean
   syncing: boolean
-  /** 同步状态机，供顶部图标区分未登录/待同步/同步中/已同步 */
+  /** 同步状态机，供顶部图标区分未登录/待同步/同步中/已同步/失败 */
   syncPhase: SyncPhase
+  /** 最近一次同步失败的原因（error 态悬停可见） */
+  syncError: string | null
   lastResult: string | null
   lastSyncedAt: number | null
   /** 最近一次成功同步的上传/下载条数与时间，供顶部按钮悬停展示具体同步数据 */
@@ -78,6 +81,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(!CLOUD_AVAILABLE)
   const [syncing, setSyncing] = useState(false)
   const [syncPhase, setSyncPhase] = useState<SyncPhase>('offline')
+  /** 最近一次同步失败的原因，供顶部图标 error 态悬停展示 */
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
   const [lastSyncStats, setLastSyncStats] = useState<{ pushed: number; pulled: number; at: number } | null>(null)
@@ -90,10 +95,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const watchdogTimerRef = useRef<number | null>(null)
   const localChangeTimerRef = useRef<number | null>(null)
   const dirtyRef = useRef(false)
+  /** 同步中发生的手动点击：结束后补跑一次，保证每次点击都有实际反馈 */
+  const pendingManualRef = useRef(false)
 
   // 结束一次同步的 UI 状态：清除看门狗；旋转动画至少展示 SYNC_SPINNER_MIN_MS；
-  // 成功后短暂显示「已同步」对勾再回落到静止，失败则停在 dirty（等待下次重试）。
-  const finishSyncing = useCallback((ok: boolean) => {
+  // 成功→绿色对勾；失败→红色 error 态（保留原因），让用户明确看到"这次点击失败了"，
+  // 而不是回落到与点击前相同的 dirty 橙色导致"点了颜色没变"的错觉。
+  const finishSyncing = useCallback((ok: boolean, reason?: string) => {
     if (watchdogTimerRef.current !== null) {
       window.clearTimeout(watchdogTimerRef.current)
       watchdogTimerRef.current = null
@@ -104,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       syncEndTimerRef.current = null
       setSyncing(false)
       if (ok) {
+        setSyncError(null)
         setSyncPhase('synced')
         if (syncedTimerRef.current !== null) window.clearTimeout(syncedTimerRef.current)
         syncedTimerRef.current = window.setTimeout(() => {
@@ -111,14 +120,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // 静止态仍用 synced 表现（绿色对勾常驻），仅移除"刚刚同步"的高亮动画由 CSS 处理
         }, SYNCED_BADGE_MS)
       } else {
-        // 失败且本地有改动：停在 dirty，图标脉冲提示尚未同步成功
-        setSyncPhase(dirtyRef.current ? 'dirty' : 'synced')
+        // 失败：明确落到 error 态并记录原因，图标变红警示 + 悬停可见，点击可重试
+        setSyncError(reason ?? '同步失败，请点击重试')
+        setSyncPhase('error')
+      }
+      // 同步进行中被点击过：补跑一次，确保点击不是"石沉大海"
+      if (pendingManualRef.current) {
+        pendingManualRef.current = false
+        window.setTimeout(() => { void syncRef.current?.(true) }, 60)
       }
     }, remain)
   }, [])
 
+  // 供 finishSyncing 补跑与订阅回调使用的最新 sync 引用（避免闭包捕获旧函数）
+  const syncRef = useRef<AuthState['sync'] | null>(null)
+
   const sync = useCallback(async (manual = false) => {
-    if (!CLOUD_AVAILABLE || syncingRef.current) return
+    if (!CLOUD_AVAILABLE) return
+    if (syncingRef.current) {
+      // 同步进行中又点击：记下来，结束后补跑一次，保证点击不是"石沉大海、颜色没反应"
+      if (manual) pendingManualRef.current = true
+      return
+    }
     syncingRef.current = true
     syncStartRef.current = Date.now()
     setSyncing(true)
@@ -129,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.warn('[auth] 同步超时，强制结束同步状态')
       syncingRef.current = false
       setLastResult('同步超时，请检查网络后重试')
-      finishSyncing(false)
+      finishSyncing(false, '同步超时，请检查网络后重试')
     }, SYNC_WATCHDOG_MS)
     try {
       const result = await syncNow()
@@ -143,16 +166,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 同步结果的 UI 收尾交给 finishSyncing（含看门狗已触发时跳过重复处理）
       if (syncingRef.current) {
         syncingRef.current = false
-        finishSyncing(result.ok)
+        if (!result.ok && /登录|请先登录|session/i.test(result.message)) {
+          // 会话静默失效：切到离线态并标记过期，提示用户重新登录，而不是停在橙色反复失败
+          setSessionExpired(true)
+          setSyncPhase('offline')
+          dirtyRef.current = false
+          setSyncError(result.message)
+          if (manual) setLastResult(result.message)
+          // 仍需清除同步中的转圈表现（走 finishSyncing 的失败分支会把状态改回 error，
+          // 所以这里直接结束转圈并保留 offline，不让 error 覆盖过期态）
+          if (watchdogTimerRef.current !== null) {
+            window.clearTimeout(watchdogTimerRef.current)
+            watchdogTimerRef.current = null
+          }
+          const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
+          if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
+          syncEndTimerRef.current = window.setTimeout(() => { syncEndTimerRef.current = null; setSyncing(false) }, remain)
+        } else {
+          finishSyncing(result.ok, result.ok ? undefined : result.message)
+        }
       }
     } catch (err) {
       if (syncingRef.current) {
         syncingRef.current = false
-        setLastResult(err instanceof Error ? err.message : '同步失败')
-        finishSyncing(false)
+        const reason = err instanceof Error ? err.message : '同步失败'
+        setLastResult(reason)
+        finishSyncing(false, reason)
       }
     }
   }, [finishSyncing])
+
+  // 保持最新 sync 引用，供同步中点击补跑使用
+  useEffect(() => { syncRef.current = sync }, [sync])
 
   useEffect(() => {
     const onApplied = () => appliedListeners.current.forEach((fn) => fn())
@@ -204,6 +249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLastUser(restored)
         rememberUser(restored)
         setSessionExpired(false)
+        setSyncError(null)
       }
       setReady(true)
       if (restored) {
@@ -240,6 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setLastUser(still)
               rememberUser(still)
               setSessionExpired(false)
+              setSyncError(null)
               prevId = still.id
               triggerIfSignedIn(true)
               return
@@ -247,6 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (prevId === expectedPrevId && !manualSignOutRef.current) setSessionExpired(true)
             prevId = null
             setSyncPhase('offline')
+            setSyncError(null)
             dirtyRef.current = false
             setLastSyncedAt(null)
             setLastSyncStats(null)
@@ -351,6 +399,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setSessionExpired(false)
     setSyncPhase('offline')
+    setSyncError(null)
     dirtyRef.current = false
     setLastSyncedAt(null)
     setLastSyncStats(null)
@@ -364,7 +413,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      available: CLOUD_AVAILABLE, user, lastUser, sessionExpired, ready, syncing, syncPhase,
+      available: CLOUD_AVAILABLE, user, lastUser, sessionExpired, ready, syncing, syncPhase, syncError,
       lastResult, lastSyncedAt, lastSyncStats, signIn, signOut, sync, subscribeApplied,
     }}>
       {children}

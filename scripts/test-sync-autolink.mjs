@@ -40,26 +40,34 @@ ok(/setTimeout\(\(\) => \{\s*localChangeTimerRef\.current = null\s*void sync\(\)
 ok(/if \(!userRef\.current\) return/.test(authSrc), '未登录不主动同步，pending 队列落盘等登录后补推')
 ok(authSrc.includes('dirtyRef.current = true'), '本地变更须置脏，供状态机判断')
 
-// ---------- ④ 状态机四态 + 看门狗 ----------
-ok(authSrc.includes("export type SyncPhase = 'offline' | 'dirty' | 'syncing' | 'synced'"), '须声明四态状态机类型')
+// ---------- ④ 状态机五态 + 看门狗 + 失败态 ----------
+ok(authSrc.includes("export type SyncPhase = 'offline' | 'dirty' | 'syncing' | 'synced' | 'error'"), '须声明五态状态机类型（含 error 失败态）')
 ok(authSrc.includes('syncPhase: SyncPhase'), 'AuthState 须暴露 syncPhase')
+ok(authSrc.includes('syncError: string | null'), 'AuthState 须暴露失败原因 syncError')
 ok(/setSyncPhase\('syncing'\)/.test(authSrc), '同步开始须切到 syncing')
-ok(/setSyncPhase\(dirtyRef\.current \? 'dirty' : 'synced'\)/.test(authSrc), '同步失败且有改动须停在 dirty')
+ok(/setSyncError\(reason \?\? '同步失败，请点击重试'\)[\s\S]{0,80}setSyncPhase\('error'\)/.test(authSrc), '同步失败须落到 error 态并记录原因，而非回落到点击前相同的 dirty 橙色')
 ok(/setSyncPhase\('offline'\)/.test(authSrc), '退出/过期须切回 offline')
+ok(/请先登录\|session/i.test(authSrc) && /setSessionExpired\(true\)[\s\S]{0,120}setSyncPhase\('offline'\)/.test(authSrc), '会话静默失效须切到 offline 并标记过期，提示重新登录')
+ok(/if \(manual\) pendingManualRef\.current = true/.test(authSrc), '同步中被点击须排队补跑，保证点击有反馈')
+ok(/syncRef\.current\?\.\(true\)/.test(authSrc), '补跑须通过最新 sync 引用触发')
 ok(/SYNC_WATCHDOG_MS = 20_000/.test(authSrc), '须有同步看门狗超时常量')
 ok(/watchdogTimerRef\.current = window\.setTimeout/.test(authSrc), '须启动看门狗定时器')
 ok(/同步超时，强制结束同步状态/.test(authSrc), '超时须强制结束同步，杜绝一直转圈')
-ok(/finishSyncing\(result\.ok\)/.test(authSrc) && /finishSyncing\(false\)/.test(authSrc), '同步结束须按结果落状态')
+ok(/finishSyncing\(result\.ok,/.test(authSrc) && /finishSyncing\(false,/.test(authSrc), '同步结束须按结果落状态并携带失败原因')
 
-// ---------- ⑤ Layout 顶部图标三态视觉 ----------
+// ---------- ⑤ Layout 顶部图标五态视觉 ----------
 ok(layoutSrc.includes('syncPhase'), '顶部按钮须消费 syncPhase')
-ok(/const phase = !user \? 'offline' : syncing \? 'syncing' : syncPhase === 'dirty' \? 'dirty' : 'synced'/.test(layoutSrc),
-  '须按 未登录>同步中>待同步>已同步 优先级计算图标状态')
-ok(/phase === 'synced' \? 'check' : 'refresh'/.test(layoutSrc), '已同步显示对勾，其余显示刷新图标')
-ok(layoutSrc.includes('phase-${phase}'), '四态须通过 phase-* 样式类区分')
+ok(layoutSrc.includes('syncError'), '顶部按钮须消费失败原因 syncError')
+ok(/const phase = !user \|\| sessionExpired \? 'offline' : syncing \? 'syncing' : syncPhase/.test(layoutSrc),
+  '须按 未登录/过期>同步中>状态机 优先级计算图标状态，且直接消费 syncPhase（含 error）')
+ok(/phase === 'synced' \? 'check' : phase === 'error' \? 'alert' : 'refresh'/.test(layoutSrc), '已同步显示对勾、失败显示警示、其余显示刷新图标')
+ok(layoutSrc.includes('phase-${phase}'), '五态须通过 phase-* 样式类区分')
+ok(layoutSrc.includes('同步失败：'), '失败态须有明确文案')
 ok(layoutSrc.includes('有改动待同步'), '待同步须有明确文案')
 ok(layoutSrc.includes('已同步，点击立即同步'), '已同步须有明确反馈文案')
 ok(cssSrc.includes('.topbar-sync-mini.phase-dirty'), '待同步橙色视觉须存在')
+ok(cssSrc.includes('.topbar-sync-mini.phase-error'), '失败态红色警示视觉须存在，和橙色待同步明显区分')
+ok(cssSrc.includes('@keyframes tsb-error'), '失败态呼吸动画须存在')
 ok(cssSrc.includes('@keyframes tsb-pulse'), '待同步脉冲动画须存在')
 ok(cssSrc.includes('.topbar-sync-mini.syncing svg,\n.topbar-sync-mini.phase-syncing svg { animation: tsb-spin'), '同步中旋转动画须保留')
 

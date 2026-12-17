@@ -63,6 +63,7 @@ try {
       dirty: read('phase-dirty'),
       syncing: read('syncing phase-syncing'),
       synced: read('phase-synced'),
+      error: read('phase-error'),
     }
   })
   r.states = states
@@ -70,11 +71,13 @@ try {
   assert.equal(states.dirty.dotAnim, 'tsb-pulse', '待同步橙点须脉冲')
   assert.notEqual(states.synced.color, states.dirty.color, '已同步与待同步颜色须明显不同')
   assert.notEqual(states.offline.color, states.synced.color, '未登录与已同步颜色须明显不同')
+  assert.notEqual(states.error.color, states.dirty.color, '失败态须与点击前的橙色待同步态明显不同（否则用户看不出点击结果）')
+  assert.equal(states.error.color, 'rgb(220, 38, 38)', '失败态须为明确红色')
 
   // 3. 无 JS 报错
   r.errors = errors
   assert.deepEqual(errors, [], '不应有 JS 报错')
-  console.log('E2E 同步自动闭环 + 四态图标：PASS')
+  console.log('E2E 同步自动闭环 + 五态图标：PASS')
   console.log(JSON.stringify(r, null, 2))
 } finally {
   await browser.close()
