@@ -14,7 +14,7 @@ function ok(cond, msg) {
 
 // 1. 聚合函数存在且两个分支都调用（今日复盘 + 归档重刷各一次）
 ok(html.includes('function stableGroupByModule('), '存在稳定聚合函数 stableGroupByModule')
-const todayBranch = html.slice(html.indexOf('arr = ebDue().slice()'), html.indexOf('eb.drillIds = arr.map'))
+const todayBranch = html.slice(html.indexOf('arr = ebDedupQuestions(ebDue().slice())'), html.indexOf('eb.drillIds = arr.map'))
 ok(todayBranch.includes('stableGroupByModule(arr)'), '今日复盘分支应用聚合')
 const archiveBranch = html.slice(html.indexOf('arr = ebArchived().filter'), html.indexOf("label = '错题重刷 · 已归档错题'"))
 ok(archiveBranch.includes('stableGroupByModule(arr)'), '归档重刷分支应用聚合')

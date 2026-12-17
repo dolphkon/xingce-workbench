@@ -2077,3 +2077,10 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **同步落地实时刷新**：新增监听 `docs` prop 的 effect——无未保存编辑时若 `incoming > loadedUpdatedAtRef.current`，用最新版 `setDoc/setBlocks` 刷新正在查看的文档（优先 blocks、兼容 content），让另一设备写入的新笔记到达后立即显示，无需关掉重开；有未保存编辑时不打断书写。
 3. **防回归**：新增 `test-doc-sync.mjs`（12 组断言：脏标记门控/单调时间戳/加载重置/同步刷新/无旧无条件写）接入 `test:refine`；新增 `e2e-doc-sync.mjs`（注入旧版文档→仅打开 1.2s 验证 updatedAt 不变、真实编辑验证正常落盘并刷时间戳、经数据层写入云端新版+同步事件验证已打开文档实时刷新）接入 `e2e-runner`。
 4. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过；E2E `e2e-doc-sync` PASS（三场景 0 JS 报错），回归 `e2e-mobile-knowledge`/`e2e-insert-document`/`e2e-editor-placeholder`/`e2e-eb-sync` 全 PASS。
+
+**本轮（2026-12-17 12:3x · 修复 iPad 今日复盘重复题）**：用户截图反馈 iPad「今日复盘 · 待复盘重刷」出现重复题目。根因：Web 端同一道题跨考试类别（行测/模考行测等）重复录入会生成不同 id、相同内容的记录；iPad 三处数据入口去重口径不一致且都只按 id 去重——云同步 `xcPullMistakes` 完全不去重、`xcApplyMistakes` 导入不去重、`ebReset` 仅按 id 去重，导致内容相同的重复题全部进入 `eb.qs`；组卷 `ebDrillStart` 又无兜底去重，重复题直接进入待复盘卷并占用 15 题名额。修复：
+1. **统一内容指纹去重**：新增 `ebQuestionKey/ebDedupQuestions`（EB 题）与 `ebPayloadKey/ebDedupPayloads`（Web payload），按「模块+题干+选项」规范化（去空白、小写）生成身份指纹；无题干无选项时回退 id/webId；无法判定身份的异常项保留不误删。
+2. **三处数据入口去重**：`xcPullMistakes` 拉取后、`xcApplyMistakes` 导入后（payload 去重，保持 items/qs 索引一一对应供上云 rows 使用）、`ebReset` 重置时（id 去重基础上叠加内容去重）均应用。
+3. **组卷兜底**：`ebDrillStart` 今日复盘分支 `ebDedupQuestions(ebDue().slice())`、归档重刷分支 `ebDedupQuestions(arr)`，且今日复盘去重发生在 `slice(0, savedCnt)` 之前，避免重复题挤掉真实题。
+4. **防回归**：新增 `test-drill-dedup.mjs`（17 组断言：5 个应用点齐全 + 去重在截断前 + vm 沙箱执行真实函数验证跨类别同内容合并/空白差异/跨模块不误并/异常项保留/payload 口径一致）接入 `test:refine`；更新 `test-drill-group.mjs` 切片边界适配新的去重调用。
+5. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过。

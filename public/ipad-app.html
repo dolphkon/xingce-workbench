@@ -3177,6 +3177,53 @@
   }
   /* 渲染前的兜底归一化：云端卷/历史缓存可能绕过入库转换直接带着拼合题干进入做题页，
      这里做一次有标记的拆分，保证 material 只显示一次、题干只保留提问部分。 */
+  /* 内容指纹去重：同一道题在 Web 端跨考试类别重复录入会产生「内容相同、webId 不同」的
+     多条记录，云同步/导入后全部进入待复盘，重刷时出现重复题。按「模块+题干+选项」
+     规范化去重，保留首次出现（调用方已按更新时间排序，即最新一条）。 */
+  function ebQuestionKey(q) {
+    if (!q) return ''
+    var norm = function (s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase() }
+    var stem = norm(q.stem)
+    var opts = (Array.isArray(q.opt) ? q.opt : []).map(norm).join('|')
+    var module = norm(q.module)
+    if (!stem && !opts) return q.webId ? 'wid:' + String(q.webId) : ''
+    return module + '|' + stem + '|' + opts
+  }
+  function ebDedupQuestions(list) {
+    var seen = {}
+    var out = []
+    ;(list || []).forEach(function (q) {
+      var k = ebQuestionKey(q)
+      if (!k) { out.push(q); return } // 无法判定身份时保留，避免误删真实题目
+      if (seen[k]) return
+      seen[k] = 1
+      out.push(q)
+    })
+    return out
+  }
+  /* 对 Web Mistake payload 做同口径内容去重（导入/云同步入口用，字段与 ebQuestionKey 对齐） */
+  function ebPayloadKey(p) {
+    if (!p) return ''
+    var norm = function (s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase() }
+    var stem = norm(p.title)
+    var opts = (Array.isArray(p.options) ? p.options : []).map(norm).join('|')
+    var module = norm(p.module || p.type || p.categoryId)
+    if (!stem && !opts) return p.id ? 'wid:' + String(p.id) : ''
+    return module + '|' + stem + '|' + opts
+  }
+  function ebDedupPayloads(items) {
+    var seen = {}
+    var out = []
+    ;(items || []).forEach(function (p) {
+      var k = ebPayloadKey(p)
+      if (!k) { out.push(p); return }
+      if (seen[k]) return
+      seen[k] = 1
+      out.push(p)
+    })
+    return out
+  }
+
   function normalizeQuestionForDisplay(q) {
     if (!q || q._textNormalized) return q
     q._textNormalized = true
@@ -3244,6 +3291,9 @@
         if (!items.length) return false // 云端暂无错题 -> 保留本机已导入的真实数据（无内置演示题）
         // 复盘弹窗进行中不替换题目列表，避免打断作答并丢失未推送的回退状态
         if (eb.modal && !eb.modal.done) return false
+        // 内容级去重：先按内容指纹合并同一题的不同 id 记录（保留其一），
+        // 再按时间戳仲裁——避免跨类别重复录入的题同步后出现两道重复待复盘题。
+        items = ebDedupPayloads(items)
         items.sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) })
         // 时间戳仲裁：若本地对该 webId 有更新的变更，用本地状态覆盖云端 payload，避免自动拉取冲掉未同步修改
         items = items.map(function (p) {
@@ -3608,6 +3658,9 @@
   function xcApplyMistakes(items) {
     // 与 Web 错题库口径一致：已掌握(mastered)题不进错题库
     items = items.filter(function (p) { return p && p.reviewStatus !== 'mastered' })
+    // 内容级去重：同一题跨考试类别重复录入会产生不同 id，导入后不能出现重复题。
+    // 先按指纹对原始 payload 去重，保持 items 与 qs 索引一一对应（上云 rows 依赖此对应）。
+    items = ebDedupPayloads(items)
     var qs = items.map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
     eb.qs = qs
     ebLoadDaily(true)
@@ -3795,6 +3848,8 @@
     var examM = null
     try { examM = JSON.parse(localStorage.getItem('xingce-exam-mistakes') || 'null') } catch (e) {}
     var pool = (Array.isArray(imported) ? imported.slice() : []).concat(Array.isArray(examM) ? examM : [])
+    // 先按 id 去重，再按内容指纹去重（跨类别重复录入的题 id 不同但内容相同）
+    pool = ebDedupPayloads(pool)
     var seen = {}, uniq = []
     pool.forEach(function (p) { var k = String((p && p.id) || ''); if (p && k && !seen[k]) { seen[k] = 1; uniq.push(p) } })
     eb.qs = uniq.filter(function (p) { return p && p.reviewStatus !== 'mastered' }).map(function (p, i) { var q = xcMistakeToEB(p); q.id = i + 1; return q })
@@ -4008,7 +4063,8 @@
     if (isToday) {
       // 今日待复盘：全部待复盘题直接重刷，不套用「自定义刷题」的年份/省份/正确率筛选
       // （云端错题的解析里通常没有「真题来源：20xx」标记，近5年筛选会把题目全部过滤掉，导致「开始复盘」无反应）
-      arr = ebDue().slice()
+      // 兜底内容去重：必须在 slice 截断之前，避免重复题占用 15 题名额导致真实题目被挤掉
+      arr = ebDedupQuestions(ebDue().slice())
       label = '今日复盘 · 待复盘重刷'
       var savedCnt = 15
       try { var sc = JSON.parse(localStorage.getItem('xingce-eb-redrill-today') || 'null'); if (sc && sc.count) savedCnt = sc.count } catch (e) {}
@@ -4036,6 +4092,7 @@
         var r = ebRateOf(q)
         return r >= rd.min && r <= rd.max
       })
+      arr = ebDedupQuestions(arr) // 兜底内容去重，与今日复盘分支一致
       if (arr.length > rd.count) arr = arr.slice(0, rd.count)
       if (!arr.length) { say('当前设置下没有可重刷的已归档错题，请放宽设置'); return }
       arr = stableGroupByModule(arr) // 同模块题聚合，避免正文/答题卡被分割
