@@ -2065,3 +2065,15 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **`MistakesPage.tsx`**：移除顶部两条醒目蓝色 notice（未登录/已登录同步横幅及其大按钮），保留 error banner；`useAuth` 仅保留首屏同步所需的 `ready/user/sync/subscribeApplied`。页面顶部更干净。
 4. **防回归**：`test-sync-entry.mjs` 加 11 组断言（顶部极简入口存在/登录同步分流/过期感知、错题库无蓝色横幅与旧按钮文案、仅保留必要字段）；`test-auth-keepalive.mjs` 过期提示断言改由顶部按钮 title + 设置面板承担；新增 `e2e-sync-entry.mjs` 验证错题库页面无 notice、无旧横幅文案、设置入口仍在、0 JS 报错，接入 runner。
 5. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过、E2E `e2e-sync-entry` + `e2e-eb-sync` PASS（0 JS 报错）。
+
+**本轮（2026-12-17 00:2x · 同步数据可见 + 旋转动画）**：用户截图要求①每次登录后鼠标悬停同步按钮能看到具体同步数据（上传/下载）②同步过程中按钮需旋转动画表示正在同步。
+1. **同步数据可见**：`auth.tsx` 的 `AuthState` 新增 `lastSyncStats {pushed, pulled, at}`；`sync()` 与登录首屏同步成功后都记录 `result.pushed/result.pulled`（原来只在手动同步保留 message，自动同步数据被丢弃），退出/过期清空，暴露到 context value。`TopbarSyncButton` 的 title 展示「点击立即同步 · 上次同步：上传 X 项 / 下载 Y 项（HH:MM）」，未登录/过期显示对应提示；外观不变。
+2. **同步中旋转动画**：`global.css` 将 `.syncing svg` 动画改为独立 `@keyframes tsb-spin .7s linear infinite` 并给 `.syncing` 加浅主色底 + 主色；auth 层加 `SYNC_SPINNER_MIN_MS=600` + `finishSyncing()`，同步开始记 `syncStartRef`、finally 里延迟到满 600ms 再清 `syncing`，避免同步过快时旋转一闪而过；timer 在卸载时清理。两处同步（sync/首屏）统一用 `finishSyncing`，并发安全（下一个同步会重置 start）。
+3. **防回归**：`test-auth-keepalive.mjs` 加 10 组断言（统计字段/两处记录/清空/context/悬停文案/旋转动画 keyframe/最短展示），共 38/38；`e2e-sync-entry.mjs` 注入同 class 元素验证计算样式 `animation-name === 'tsb-spin'`。
+4. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过、E2E `e2e-sync-entry` PASS（0 JS 报错）。
+
+**本轮（2026-12-17 12:2x · 修复知识库笔记跨设备不同步）**：用户反馈 Windows 端写的知识库笔记在 Mac 端不显示、未同步。根因：`DocWorkspace` 的 800ms 自动保存 + 卸载 cleanup 无条件 `saveNow()`，只要「打开/查看」文档（哪怕没编辑）就用本地旧 blocks + 新 `Date.now()` 刷新 `updatedAt`；云同步按 `updatedAt` 大者胜仲裁（`snapshot.ts/mergeStores`），于是 Mac 本地旧版时间戳压过 Windows 云端新版 → 云端新笔记被挡、本地旧版反被推上去覆盖。修复：
+1. **保存门控（脏标记）**：`DocWorkspace` 加 `dirtyRef`，仅正文块 `onChangeBlocks` 与标题 `update` 置脏；`saveNow()` 入口 `if (!doc || !docId || !dirtyRef.current) return`，仅查看/打开/切走不落盘、不刷时间戳，杜绝旧版压制云端。`saveNow` 时间戳改 `Math.max(Date.now(), loadedUpdatedAtRef.current + 1)` 单调，避免设备时钟偏差导致刚写的笔记仲裁输给远端。加载文档时重置 `dirtyRef` 并记 `loadedUpdatedAtRef` 基线。
+2. **同步落地实时刷新**：新增监听 `docs` prop 的 effect——无未保存编辑时若 `incoming > loadedUpdatedAtRef.current`，用最新版 `setDoc/setBlocks` 刷新正在查看的文档（优先 blocks、兼容 content），让另一设备写入的新笔记到达后立即显示，无需关掉重开；有未保存编辑时不打断书写。
+3. **防回归**：新增 `test-doc-sync.mjs`（12 组断言：脏标记门控/单调时间戳/加载重置/同步刷新/无旧无条件写）接入 `test:refine`；新增 `e2e-doc-sync.mjs`（注入旧版文档→仅打开 1.2s 验证 updatedAt 不变、真实编辑验证正常落盘并刷时间戳、经数据层写入云端新版+同步事件验证已打开文档实时刷新）接入 `e2e-runner`。
+4. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过；E2E `e2e-doc-sync` PASS（三场景 0 JS 报错），回归 `e2e-mobile-knowledge`/`e2e-insert-document`/`e2e-editor-placeholder`/`e2e-eb-sync` 全 PASS。

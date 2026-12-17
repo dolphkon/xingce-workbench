@@ -29,6 +29,10 @@ export default function DocWorkspace({
   })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 保存门控：只有真实编辑（正文块/标题变更）才写库并刷新 updatedAt。
+  // 仅打开/查看文档不落盘，避免本地旧版用新时间戳在同步仲裁中压制云端新版。
+  const dirtyRef = useRef(false)
+  const loadedUpdatedAtRef = useRef(0)
 
   const isFileDoc = doc?.kind === 'file' && Boolean(doc.fileData)
   const refDocs = useMemo(() => docs.filter((item) => item.id !== doc?.id && item.kind !== 'file'), [docs, doc?.id])
@@ -39,20 +43,41 @@ export default function DocWorkspace({
     if (!docId) {
       setDoc(null)
       setBlocks([])
+      dirtyRef.current = false
+      loadedUpdatedAtRef.current = 0
       return
     }
     const cached = readCachedById('docs', docId)
-    if (!cached) { setDoc(null); return }
+    if (!cached) { setDoc(null); dirtyRef.current = false; return }
+    dirtyRef.current = false
+    loadedUpdatedAtRef.current = Number(cached.updatedAt ?? 0)
     setDoc(cached)
     setBlocks(cached.blocks?.length ? cached.blocks : markdownToBlocks(cached.content))
   }, [docId])
 
+  // 云端同步落地后（或另一设备写入），若本地无未保存编辑，用最新版本刷新正在查看的文档。
+  // docs 来自 useCollection，同步事件与保存后 refresh 都会更新它；有未保存编辑时不打断书写。
+  useEffect(() => {
+    if (!docId || dirtyRef.current) return
+    const fresh = docs.find((d) => d.id === docId)
+    if (!fresh) return
+    const incoming = Number(fresh.updatedAt ?? 0)
+    if (incoming <= loadedUpdatedAtRef.current) return
+    loadedUpdatedAtRef.current = incoming
+    setDoc(fresh)
+    setBlocks(fresh.blocks?.length ? fresh.blocks : markdownToBlocks(fresh.content))
+  }, [docs, docId])
+
   const saveNow = useCallback(async () => {
-    if (!doc || !docId) return
-    const now = Date.now()
+    if (!doc || !docId || !dirtyRef.current) return
+    dirtyRef.current = false
+    // 单调时间戳：确保本次本地编辑始终晚于已加载版本（含云端其它设备的时间），
+    // 避免设备时钟偏差导致刚写的笔记在仲裁中输给远端旧版。
+    const now = Math.max(Date.now(), loadedUpdatedAtRef.current + 1)
     // 保留原有标签，不因页面简化而丢失
     const saved = { ...doc, blocks, content: blocksToMarkdown(blocks), updatedAt: now }
     await put('docs', saved)
+    loadedUpdatedAtRef.current = now
     onDocSaved?.()
   }, [doc, docId, blocks, onDocSaved])
 
@@ -85,7 +110,10 @@ export default function DocWorkspace({
     onDocDeleted?.()
   }
 
-  const update = (patch: Partial<KnowledgeDoc>) => setDoc((prev) => (prev ? { ...prev, ...patch } : prev))
+  const update = (patch: Partial<KnowledgeDoc>) => {
+    dirtyRef.current = true
+    setDoc((prev) => (prev ? { ...prev, ...patch } : prev))
+  }
 
   const editor = (
     <BlockEditor
@@ -93,6 +121,7 @@ export default function DocWorkspace({
       docs={refDocs}
       fileDocs={fileDocs}
       onChangeBlocks={(next) => {
+        dirtyRef.current = true
         setBlocks(next)
         setDoc((prev) => (prev ? { ...prev, blocks: next, content: blocksToMarkdown(next) } : prev))
       }}
