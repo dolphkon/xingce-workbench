@@ -39,11 +39,11 @@ assert.ok(authSrc.includes("cloud.auth.getSession()"), '二次确认需调用 ge
 assert.ok(authSrc.includes('INITIAL_SESSION'), '必须显式忽略 INITIAL_SESSION 的空 session')
 
 const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'utf8')
-assert.ok(syncSrc.includes('const retry = await cloud.auth.getSession()'), 'OAuth 回调未返回 session 时须复核真实会话')
+assert.ok(/const retry = await withTimeout\(cloud\.auth\.getSession\(\)/.test(syncSrc), 'OAuth 回调未返回 session 时须复核真实会话')
 assert.ok(syncSrc.includes('oauthRestoreInFlight'), 'StrictMode 双挂载时 OAuth 回调必须去重，只消费一次 code')
 assert.ok(/finally\(\(\) => \{ oauthRestoreInFlight = null \}\)/.test(syncSrc), '回调去重锁消费后须复位，避免阻塞后续真实登录')
 // ④ 登录恢复后必须冲刷待推送队列，否则过期期间编辑的笔记/解析留在本地、被云端旧版覆盖
-assert.ok(/if \(sessionError \|\| !session\) return[\s\S]{0,400}await flushPushes\(\)/.test(syncSrc), 'syncNow 确认登录后必须先 flushPushes 补传本地编辑，再拉取云端')
+assert.ok(syncSrc.includes('if (!session) {') && syncSrc.indexOf('await flushPushes()') > syncSrc.indexOf('if (!session) {'), 'syncNow 确认登录后必须先 flushPushes 补传本地编辑，再拉取云端')
 assert.ok(syncSrc.indexOf('await flushPushes()') < syncSrc.indexOf("select('store, item_id, payload, updated_at, deleted')"), '冲刷必须在拉取云端之前，避免读到未补传的旧数据')
 
 // ③ 过期提示文案已更新（错题库横幅已移除，过期态改由顶部极简同步按钮 + 设置面板承担）

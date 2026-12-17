@@ -54,6 +54,8 @@ const LOCAL_CHANGE_DEBOUNCE_MS = 900
 const SYNCED_BADGE_MS = 2200
 /** 同步看门狗超时：超时强制结束 syncing 状态，避免网络卡住时图标一直转圈 */
 const SYNC_WATCHDOG_MS = 20_000
+/** 云会话未就绪时的退避重试间隔：覆盖 SDK 续期冷却窗口，期间保持同步中不误报失败 */
+const SESSION_RETRY_DELAYS_MS = [300, 700, 1500, 3000]
 
 function readLastUser(): SyncUser | null {
   try {
@@ -90,6 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const syncingRef = useRef(false)
   const manualSignOutRef = useRef(false)
   const syncStartRef = useRef(0)
+  /** 同步代次：防止上一轮延迟收尾覆盖新一轮同步状态（图标闪回/误变橙） */
+  const syncGenerationRef = useRef(0)
   const syncEndTimerRef = useRef<number | null>(null)
   const syncedTimerRef = useRef<number | null>(null)
   const watchdogTimerRef = useRef<number | null>(null)
@@ -97,16 +101,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const dirtyRef = useRef(false)
   /** 同步中发生的手动点击：结束后补跑一次，保证每次点击都有实际反馈 */
   const pendingManualRef = useRef(false)
-  /** "未拿到会话"竞态重试计数：刚登录时 SDK session 落盘有延迟，不能据此判过期 */
-  const noSessionRetryRef = useRef(0)
   /** 最新登录态引用，供 sync 判断"未登录"是否只是刚登录的暂时现象 */
   const userRef = useRef(user)
+  /** 会话过期标记引用：SDK 确认 SIGNED_OUT 后同步循环须立即停止等待 */
+  const sessionExpiredRef = useRef(sessionExpired)
   useEffect(() => { userRef.current = user }, [user])
+  useEffect(() => { sessionExpiredRef.current = sessionExpired }, [sessionExpired])
 
   // 结束一次同步的 UI 状态：清除看门狗；旋转动画至少展示 SYNC_SPINNER_MIN_MS；
-  // 成功→绿色对勾；失败→红色 error 态（保留原因），让用户明确看到"这次点击失败了"，
-  // 而不是回落到与点击前相同的 dirty 橙色导致"点了颜色没变"的错觉。
-  const finishSyncing = useCallback((ok: boolean, reason?: string) => {
+  // 成功→绿色对勾；失败→红色 error 态（保留原因）；会话暂未就绪→dirty 待同步（不误报失败），
+  // 让用户既能看到点击有响应，又不会被 SDK 续期冷却期的空会话吓到。
+  const finishSyncing = useCallback((outcome: boolean | 'pending', reason?: string, generation = syncGenerationRef.current) => {
     if (watchdogTimerRef.current !== null) {
       window.clearTimeout(watchdogTimerRef.current)
       watchdogTimerRef.current = null
@@ -115,8 +120,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
     syncEndTimerRef.current = window.setTimeout(() => {
       syncEndTimerRef.current = null
+      // 期间已经开始了新一轮同步：旧一轮的收尾不得覆盖新状态
+      if (generation !== syncGenerationRef.current) return
       setSyncing(false)
-      if (ok) {
+      if (outcome === true) {
         setSyncError(null)
         setSyncPhase('synced')
         if (syncedTimerRef.current !== null) window.clearTimeout(syncedTimerRef.current)
@@ -124,6 +131,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           syncedTimerRef.current = null
           // 静止态仍用 synced 表现（绿色对勾常驻），仅移除"刚刚同步"的高亮动画由 CSS 处理
         }, SYNCED_BADGE_MS)
+      } else if (outcome === 'pending') {
+        // 会话/网络暂时不可用：不是数据错误，保持待同步橙色脉冲，稍后自动重试
+        setSyncError(null)
+        setSyncPhase('dirty')
+        if (reason) setLastResult(reason)
       } else {
         // 失败：明确落到 error 态并记录原因，图标变红警示 + 悬停可见，点击可重试
         setSyncError(reason ?? '同步失败，请点击重试')
@@ -148,72 +160,84 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     syncingRef.current = true
+    const generation = ++syncGenerationRef.current
     syncStartRef.current = Date.now()
     setSyncing(true)
     setSyncPhase('syncing')
     // 看门狗：网络/SDK 卡住时强制结束，杜绝图标无意义地一直转圈
     watchdogTimerRef.current = window.setTimeout(() => {
-      if (!syncingRef.current) return
+      if (!syncingRef.current || generation !== syncGenerationRef.current) return
       console.warn('[auth] 同步超时，强制结束同步状态')
       syncingRef.current = false
       setLastResult('同步超时，请检查网络后重试')
-      finishSyncing(false, '同步超时，请检查网络后重试')
+      finishSyncing(false, '同步超时，请检查网络后重试', generation)
     }, SYNC_WATCHDOG_MS)
+
     try {
-      const result = await syncNow()
-      if (result.ok) {
-        const at = Date.now()
-        setLastSyncedAt(at)
-        setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
-        dirtyRef.current = false
-      }
-      if (manual || !result.ok) setLastResult(result.message)
-      // 同步结果的 UI 收尾交给 finishSyncing（含看门狗已触发时跳过重复处理）
-      if (syncingRef.current) {
-        syncingRef.current = false
-        if (!result.ok && /登录|请先登录|session/i.test(result.message)) {
-          // 关键：syncNow 报"请先登录"≠会话过期。刚扫码登录瞬间 SDK 的 session 尚未
-          // 落盘，getSession() 会短暂返回空，这是正常竞态（上一版据此判过期导致
-          // 「刚登录就提示过期」）。过期的唯一权威来源是 onAuthStateChange 的
-          // SIGNED_OUT + confirmSignedOut 二次确认，sync 一次失败无权判定。
-          // 这里只做静默重试：结束转圈、不落 error、不标过期，稍后由 SDK 就绪后补跑；
-          // 仅当重试仍拿不到会话（用户态已确认登录）才提示一次，但不标"过期"。
-          if (watchdogTimerRef.current !== null) {
-            window.clearTimeout(watchdogTimerRef.current)
-            watchdogTimerRef.current = null
-          }
-          const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
-          if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
-          syncEndTimerRef.current = window.setTimeout(() => {
-            syncEndTimerRef.current = null
-            setSyncing(false)
-            // 未登录（确实没会话）：静默落 offline，不提示过期
-            if (!userRef.current) {
+      for (let attempt = 0; attempt <= SESSION_RETRY_DELAYS_MS.length; attempt += 1) {
+        if (!syncingRef.current) return
+        const result = await syncNow()
+        if (!syncingRef.current) return
+
+        if (result.ok) {
+          const at = Date.now()
+          setLastSyncedAt(at)
+          setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
+          dirtyRef.current = false
+          if (manual) setLastResult(result.message)
+          syncingRef.current = false
+          finishSyncing(true, undefined, generation)
+          return
+        }
+
+        if (manual || !result.ok) setLastResult(result.message)
+
+        // 会话未就绪 / 离线 ≠ 同步失败。云 SDK 续期失败后有 60s 冷却，
+        // 期间 getSession 为空但凭据仍有效；旧逻辑两次 900ms 重试后报红，
+        // 用户点一次同步就看到"会话尚未就绪"。现在改为退避等待并自动重试。
+        const waitingForSession = result.code === 'NO_SESSION' || result.code === 'SESSION_WAITING' || result.code === 'OFFLINE'
+        if (waitingForSession) {
+          if (!userRef.current || sessionExpiredRef.current) {
+            // 确实未登录 / SDK 已确认过期：立即回到离线态，不做无意义等待
+            syncingRef.current = false
+            if (watchdogTimerRef.current !== null) {
+              window.clearTimeout(watchdogTimerRef.current)
+              watchdogTimerRef.current = null
+            }
+            if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
+            const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
+            syncEndTimerRef.current = window.setTimeout(() => {
+              syncEndTimerRef.current = null
+              if (generation !== syncGenerationRef.current) return
+              setSyncing(false)
               setSyncPhase('offline')
               setSyncError(null)
-              return
-            }
-            // 已登录但会话未就绪：有限次静默重试，避免误报也避免无限循环
-            if (noSessionRetryRef.current < 2) {
-              noSessionRetryRef.current += 1
-              window.setTimeout(() => { void syncRef.current?.() }, 900)
-            } else {
-              noSessionRetryRef.current = 0
-              setSyncError('会话尚未就绪，请稍候重试')
-              setSyncPhase('error')
-            }
-          }, remain)
-        } else {
-          noSessionRetryRef.current = 0
-          finishSyncing(result.ok, result.ok ? undefined : result.message)
+            }, remain)
+            return
+          }
+          if (attempt < SESSION_RETRY_DELAYS_MS.length) {
+            await new Promise<void>((resolve) => { window.setTimeout(resolve, SESSION_RETRY_DELAYS_MS[attempt]) })
+            continue
+          }
+          // 重试窗口结束仍未恢复：保留本地改动、落 dirty 待同步态，不做红色失败吓唬用户
+          syncingRef.current = false
+          finishSyncing('pending', result.code === 'OFFLINE'
+            ? '网络暂不可用，改动已保存在本地，恢复后自动同步'
+            : '云会话暂时不可用，改动已保存在本地，恢复后自动同步', generation)
+          return
         }
+
+        // 真实同步错误（RLS / 配额 / 字段冲突等）：红色 error 态，点击可重试
+        syncingRef.current = false
+        finishSyncing(false, result.message, generation)
+        return
       }
     } catch (err) {
       if (syncingRef.current) {
         syncingRef.current = false
         const reason = err instanceof Error ? err.message : '同步失败'
         setLastResult(reason)
-        finishSyncing(false, reason)
+        finishSyncing(false, reason, generation)
       }
     }
   }, [finishSyncing])
@@ -268,8 +292,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLastUser(restored)
         rememberUser(restored)
         setSessionExpired(false)
+        sessionExpiredRef.current = false
         setSyncError(null)
-        noSessionRetryRef.current = 0
       }
       setReady(true)
       if (restored) {
@@ -287,7 +311,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const now = Date.now()
         if (!force && now - lastTrigger < 1000) return
         lastTrigger = now
-        void cloud.auth.getSession().then(({ data }) => { if (data) void sync() })
+        // 不再用 getSession 结果当门禁：SDK 续期冷却期它会短暂返回空，导致自动同步
+        // 整个跳过。直接交给 sync() 处理会话恢复/离线降级，保证本地改动一定被推送。
+        if (userRef.current && !sessionExpiredRef.current) void sync()
       }
 
       let prevId: string | null = restored?.id ?? null
@@ -306,13 +332,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setLastUser(still)
               rememberUser(still)
               setSessionExpired(false)
+              sessionExpiredRef.current = false
               setSyncError(null)
-              noSessionRetryRef.current = 0
               prevId = still.id
               triggerIfSignedIn(true)
               return
             }
-            if (prevId === expectedPrevId && !manualSignOutRef.current) setSessionExpired(true)
+            if (prevId === expectedPrevId && !manualSignOutRef.current) {
+              setSessionExpired(true)
+              sessionExpiredRef.current = true
+            }
             prevId = null
             setSyncPhase('offline')
             setSyncError(null)
@@ -333,7 +362,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLastUser(nextUser)
           rememberUser(nextUser)
           setSessionExpired(false)
-          noSessionRetryRef.current = 0
+          sessionExpiredRef.current = false
           manualSignOutRef.current = false
           if (id !== prevId) {
             // 本机或另一标签页新登录：立即拉取云端数据到本机
@@ -419,7 +448,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     manualSignOutRef.current = true
     await cloudSignOut()
     setUser(null)
+    userRef.current = null
     setSessionExpired(false)
+    sessionExpiredRef.current = false
     setSyncPhase('offline')
     setSyncError(null)
     dirtyRef.current = false

@@ -49,18 +49,18 @@ ok(/setSyncError\(reason \?\? '同步失败，请点击重试'\)[\s\S]{0,80}setS
 ok(/setSyncPhase\('offline'\)/.test(authSrc), '退出/过期须切回 offline')
 // 会话过期只由 onAuthStateChange 的 SIGNED_OUT + confirmSignedOut 二次确认判定，sync 一次"请先登录"不得误判
 ok(/const confirmSignedOut = \(expectedPrevId: string\)/.test(authSrc), '过期须由 confirmSignedOut 二次确认判定')
-ok(/if \(prevId === expectedPrevId && !manualSignOutRef\.current\) setSessionExpired\(true\)/.test(authSrc), '仅 SIGNED_OUT 二次确认无会话才标记过期')
-// sync 的"请先登录"分支：静默重试、不 setSessionExpired（防止刚登录 SDK session 未落盘被误判过期）
+ok(/if \(prevId === expectedPrevId && !manualSignOutRef\.current\) \{[\s\S]{0,120}setSessionExpired\(true\)/.test(authSrc), '仅 SIGNED_OUT 二次确认无会话才标记过期')
+// sync 的会话未就绪分支：退避等待、不 setSessionExpired、不误报红色失败
 const syncBlock = authSrc.slice(authSrc.indexOf('const sync = useCallback'), authSrc.indexOf('// 保持最新 sync 引用'))
 ok(!/setSessionExpired\(true\)/.test(syncBlock), 'sync 一次失败绝不能标记会话过期（刚登录 session 未落盘会误报）')
-ok(/请先登录\|session/i.test(syncBlock) && /noSessionRetryRef\.current < 2/.test(syncBlock), '未拿到会话须视为登录竞态做有限次静默重试，而非判过期')
-ok(/if \(!userRef\.current\) \{[\s\S]{0,120}setSyncPhase\('offline'\)/.test(syncBlock), '确实未登录时静默落 offline，不提示过期')
+ok(/SESSION_RETRY_DELAYS_MS/.test(syncBlock) && /waitingForSession/.test(syncBlock), '未拿到会话须退避等待并自动重试，而非判过期/报失败')
+ok(/if \(!userRef\.current \|\| sessionExpiredRef\.current\) \{[\s\S]{0,800}setSyncPhase\('offline'\)/.test(syncBlock), '确实未登录/已过期时静默落 offline，不提示过期')
 ok(/if \(manual\) pendingManualRef\.current = true/.test(authSrc), '同步中被点击须排队补跑，保证点击有反馈')
 ok(/syncRef\.current\?\.\(true\)/.test(authSrc), '补跑须通过最新 sync 引用触发')
 ok(/SYNC_WATCHDOG_MS = 20_000/.test(authSrc), '须有同步看门狗超时常量')
 ok(/watchdogTimerRef\.current = window\.setTimeout/.test(authSrc), '须启动看门狗定时器')
 ok(/同步超时，强制结束同步状态/.test(authSrc), '超时须强制结束同步，杜绝一直转圈')
-ok(/finishSyncing\(result\.ok,/.test(authSrc) && /finishSyncing\(false,/.test(authSrc), '同步结束须按结果落状态并携带失败原因')
+ok(/finishSyncing\(true,/.test(authSrc) && /finishSyncing\(false,/.test(authSrc), '同步结束须按结果落状态并携带失败原因')
 
 // ---------- ⑤ Layout 顶部图标五态视觉 ----------
 ok(layoutSrc.includes('syncPhase'), '顶部按钮须消费 syncPhase')

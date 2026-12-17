@@ -30,6 +30,69 @@ interface CloudRow {
  */
 const UPSERT_ON_CONFLICT = 'owner_id,store,item_id'
 
+/** 同步结果：区分「真实失败」与「会话暂未就绪/离线」，供 UI 决定是否显示红色失败态 */
+export type SyncIssueCode = 'NO_SESSION' | 'SESSION_WAITING' | 'OFFLINE'
+export type SyncResult = {
+  ok: boolean
+  message: string
+  pushed: number
+  pulled: number
+  code?: SyncIssueCode
+}
+
+const SESSION_REFRESH_TIMEOUT_MS = 6000
+type SyncSession = { user: { id: string; name?: string } }
+type CloudForSync = NonNullable<Awaited<ReturnType<typeof getCloud>>>
+type SessionResult = Awaited<ReturnType<CloudForSync['auth']['getSession']>>
+type RefreshResult = Awaited<ReturnType<CloudForSync['auth']['refreshSession']>>
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => { window.setTimeout(resolve, ms) })
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([promise, new Promise<T>((resolve) => { window.setTimeout(() => resolve(fallback), ms) })])
+}
+
+/**
+ * 拿可用会话。云 SDK 在 access token 临期时会自动续期；续期若遇网络抖动会进入
+ * 60s 冷却，期间 getSession() 直接返回 null（但本地 refresh token 仍有效）。
+ * 旧逻辑把这种「冷却中的有效会话」判成失败，用户点击同步就看到红色报错。
+ * 这里先等内部续期落地，再强制刷新一次绕过冷却，真正恢复会话后再同步。
+ */
+let sessionGate: Promise<{ session: SyncSession | null; transient: boolean }> | null = null
+export async function acquireSession(cloud: CloudForSync): Promise<{ session: SyncSession | null; transient: boolean }> {
+  if (sessionGate) return sessionGate
+  sessionGate = (async () => {
+    const sessionTimeout: SessionResult = { data: null, error: { kind: 'network', message: '会话读取超时', status: 0 } }
+    const first = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    if (first.data?.user?.id) return { session: first.data as SyncSession, transient: false }
+
+    // 给 SDK 内部 inflight 刷新/跨标签页会话落盘一点时间，避免 OAuth 回调竞态读到空值
+    await delay(120)
+    const second = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    if (second.data?.user?.id) return { session: second.data as SyncSession, transient: false }
+
+    // 强制续期一次（ignoreCooldown）：这是修复「点击同步显示会话尚未就绪」的关键
+    const fallback: RefreshResult = {
+      data: null,
+      error: { kind: 'network', message: '会话续期超时', status: 0 },
+    }
+    const refreshed = await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
+    if (refreshed.data?.user?.id) return { session: refreshed.data as SyncSession, transient: false }
+    return { session: null, transient: Boolean(refreshed.error) }
+  })().finally(() => { sessionGate = null })
+  return sessionGate
+}
+
+/** 同步过程中 access token 过期 / 凭据被拒：需要续期后完整重试，而不是直接报同步失败 */
+export function isSessionRejected(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as Record<string, unknown>
+  if (e.kind === 'unauthenticated' || e.status === 401 || e.code === '401') return true
+  return /unauth|invalid[ _-]?token|jwt|expired|凭据|登录已过期/i.test(String(e.message ?? ''))
+}
+
 /**
  * 统一提取云同步错误文案。
  * 云 SDK 抛的是归一化 CloudError / PostgREST 错误（普通对象，非 Error 实例），
@@ -139,78 +202,110 @@ export async function signOut(): Promise<void> {
  * 双向同步（WorkBuddy 云）：
  * 1. 拉取云端全部行  2. 与本地按 updatedAt 合并  3. 上传较新项  4. 通知界面刷新
  */
-export async function syncNow(): Promise<{ ok: boolean; message: string; pushed: number; pulled: number }> {
-  if (!CLOUD_AVAILABLE) return { ok: false, message: '当前域名不支持云同步', pushed: 0, pulled: 0 }
+export async function syncNow(): Promise<SyncResult> {
+  if (!CLOUD_AVAILABLE) return { ok: false, code: 'OFFLINE', message: '当前域名不支持云同步', pushed: 0, pulled: 0 }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, code: 'OFFLINE', message: '网络不可用，改动已保存在本地', pushed: 0, pulled: 0 }
+  }
   const cloudPromise = getCloud()
-  if (!cloudPromise) return { ok: false, message: '云同步初始化失败', pushed: 0, pulled: 0 }
+  if (!cloudPromise) return { ok: false, code: 'OFFLINE', message: '云同步初始化失败', pushed: 0, pulled: 0 }
   const cloud = await cloudPromise
-  const { data: session, error: sessionError } = await cloud.auth.getSession()
-  if (sessionError || !session) return { ok: false, message: '请先登录', pushed: 0, pulled: 0 }
 
-  // 登录恢复后必须先冲刷待推送队列：登录过期期间本地编辑的笔记/解析会落盘在
-  // PENDING_PUSH_KEY，700ms 定时冲刷时因无 session 直接 return 而保留。若这里不
-  // flush，重新登录只拉取云端（无这些编辑），随后 mergeStores 还可能用云端旧版
-  // 覆盖本地，表现为「编辑的笔记和解析丢失」。先补传再拉取，本地编辑才能上云。
-  await flushPushes()
-
-  try {
-    const fetchResult = await cloud.database.from('workbench_items').select('store, item_id, payload, updated_at, deleted')
-    if (fetchResult.error) throw fetchResult.error
-    const rows = (fetchResult.data ?? []) as CloudRow[]
-    const remote = new Map<StoreName, Map<string, LocalEntry>>()
-    rows.forEach((row) => {
-      if (!STORES.includes(row.store) || !row.item_id) return
-      if (!remote.has(row.store)) remote.set(row.store, new Map())
-      remote.get(row.store)!.set(row.item_id, {
-        payload: row.deleted ? {} : (row.payload as Record<string, unknown>),
-        updatedAt: Number(row.updated_at ?? 0),
-      })
-    })
-
-    const local = await collectLocal()
-    const merged = mergeStores(local, remote)
-    const appliesBefore = merged.applies.length
-    // 图片优先：本地有真实图片而云端是无图精简版时，强制重推并挡掉云端覆盖。
-    // 修复历史遗留的「题库图片上云时被剥离」存量数据，跨设备自动补齐图片。
-    const reconciled = reconcileImageSync(local, remote, merged.pushes, merged.applies)
-    const pushes = reconciled.pushes
-    const applies = reconciled.applies
-    const pulled = merged.pulled - (appliesBefore - applies.length)
-
-    // 先应用云端较新的数据到本地（暂停推送，避免把刚拉下来的数据又推回去）
-    if (applies.length) {
-      pauseSync()
-      try {
-        await applyLocal(applies)
-      } finally {
-        resumeSync()
+  // access token 可能在拉取/上传过程中过期：续期后完整重试一次，用户无感
+  for (let authRetry = 0; authRetry < 2; authRetry += 1) {
+    const { session, transient } = await acquireSession(cloud)
+    if (!session) {
+      return {
+        ok: false,
+        code: transient ? 'SESSION_WAITING' : 'NO_SESSION',
+        message: transient ? '云会话正在恢复，请稍候' : '请先登录',
+        pushed: 0,
+        pulled: 0,
       }
     }
 
-    // 再推送本地较新的数据到云端（带身份隔离，前端不传 owner_id）
-    const chunkSize = 40
-    for (let i = 0; i < pushes.length; i += chunkSize) {
-      const chunk = pushes.slice(i, i + chunkSize).map((item) => ({
-        store: item.store,
-        item_id: item.item_id,
-        payload: item.payload,
-        updated_at: item.updatedAt,
-        deleted: item.deleted,
-      }))
-      const upsert = await cloud.database.from('workbench_items').upsert(chunk as never, { onConflict: UPSERT_ON_CONFLICT } as never)
-      if (upsert.error) throw upsert.error
-    }
+    // 登录恢复后必须先冲刷待推送队列：登录过期期间本地编辑的笔记/解析会落盘在
+    // PENDING_PUSH_KEY，700ms 定时冲刷时因无 session 直接 return 而保留。若这里不
+    // flush，重新登录只拉取云端（无这些编辑），随后 mergeStores 还可能用云端旧版
+    // 覆盖本地，表现为「编辑的笔记和解析丢失」。先补传再拉取，本地编辑才能上云。
+    await flushPushes()
 
-    // 每次成功同步都通知界面刷新：即使本次没有下载项，本地改动推送成功后也应让各页面
-    // 重新读取最新缓存，确保同账号多端收敛到一致状态（尤其文档正文的跨端刷新）。
-    emitSyncApplied()
-    return { ok: true, message: `同步完成：上传 ${pushes.length} 项，下载 ${pulled} 项`, pushed: pushes.length, pulled }
-  } catch (err) {
-    const message = describeSyncError(err)
-    // 完整错误（含 cause / hint / code）打到控制台，便于定位 RLS、超时、字段冲突等真实原因
-    console.error('[云同步] syncNow 失败：', err)
-    return { ok: false, message, pushed: 0, pulled: 0 }
+    try {
+      const fetchResult = await cloud.database.from('workbench_items').select('store, item_id, payload, updated_at, deleted')
+      if (fetchResult.error) throw fetchResult.error
+      const rows = (fetchResult.data ?? []) as CloudRow[]
+      const remote = new Map<StoreName, Map<string, LocalEntry>>()
+      rows.forEach((row) => {
+        if (!STORES.includes(row.store) || !row.item_id) return
+        if (!remote.has(row.store)) remote.set(row.store, new Map())
+        remote.get(row.store)!.set(row.item_id, {
+          payload: row.deleted ? {} : (row.payload as Record<string, unknown>),
+          updatedAt: Number(row.updated_at ?? 0),
+        })
+      })
+
+      const local = await collectLocal()
+      const merged = mergeStores(local, remote)
+      const appliesBefore = merged.applies.length
+      // 图片优先：本地有真实图片而云端是无图精简版时，强制重推并挡掉云端覆盖。
+      // 修复历史遗留的「题库图片上云时被剥离」存量数据，跨设备自动补齐图片。
+      const reconciled = reconcileImageSync(local, remote, merged.pushes, merged.applies)
+      const pushes = reconciled.pushes
+      const applies = reconciled.applies
+      const pulled = merged.pulled - (appliesBefore - applies.length)
+
+      // 先应用云端较新的数据到本地（暂停推送，避免把刚拉下来的数据又推回去）
+      if (applies.length) {
+        pauseSync()
+        try {
+          await applyLocal(applies)
+        } finally {
+          resumeSync()
+        }
+      }
+
+      // 再推送本地较新的数据到云端（带身份隔离，前端不传 owner_id）
+      const chunkSize = 40
+      for (let i = 0; i < pushes.length; i += chunkSize) {
+        const chunk = pushes.slice(i, i + chunkSize).map((item) => ({
+          store: item.store,
+          item_id: item.item_id,
+          payload: item.payload,
+          updated_at: item.updatedAt,
+          deleted: item.deleted,
+        }))
+        const upsert = await cloud.database.from('workbench_items').upsert(chunk as never, { onConflict: UPSERT_ON_CONFLICT } as never)
+        if (upsert.error) throw upsert.error
+      }
+
+      // 每次成功同步都通知界面刷新：即使本次没有下载项，本地改动推送成功后也应让各页面
+      // 重新读取最新缓存，确保同账号多端收敛到一致状态（尤其文档正文的跨端刷新）。
+      emitSyncApplied()
+      return { ok: true, message: `同步完成：上传 ${pushes.length} 项，下载 ${pulled} 项`, pushed: pushes.length, pulled }
+    } catch (err) {
+      if (authRetry === 0 && isSessionRejected(err)) {
+        // 续期后完整重试：不把 token 过期当作同步失败
+        const fallback: RefreshResult = {
+          data: null,
+          error: { kind: 'network', message: '会话续期超时', status: 0 },
+        }
+        await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
+        const retry = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+          data: null,
+          error: { kind: 'network', message: '会话读取超时', status: 0 },
+        } as SessionResult)
+        if (!retry.data?.user?.id) {
+          return { ok: false, code: 'SESSION_WAITING', message: '云会话正在恢复，请稍候', pushed: 0, pulled: 0 }
+        }
+        continue
+      }
+      const message = describeSyncError(err)
+      // 完整错误（含 cause / hint / code）打到控制台，便于定位 RLS、超时、字段冲突等真实原因
+      console.error('[云同步] syncNow 失败：', err)
+      return { ok: false, message, pushed: 0, pulled: 0 }
+    }
   }
+  return { ok: false, code: 'SESSION_WAITING', message: '云会话正在恢复，请稍候', pushed: 0, pulled: 0 }
 }
 
 /** 单条数据写入后的即时上云推送（失败静默，定时同步会兜底） */
