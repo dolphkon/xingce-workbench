@@ -47,7 +47,14 @@ ok(authSrc.includes('syncError: string | null'), 'AuthState 须暴露失败原�
 ok(/setSyncPhase\('syncing'\)/.test(authSrc), '同步开始须切到 syncing')
 ok(/setSyncError\(reason \?\? '同步失败，请点击重试'\)[\s\S]{0,80}setSyncPhase\('error'\)/.test(authSrc), '同步失败须落到 error 态并记录原因，而非回落到点击前相同的 dirty 橙色')
 ok(/setSyncPhase\('offline'\)/.test(authSrc), '退出/过期须切回 offline')
-ok(/请先登录\|session/i.test(authSrc) && /setSessionExpired\(true\)[\s\S]{0,120}setSyncPhase\('offline'\)/.test(authSrc), '会话静默失效须切到 offline 并标记过期，提示重新登录')
+// 会话过期只由 onAuthStateChange 的 SIGNED_OUT + confirmSignedOut 二次确认判定，sync 一次"请先登录"不得误判
+ok(/const confirmSignedOut = \(expectedPrevId: string\)/.test(authSrc), '过期须由 confirmSignedOut 二次确认判定')
+ok(/if \(prevId === expectedPrevId && !manualSignOutRef\.current\) setSessionExpired\(true\)/.test(authSrc), '仅 SIGNED_OUT 二次确认无会话才标记过期')
+// sync 的"请先登录"分支：静默重试、不 setSessionExpired（防止刚登录 SDK session 未落盘被误判过期）
+const syncBlock = authSrc.slice(authSrc.indexOf('const sync = useCallback'), authSrc.indexOf('// 保持最新 sync 引用'))
+ok(!/setSessionExpired\(true\)/.test(syncBlock), 'sync 一次失败绝不能标记会话过期（刚登录 session 未落盘会误报）')
+ok(/请先登录\|session/i.test(syncBlock) && /noSessionRetryRef\.current < 2/.test(syncBlock), '未拿到会话须视为登录竞态做有限次静默重试，而非判过期')
+ok(/if \(!userRef\.current\) \{[\s\S]{0,120}setSyncPhase\('offline'\)/.test(syncBlock), '确实未登录时静默落 offline，不提示过期')
 ok(/if \(manual\) pendingManualRef\.current = true/.test(authSrc), '同步中被点击须排队补跑，保证点击有反馈')
 ok(/syncRef\.current\?\.\(true\)/.test(authSrc), '补跑须通过最新 sync 引用触发')
 ok(/SYNC_WATCHDOG_MS = 20_000/.test(authSrc), '须有同步看门狗超时常量')

@@ -97,6 +97,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const dirtyRef = useRef(false)
   /** 同步中发生的手动点击：结束后补跑一次，保证每次点击都有实际反馈 */
   const pendingManualRef = useRef(false)
+  /** "未拿到会话"竞态重试计数：刚登录时 SDK session 落盘有延迟，不能据此判过期 */
+  const noSessionRetryRef = useRef(0)
+  /** 最新登录态引用，供 sync 判断"未登录"是否只是刚登录的暂时现象 */
+  const userRef = useRef(user)
+  useEffect(() => { userRef.current = user }, [user])
 
   // 结束一次同步的 UI 状态：清除看门狗；旋转动画至少展示 SYNC_SPINNER_MIN_MS；
   // 成功→绿色对勾；失败→红色 error 态（保留原因），让用户明确看到"这次点击失败了"，
@@ -167,22 +172,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (syncingRef.current) {
         syncingRef.current = false
         if (!result.ok && /登录|请先登录|session/i.test(result.message)) {
-          // 会话静默失效：切到离线态并标记过期，提示用户重新登录，而不是停在橙色反复失败
-          setSessionExpired(true)
-          setSyncPhase('offline')
-          dirtyRef.current = false
-          setSyncError(result.message)
-          if (manual) setLastResult(result.message)
-          // 仍需清除同步中的转圈表现（走 finishSyncing 的失败分支会把状态改回 error，
-          // 所以这里直接结束转圈并保留 offline，不让 error 覆盖过期态）
+          // 关键：syncNow 报"请先登录"≠会话过期。刚扫码登录瞬间 SDK 的 session 尚未
+          // 落盘，getSession() 会短暂返回空，这是正常竞态（上一版据此判过期导致
+          // 「刚登录就提示过期」）。过期的唯一权威来源是 onAuthStateChange 的
+          // SIGNED_OUT + confirmSignedOut 二次确认，sync 一次失败无权判定。
+          // 这里只做静默重试：结束转圈、不落 error、不标过期，稍后由 SDK 就绪后补跑；
+          // 仅当重试仍拿不到会话（用户态已确认登录）才提示一次，但不标"过期"。
           if (watchdogTimerRef.current !== null) {
             window.clearTimeout(watchdogTimerRef.current)
             watchdogTimerRef.current = null
           }
           const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
           if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
-          syncEndTimerRef.current = window.setTimeout(() => { syncEndTimerRef.current = null; setSyncing(false) }, remain)
+          syncEndTimerRef.current = window.setTimeout(() => {
+            syncEndTimerRef.current = null
+            setSyncing(false)
+            // 未登录（确实没会话）：静默落 offline，不提示过期
+            if (!userRef.current) {
+              setSyncPhase('offline')
+              setSyncError(null)
+              return
+            }
+            // 已登录但会话未就绪：有限次静默重试，避免误报也避免无限循环
+            if (noSessionRetryRef.current < 2) {
+              noSessionRetryRef.current += 1
+              window.setTimeout(() => { void syncRef.current?.() }, 900)
+            } else {
+              noSessionRetryRef.current = 0
+              setSyncError('会话尚未就绪，请稍候重试')
+              setSyncPhase('error')
+            }
+          }, remain)
         } else {
+          noSessionRetryRef.current = 0
           finishSyncing(result.ok, result.ok ? undefined : result.message)
         }
       }
@@ -207,9 +229,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 本地任意增改删（文档/文件/文件夹/错题/题库校对…）→ 标记 dirty 并防抖触发完整双向同步。
   // 这样保存后无需等待 30s 轮询即可推上云、并把云端其它设备的新版拉回本机。
-  // 依赖同步函数与登录态：用 ref 保存最新 user，避免每次 user 变化都重绑监听器。
-  const userRef = useRef(user)
-  useEffect(() => { userRef.current = user }, [user])
   useEffect(() => {
     if (!CLOUD_AVAILABLE) return
     const schedule = () => {
@@ -250,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         rememberUser(restored)
         setSessionExpired(false)
         setSyncError(null)
+        noSessionRetryRef.current = 0
       }
       setReady(true)
       if (restored) {
@@ -287,6 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               rememberUser(still)
               setSessionExpired(false)
               setSyncError(null)
+              noSessionRetryRef.current = 0
               prevId = still.id
               triggerIfSignedIn(true)
               return
@@ -312,6 +333,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLastUser(nextUser)
           rememberUser(nextUser)
           setSessionExpired(false)
+          noSessionRetryRef.current = 0
           manualSignOutRef.current = false
           if (id !== prevId) {
             // 本机或另一标签页新登录：立即拉取云端数据到本机
