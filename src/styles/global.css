@@ -222,8 +222,10 @@ a { color: inherit; text-decoration: none; }
 .input:focus, .textarea:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(28,124,255,.12); }
 .input::placeholder, .textarea::placeholder { color: var(--text-light); }
 .textarea { resize: vertical; min-height: 90px; line-height: 1.65; }
-/* 错题解析输入区：尽可能大的默认高度，写完可拖拽再放大 */
+/* 错题/题库解析输入区：尽可能大的默认高度，写完可拖拽再放大 */
 .analysis-textarea { min-height: 240px; }
+/* 题库校对解析区：随内容自动增高（JS 计算 inline height，上限视口 62%），避免截断 */
+.bank-analysis-auto { overflow-y: auto; min-height: 240px; }
 .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
 .checkbox { display: inline-flex; align-items: center; gap: 7px; font-size: calc(13px * var(--font-scale)); cursor: pointer; }
 .checkbox input { accent-color: var(--primary); width: 15px; height: 15px; }
@@ -556,6 +558,7 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 .category-head { display: flex; align-items: center; gap: 8px; padding: 9px 10px; }
 .category-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 14px 14px 46px; border-top: 1px solid var(--border); background: var(--surface-muted); }
 .category-body-single { grid-template-columns: 1fr; }
+@media (max-width: 700px) { .category-body { grid-template-columns: 1fr; } }
 /* 模块下题型：竖排列表，每行一题型，类似展开后的列表项 */
 .type-list { display: flex; flex-direction: column; gap: 6px; }
 .type-list-item { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }

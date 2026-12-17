@@ -12,8 +12,10 @@ interface Props {
 }
 
 interface Draft extends QuestionCategory {
-  /** 模块下只维护题型：添加时自动作为考点 */
+  /** 新增题型输入（添加时自动作为考点） */
   newType: string
+  /** 新增知识点（考点）输入，与题型分开维护 */
+  newPoint: string
   open: boolean
 }
 
@@ -24,6 +26,7 @@ function toDraft(c: QuestionCategory, open = false): Draft {
     points: [...c.points],
     typePoints: c.typePoints ? { ...c.typePoints } : undefined,
     newType: '',
+    newPoint: '',
     open,
   }
 }
@@ -59,7 +62,7 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
   const patch = (id: string, fn: (d: Draft) => Draft) => setDrafts((prev) => prev.map((d) => (d.id === id ? fn(d) : d)))
 
   const persist = (d: Draft) => {
-    const { newType: _t, open: _o, ...category } = d
+    const { newType: _t, newPoint: _p, open: _o, ...category } = d
     void saveCategory({ ...category, name: category.name.trim() || '未命名模块' })
   }
 
@@ -102,6 +105,39 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
     persist(next)
   }
 
+  /** 独立维护知识点（考点）：写入 points 并同步到各题型考点映射，供错题关联母题选择 */
+  const addPoint = (id: string) => {
+    const d = drafts.find((x) => x.id === id)
+    if (!d || !d.newPoint.trim()) return
+    const value = d.newPoint.trim()
+    if (d.points.includes(value)) return patch(id, (x) => ({ ...x, newPoint: '' }))
+    const next: Draft = {
+      ...d,
+      points: [...d.points, value],
+      typePoints: syncTypePoints(d.typePoints, value, true),
+      newPoint: '',
+    }
+    patch(id, () => next)
+    persist(next)
+  }
+
+  /** 删除知识点时同步移除各题型专属映射，避免残留不可用选项 */
+  const removePoint = (id: string, point: string) => {
+    const d = drafts.find((x) => x.id === id)
+    if (!d) return
+    const typePoints: Record<string, string[]> = {}
+    Object.entries(d.typePoints ?? {}).forEach(([type, points]) => {
+      typePoints[type] = points.filter((p) => p !== point)
+    })
+    const next: Draft = {
+      ...d,
+      points: d.points.filter((p) => p !== point),
+      typePoints: Object.keys(typePoints).length ? typePoints : undefined,
+    }
+    patch(id, () => next)
+    persist(next)
+  }
+
   const addCategory = () => {
     const now = Date.now()
     const c: QuestionCategory = {
@@ -134,7 +170,7 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
         footer={<button className="btn btn-primary" onClick={onClose}>完成</button>}
       >
         <p className="small muted" style={{ marginTop: 0 }}>
-          按公考模块组织题库：模块下添加题型即可，<strong>题型自动作为考点</strong>。错题开启「关联母题」后选择考点，同考点的错题与母题会自动关联。改动实时保存并同步到其他设备。
+          按公考模块组织题库：分别维护<strong>题型</strong>与<strong>知识点（考点）</strong>，新增题型会自动作为考点，也可独立补充知识点。错题开启「关联母题」后选择知识点，同知识点的错题与母题会自动关联。改动实时保存并同步到其他设备。
         </p>
 
         <div className="category-manager">
@@ -151,7 +187,7 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
               </div>
 
               {d.open && (
-                <div className="category-body category-body-single">
+                <div className="category-body">
                   <div className="category-col">
                     <div className="form-label" style={{ marginBottom: 6 }}>题型（添加后自动作为考点）</div>
                     <div className="type-list" style={{ marginBottom: 8 }}>
@@ -175,7 +211,32 @@ export default function CategoryManager({ onClose, examCategory }: Props) {
                       />
                       <button className="btn btn-sm" onClick={() => addType(d.id)} title="添加题型"><Icon name="plus" size={13} /></button>
                     </div>
-                    <span className="form-hint" style={{ marginTop: 6 }}>新增题型会自动加入该模块考点，供错题关联母题时选择；历史考点保留不变。</span>
+                    <span className="form-hint" style={{ marginTop: 6 }}>新增题型会自动加入该模块知识点，供错题关联母题时选择；历史知识点保留不变。</span>
+                  </div>
+                  <div className="category-col">
+                    <div className="form-label" style={{ marginBottom: 6 }}>知识点 / 考点（可独立维护）</div>
+                    <div className="type-list" style={{ marginBottom: 8 }}>
+                      {d.points.map((p, i) => (
+                        <div className="type-list-item" key={p}>
+                          <span className="type-list-index">{i + 1}</span>
+                          <span className="type-list-name">{p}</span>
+                          <button className="icon-btn danger" onClick={() => removePoint(d.id, p)} title={`删除知识点「${p}」`}><Icon name="x" size={13} /></button>
+                        </div>
+                      ))}
+                      {d.points.length === 0 && <span className="small light">暂无知识点，在下方添加</span>}
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <input
+                        className="input"
+                        value={d.newPoint}
+                        onChange={(e) => patch(d.id, (x) => ({ ...x, newPoint: e.target.value }))}
+                        onKeyDown={(e) => { if (e.key === 'Enter') addPoint(d.id) }}
+                        placeholder="新增知识点，如：主旨概括"
+                        aria-label="新增知识点"
+                      />
+                      <button className="btn btn-sm" onClick={() => addPoint(d.id)} title="添加知识点"><Icon name="plus" size={13} /></button>
+                    </div>
+                    <span className="form-hint" style={{ marginTop: 6 }}>知识点与题型分开维护，新增后同步到该模块各题型，供错题关联母题选择。</span>
                   </div>
                 </div>
               )}

@@ -49,14 +49,17 @@ assert.ok(/<div className="header-actions">[\s\S]*?<\/div>/.test(mistakes), '三
 assert.ok(/examCategory\?: ExamCategory/.test(manager), '模块管理需支持类别参数')
 assert.ok(manager.includes('readCategories(category)'), '管理弹窗需只加载当前类别模块')
 assert.ok(manager.includes('examCategory: category'), '新增模块需归属当前类别')
-// 模块下只保留「添加题型」：题型即考点，不再单独维护考点/对应关系
+// 模块展开区同时维护题型与知识点（考点）
 assert.ok(manager.includes('新增题型，如：片段阅读'), '模块展开区需保留「新增题型」入口')
+assert.ok(manager.includes('新增知识点，如：主旨概括'), '模块展开区需增加「新增知识点」输入入口')
+assert.ok(manager.includes('aria-label="新增知识点"'), '知识点输入需有可访问标签')
 assert.ok(manager.includes('points: d.points.includes(value) ? d.points : [...d.points, value]'), '添加题型必须同步写入考点')
 assert.ok(manager.includes('points: d.points.filter((p) => p !== type)'), '删除题型必须同步移除同名考点')
-assert.ok(!manager.includes('新增考点'), '不应再有独立的「新增考点」输入')
-assert.ok(!manager.includes('题型对应考点'), '不应再有「题型对应考点」配置区')
-assert.ok(!manager.includes('category-type-points'), '不应再渲染题型对应考点区块')
-assert.ok(css.includes('.category-body-single'), '单列题型区需有撑满样式')
+assert.ok(manager.includes('typePoints: syncTypePoints(d.typePoints, value, true)'), '新增知识点须同步到各题型考点映射')
+assert.ok(!manager.includes('category-type-points'), '不应再渲染旧式题型对应考点矩阵区块')
+assert.ok(manager.includes('className="category-body"'), '题型与知识点应双列并排展示')
+assert.ok(css.includes('.category-body-single'), '单列降级样式需保留')
+assert.ok(/@media \(max-width: 700px\)[\s\S]*?\.category-body/.test(css), '窄屏双列应降级为单列')
 
 // ⑤ 录入表单：继承类别并写回
 assert.ok(/examCategory\?: ExamCategory/.test(form), '录入表单需接收类别')

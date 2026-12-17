@@ -2094,3 +2094,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **组卷兜底**：`ebDrillStart` 今日复盘分支 `ebDedupQuestions(ebDue().slice())`、归档重刷分支 `ebDedupQuestions(arr)`，且今日复盘去重发生在 `slice(0, savedCnt)` 之前，避免重复题挤掉真实题。
 4. **防回归**：新增 `test-drill-dedup.mjs`（17 组断言：5 个应用点齐全 + 去重在截断前 + vm 沙箱执行真实函数验证跨类别同内容合并/空白差异/跨模块不误并/异常项保留/payload 口径一致）接入 `test:refine`；更新 `test-drill-group.mjs` 切片边界适配新的去重调用。
 5. **验证**：`npm run test:refine` 全绿、`npm run build` 严格 TS 通过。
+
+**本轮（2026-12-17 23:0x · 题库校对解析自适应 + 题型/知识点编辑 + 题库↔错题库解析同源）**：用户截图反馈题库管理「校对题目」弹窗解析区过矮截断，要求解析区随内容增高、新增模块补题型与知识点编辑框、同一道题两侧解析统一。修复：
+1. **解析区自适应**：`BankForm` 解析 textarea 复用 `.analysis-textarea` 并加 `.bank-analysis-auto`，`useLayoutEffect` 按 `scrollHeight` 动态增高（初始 ≥240px，上限 `min(720, 62vh)`），避免截断且不撑破弹窗；`utils.ts` 新增 `formatAnalysisText`（保留分段换行），`BankForm`/`MistakeForm`/`bankMistakeSync` 统一使用，修复原 `formatQuestionText` 把题库多行解析压成一行的问题。
+2. **新增模块双列编辑**：`CategoryManager` 展开区恢复双列「题型」+「知识点/考点」，新增 `newPoint` 草稿与 `addPoint`/`removePoint`，写入 `points` 并同步 `typePoints` 映射；保留「新增题型自动作为考点」；窄屏 `@media (max-width: 700px)` 降级单列。
+3. **解析与共有内容双向同源**：新增 `lib/bankMistakeSync.ts`，按 `Mistake.bankId` 优先、题干指纹兜底匹配同一道题；`syncBankToMistake`/`syncMistakeToBank` 在任一侧保存后同步题干/材料/选项/答案/来源/解析，保留错题专属字段（笔记/掌握度/复盘统计）与题库元数据（题号/顺序），时间戳单调；`reconcileMistakeWithBank`/`reconcileBankWithMistake` 在打开编辑前按 `updatedAt` 大者胜对齐，跨设备新版解析立即展示。`QuestionBankPage` 校对/校验答案与 `MistakeForm` 保存均接入。
+4. **防回归**：更新 `test-exam-category`/`e2e-exam-category` 断言适配双列知识点编辑，新增 `test-bank-mistake-sync.mjs`（27 断言含真实 db 缓存镜像的双向同步/版本对齐/指纹匹配/专属字段保护）与 `e2e-bank-mistake-sync.mjs`（解析高度 240→463px、两侧解析互通、0 JS 报错），均接入 `test:refine`/`e2e-runner`。

@@ -219,6 +219,21 @@ export function formatQuestionText(input: string): string {
 }
 
 /**
+ * 解析文本清洗：与题库/错题共用，保留用户分段换行（不套用题干的结构性并线规则），
+ * 仅统一换行符、清理全角空格与行尾空白，保证两侧保存同一套解析、无格式损失。
+ */
+export function formatAnalysisText(input: string): string {
+  return String(input ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u3000]+/g, ' ')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
  * 选项文本专用排版。与 formatQuestionText 的关键区别：**保留汉字之间的单个空格**。
  *
  * 逻辑填空多空题的一个选项由多个空的答案组成，如「花拳绣腿 刻不容缓」「时刻 可移植性」，

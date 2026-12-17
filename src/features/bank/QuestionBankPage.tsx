@@ -4,6 +4,7 @@ import QuestionImages from '../../components/QuestionImages'
 import ImageLightbox from '../../components/ImageLightbox'
 import ModuleGuideBanner from '../../components/ModuleGuideBanner'
 import { put, remove } from '../../lib/db'
+import { reconcileBankWithMistake, syncBankToMistake } from '../../lib/bankMistakeSync'
 import { useCollection } from '../../lib/hooks'
 import { parseImagesToBank, type BankParseProgress } from '../../lib/bankParser'
 import { compressAndStore, fileToDataUrl } from '../../lib/image'
@@ -292,7 +293,7 @@ export default function QuestionBankPage() {
           </button>
         )}
         <button className="btn btn-sm" title="查看该题的 JSON 格式" onClick={() => setJsonView(item)}><Icon name="filetext" size={14} /> 查看 JSON</button>
-        <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析" onClick={() => setEditingQuestion(item)}><Icon name="edit" size={14} /> 校对</button>
+        <button className="btn btn-sm btn-edit-question" title="校对题干、选项、答案与解析" onClick={() => setEditingQuestion(reconcileBankWithMistake(item) ?? item)}><Icon name="edit" size={14} /> 校对</button>
       </div>
     </>
     )
@@ -1004,6 +1005,7 @@ export default function QuestionBankPage() {
                     updatedAt: now,
                   }
                   void put('bank', next)
+                    .then(() => syncBankToMistake(next))
                     .then(() => syncPublishedPapers())
                     .then(() => { refresh(); setVerifying(null) })
                 }}
@@ -1055,6 +1057,8 @@ export default function QuestionBankPage() {
                 ? { ...q, answerReview: resolveAnswerReview(editingQuestion.answerReview!, q.answer) }
                 : q
               await put('bank', reviewed)
+              // 题库校对保存后同步到关联错题，保证两侧展示同一套解析
+              await syncBankToMistake(reviewed)
               await syncPublishedPapers()
               refresh()
               setEditingQuestion(null)

@@ -3,11 +3,12 @@ import SymbolPicker from '../../components/SymbolPicker'
 import { Icon } from '../../components/ui'
 import QuestionImages from '../../components/QuestionImages'
 import { put } from '../../lib/db'
+import { reconcileMistakeWithBank, syncMistakeToBank } from '../../lib/bankMistakeSync'
 import { readCategories } from '../../lib/categories'
 import { compressAndStore, fileToDataUrl } from '../../lib/image'
 import { parseQuestionText, recognizeImage, warmupOcr } from '../../lib/ocr'
 import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/richText'
-import { formatQuestionText, parseTags, uid } from '../../lib/utils'
+import { formatAnalysisText, formatQuestionText, parseTags, uid } from '../../lib/utils'
 import {
   BANK_CATEGORIES, BANK_MODULES, MASTERY_LEVELS, masteryOf,
   type BankCategory, type Mistake, type MotherQuestion, type QuestionType, type Mastery,
@@ -28,7 +29,9 @@ interface Props {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
-export default function MistakeForm({ initial, mothers, examCategory, onSaved, onCancel }: Props) {
+export default function MistakeForm({ initial: rawInitial, mothers, examCategory, onSaved, onCancel }: Props) {
+  // 打开编辑前按版本对齐题库与错题库的解析及共有内容，确保展示的始终是最新解析
+  const initial = reconcileMistakeWithBank(rawInitial)
   // 当前表单所属考试类别：编辑已有题时锁定题目自身类别，新建时继承页面所选 tab
   const formExamCategory = examCategoryOf(initial?.examCategory ?? examCategory)
   // 与题库后台共有的字段：类别 / 模块 / 材料 / 题干
@@ -223,8 +226,8 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
       const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
       const safeHtml = sanitizeRichHtml(materialHtml)
       const id = initial?.id ?? uid()
-      // 错题库与题库模块互相独立：错题只写入 mistakes，不再回写 bank。
-      // 即便同一道题在题库套卷里存在，两侧也互不干扰（题库以实际拆题入库的数据为准）。
+      // 共有题目内容与解析与题库后台同源：保存错题后即时同步到关联的题库题，
+      // 掌握度/笔记/复盘统计等错题专属字段仍只留在错题库。
       const record: Mistake = {
         id,
         title: formatQuestionText(title),
@@ -232,7 +235,7 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
         options,
         answer: answer.trim().toUpperCase(),
         userAnswer: userAnswer.trim().toUpperCase(),
-        analysis: analysis.trim(),
+        analysis: formatAnalysisText(analysis),
         notes: sanitizeRichHtml(notesHtml) || undefined,
         tags: parseTags(tagsInput),
         source: source.trim() || undefined,
@@ -266,6 +269,8 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
         ebLastReview: initial?.ebLastReview,
       }
       await put('mistakes', record)
+      // 同一道题在题库管理与错题库使用同一套解析：同步写回关联题库题
+      await syncMistakeToBank(record)
       onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败')
@@ -431,7 +436,7 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
 
       <div className="form-section-divider"><span>错题库补充信息</span></div>
       <p className="form-hint" style={{ marginTop: -4, marginBottom: 10 }}>
-        错题库与题库模块相互独立：此处保存只更新错题库，不会新增或改动题库套卷中的题目。
+        解析及题干/选项/答案与题库管理共用：此处保存会同步更新关联题库题；掌握度、笔记等错题专属信息仅保存在错题库。
       </p>
 
       <div className="form-field">

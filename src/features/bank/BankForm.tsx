@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
 import { Icon } from '../../components/ui'
 import RichTextEditor from '../../components/RichTextEditor'
 import { cleanBankSource } from '../../lib/bankImport'
 import { mergeImagesIntoRichHtml, plainToRichText, richTextToPlain, sanitizeRichHtml, splitEditorHtml } from '../../lib/richText'
-import { formatQuestionText, uid } from '../../lib/utils'
+import { formatAnalysisText, formatQuestionText, uid } from '../../lib/utils'
 import { BANK_CATEGORIES, BANK_MODULES, type BankCategory, type BankQuestion } from '../../types'
 
 interface Props {
@@ -41,6 +41,17 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
   // 记录每个选项 input 的 DOM，符号选择器按当前聚焦项在光标处插入
   const optionRefs = useRef<(HTMLInputElement | null)[]>([])
   const lastFocusedOption = useRef(0)
+  const analysisRef = useRef<HTMLTextAreaElement | null>(null)
+
+  // 解析区随文字内容自动增高：初始即给足高度（240px），内容增长时持续撑高，
+  // 上限取视口 62% 与 720px 较小者，避免把校对弹窗撑出屏幕；超出部分由弹窗自身滚动承载。
+  useLayoutEffect(() => {
+    const el = analysisRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const cap = Math.min(720, Math.max(240, Math.floor(window.innerHeight * 0.62)))
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 240), cap)}px`
+  }, [analysis])
 
   const insertOptionSymbol = (symbol: string) => {
     const index = lastFocusedOption.current
@@ -85,7 +96,7 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       stem: formatQuestionText(stem),
       options: options.map((o) => formatQuestionText(o)),
       answer: cleanAnswer,
-      analysis: formatQuestionText(analysis),
+      analysis: formatAnalysisText(analysis),
       source: cleanBankSource(source.trim()) || undefined,
       images: split.images,
       createdAt: initial?.createdAt ?? now,
@@ -163,7 +174,14 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
 
       <div className="form-field">
         <label className="form-label">解析（可选）</label>
-        <textarea className="textarea" value={analysis} onChange={(e) => setAnalysis(e.target.value)} placeholder="解析文本" />
+        <textarea
+          ref={analysisRef}
+          className="textarea analysis-textarea bank-analysis-auto"
+          value={analysis}
+          onChange={(e) => setAnalysis(e.target.value)}
+          placeholder="解析文本"
+          data-field="bank-analysis"
+        />
       </div>
 
       <div className="form-actions">
