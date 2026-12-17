@@ -22,6 +22,10 @@ ok(/withTimeout\(cloud\.auth\.refreshSession\(\), SESSION_REFRESH_TIMEOUT_MS/.te
   '强制续期须有超时保护，避免同步一直转圈')
 ok(/code: transient \? 'SESSION_WAITING' : 'NO_SESSION'/.test(syncSrc),
   '续期失败与确实未登录须返回不同代码')
+ok(/return \{ session: null, transient: true \}/.test(syncSrc),
+  'forceRefresh 静默返回 null（error 也为空）须判为暂时不可用，不得误判为未登录')
+ok(/flushPushes\(\)[\s\S]{0,1200}acquireSession\(cloud\)/.test(syncSrc),
+  '即时推送队列须复用统一会话获取，冷却期不再因裸 getSession 卡住')
 ok(syncSrc.includes("navigator.onLine === false"), '离线状态须单独识别，避免误判为同步失败')
 ok(syncSrc.includes('isSessionRejected'), '同步中 token 过期须识别并续期重试')
 ok(/authRetry === 0 && isSessionRejected\(err\)/.test(syncSrc), 'token 过期须完整重试一次再失败')
@@ -35,6 +39,15 @@ ok(/const waitingForSession = result\.code === 'NO_SESSION' \|\| result\.code ==
 ok(/await new Promise<void>\(\(resolve\) => \{ window\.setTimeout\(resolve, SESSION_RETRY_DELAYS_MS\[attempt\]\) \}\)/.test(authSrc),
   '会话未就绪须在同步任务内退避等待，而不是结束转圈报错')
 ok(/finishSyncing\('pending'/.test(authSrc), '等待窗口耗尽须落 pending（dirty 待同步），而非 error')
+ok(/PENDING_RETRY_MS = 12_000/.test(authSrc), '须有 pending 态自动补同步间隔常量')
+ok(/outcome === 'pending'[\s\S]{0,700}pendingRetryTimerRef\.current = window\.setTimeout/.test(authSrc),
+  '落 pending 后须安排自动补同步，会话恢复后把滞留本地改动推上云')
+ok(/if \(dirtyRef\.current && userRef\.current && !sessionExpiredRef\.current && !syncingRef\.current\)/.test(authSrc),
+  '补同步须仅在仍有改动、已登录、未过期、未同步中时发起')
+ok(/if \(syncingRef\.current\) \{[\s\S]{0,300}pendingManualRef\.current = true/.test(authSrc),
+  '同步进行中本地写入/点击须排队补跑，编辑错题写 mistakes+bank 不得丢同步')
+ok(/outcome === true[\s\S]{0,260}window\.clearTimeout\(pendingRetryTimerRef\.current\)/.test(authSrc),
+  '同步成功后须取消 pending 补跑，避免多余云请求')
 ok(!authSrc.includes('会话尚未就绪，请稍候重试'), '不得再向用户展示"会话尚未就绪"失败文案')
 ok(!/if \(!userRef\.current \|\| sessionExpiredRef\.current\) \{[\s\S]{0,200}setSyncPhase\('error'\)/.test(authSrc),
   '确实未登录/过期须静默离线，不得落 error')
@@ -73,6 +86,14 @@ const stillTransient = await acquireSession(fakeCloud(
   async () => ({ data: null, error: { kind: 'network', message: '网络抖动', status: 0 } }),
 ))
 ok(stillTransient.session === null && stillTransient.transient === true, '续期仍失败须标记为暂时不可用，交给 UI 退避等待')
+
+// 核心回归：forceRefresh 静默返回 {data:null,error:null}（SDK 冷却/网络抖动真实行为）不得误判为未登录
+const silentNull = await acquireSession(fakeCloud(
+  async () => ({ data: null, error: null }),
+  async () => ({ data: null, error: null }),
+))
+ok(silentNull.session === null && silentNull.transient === true,
+  'SDK 静默空会话（error 也为 null）须判为暂时不可用，而非「请先登录」')
 
 let delayedGets = 0
 const delayed = await acquireSession(fakeCloud(

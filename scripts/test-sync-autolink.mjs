@@ -55,7 +55,7 @@ const syncBlock = authSrc.slice(authSrc.indexOf('const sync = useCallback'), aut
 ok(!/setSessionExpired\(true\)/.test(syncBlock), 'sync 一次失败绝不能标记会话过期（刚登录 session 未落盘会误报）')
 ok(/SESSION_RETRY_DELAYS_MS/.test(syncBlock) && /waitingForSession/.test(syncBlock), '未拿到会话须退避等待并自动重试，而非判过期/报失败')
 ok(/if \(!userRef\.current \|\| sessionExpiredRef\.current\) \{[\s\S]{0,800}setSyncPhase\('offline'\)/.test(syncBlock), '确实未登录/已过期时静默落 offline，不提示过期')
-ok(/if \(manual\) pendingManualRef\.current = true/.test(authSrc), '同步中被点击须排队补跑，保证点击有反馈')
+ok(/if \(syncingRef\.current\) \{[\s\S]{0,300}pendingManualRef\.current = true/.test(authSrc), '同步中被点击/本地写入须排队补跑，保证点击有反馈且不丢改动')
 ok(/syncRef\.current\?\.\(true\)/.test(authSrc), '补跑须通过最新 sync 引用触发')
 ok(/SYNC_WATCHDOG_MS = 20_000/.test(authSrc), '须有同步看门狗超时常量')
 ok(/watchdogTimerRef\.current = window\.setTimeout/.test(authSrc), '须启动看门狗定时器')

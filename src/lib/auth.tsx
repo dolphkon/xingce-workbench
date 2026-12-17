@@ -56,6 +56,12 @@ const SYNCED_BADGE_MS = 2200
 const SYNC_WATCHDOG_MS = 20_000
 /** 云会话未就绪时的退避重试间隔：覆盖 SDK 续期冷却窗口，期间保持同步中不误报失败 */
 const SESSION_RETRY_DELAYS_MS = [300, 700, 1500, 3000]
+/**
+ * 落 pending（会话/网络暂不可用）后自动补同步的间隔。
+ * 必须大于退避重试总窗口，避免刚结束一轮失败就立刻重发请求、不断刷新 SDK 的 60s 冷却；
+ * 又小于常规定时轮询，保证会话恢复后本地改动能较快上云而不长期滞留。
+ */
+const PENDING_RETRY_MS = 12_000
 
 function readLastUser(): SyncUser | null {
   try {
@@ -101,6 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const dirtyRef = useRef(false)
   /** 同步中发生的手动点击：结束后补跑一次，保证每次点击都有实际反馈 */
   const pendingManualRef = useRef(false)
+  /** pending 态自动补同步定时器：会话/网络恢复后主动把滞留的本地改动推上云 */
+  const pendingRetryTimerRef = useRef<number | null>(null)
   /** 最新登录态引用，供 sync 判断"未登录"是否只是刚登录的暂时现象 */
   const userRef = useRef(user)
   /** 会话过期标记引用：SDK 确认 SIGNED_OUT 后同步循环须立即停止等待 */
@@ -126,6 +134,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (outcome === true) {
         setSyncError(null)
         setSyncPhase('synced')
+        // 同步成功：取消任何 pending 补跑，避免成功后再多打一次云请求
+        if (pendingRetryTimerRef.current !== null) {
+          window.clearTimeout(pendingRetryTimerRef.current)
+          pendingRetryTimerRef.current = null
+        }
         if (syncedTimerRef.current !== null) window.clearTimeout(syncedTimerRef.current)
         syncedTimerRef.current = window.setTimeout(() => {
           syncedTimerRef.current = null
@@ -136,6 +149,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSyncError(null)
         setSyncPhase('dirty')
         if (reason) setLastResult(reason)
+        // 关键兜底：安排一次自动补同步。会话恢复/网络恢复后无需用户手动点击，
+        // 滞留的本地改动也能上云；只有仍有改动且已登录时才真正发起。
+        if (pendingRetryTimerRef.current !== null) window.clearTimeout(pendingRetryTimerRef.current)
+        pendingRetryTimerRef.current = window.setTimeout(() => {
+          pendingRetryTimerRef.current = null
+          if (dirtyRef.current && userRef.current && !sessionExpiredRef.current && !syncingRef.current) {
+            void syncRef.current?.(false)
+          }
+        }, PENDING_RETRY_MS)
       } else {
         // 失败：明确落到 error 态并记录原因，图标变红警示 + 悬停可见，点击可重试
         setSyncError(reason ?? '同步失败，请点击重试')
@@ -155,8 +177,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sync = useCallback(async (manual = false) => {
     if (!CLOUD_AVAILABLE) return
     if (syncingRef.current) {
-      // 同步进行中又点击：记下来，结束后补跑一次，保证点击不是"石沉大海、颜色没反应"
-      if (manual) pendingManualRef.current = true
+      // 同步进行中又被触发（手动点击 / 本地写入）：记下来，结束后补跑一次。
+      // 关键：编辑错题会连续写 mistakes + bank 两条数据，第二条若撞上正在进行的同步
+      // 就直接 return 会丢掉这次同步机会，改动滞留本地；无论 manual 与否都要排队补跑。
+      pendingManualRef.current = true
       return
     }
     syncingRef.current = true

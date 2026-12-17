@@ -80,7 +80,16 @@ export async function acquireSession(cloud: CloudForSync): Promise<{ session: Sy
     }
     const refreshed = await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
     if (refreshed.data?.user?.id) return { session: refreshed.data as SyncSession, transient: false }
-    return { session: null, transient: Boolean(refreshed.error) }
+
+    // SDK 的 forceRefresh() 在「冷却中 / 网络抖动 / inflight 竞态」下会静默返回 null，
+    // 经 refreshSession() 包装成 { data: null, error: null }（不是 error！）。
+    // 旧代码用 Boolean(refreshed.error) 判定 transient → 得到 false → 被当成「请先登录」，
+    // 用户明明已登录却看到会话错误。这里再给 SDK 一点时间并复核一次会话落盘，
+    // 之后无论有无 error 都按「暂时不可用」交 UI 退避重试，绝不误判为未登录。
+    await delay(150)
+    const third = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    if (third.data?.user?.id) return { session: third.data as SyncSession, transient: false }
+    return { session: null, transient: true }
   })().finally(() => { sessionGate = null })
   return sessionGate
 }
@@ -363,7 +372,9 @@ async function flushPushes(): Promise<void> {
   const cloudPromise = getCloud()
   if (!cloudPromise) return
   const cloud = await cloudPromise
-  const { data: session } = await cloud.auth.getSession()
+  // 复用统一会话获取：冷却期裸 getSession() 会返回空会话，导致即时推送队列卡住、
+  // 编辑数据长时间只留在本地。acquireSession 会强制续期绕过冷却，确保队列及时上云。
+  const { session } = await acquireSession(cloud)
   // 未登录不推送也不清除：队列已落盘，等登录后由 onAuthStateChange / sync 触发补推
   if (!session) return
   const items = Array.from(pendingPushes.values())
