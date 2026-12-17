@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import SymbolPicker from '../../components/SymbolPicker'
 import { Icon } from '../../components/ui'
 import RichTextEditor from '../../components/RichTextEditor'
@@ -35,23 +35,17 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
     return base.slice(0, 4)
   })
   const [answer, setAnswer] = useState(initial?.answer ?? '')
-  const [analysis, setAnalysis] = useState(formatQuestionText(initial?.analysis ?? ''))
+  // 解析：富文本 HTML，支持直接 Ctrl/⌘+V 粘贴（或插入）图片，用图片替代公式；
+  // 老数据只有纯文本 analysis，用 plainToRichText 无损转成可编辑 HTML。
+  // 与错题编辑页保持同源，避免一侧有图另一侧丢失。
+  const [analysisHtml, setAnalysisHtml] = useState(() => sanitizeRichHtml(
+    initial?.analysisHtml || plainToRichText(formatAnalysisText(initial?.analysis ?? '')),
+  ))
   const [source, setSource] = useState(() => cleanBankSource(initial?.source))
   const [error, setError] = useState('')
   // 记录每个选项 input 的 DOM，符号选择器按当前聚焦项在光标处插入
   const optionRefs = useRef<(HTMLInputElement | null)[]>([])
   const lastFocusedOption = useRef(0)
-  const analysisRef = useRef<HTMLTextAreaElement | null>(null)
-
-  // 解析区随文字内容自动增高：初始即给足高度（240px），内容增长时持续撑高，
-  // 上限取视口 62% 与 720px 较小者，避免把校对弹窗撑出屏幕；超出部分由弹窗自身滚动承载。
-  useLayoutEffect(() => {
-    const el = analysisRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    const cap = Math.min(720, Math.max(240, Math.floor(window.innerHeight * 0.62)))
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 240), cap)}px`
-  }, [analysis])
 
   const insertOptionSymbol = (symbol: string) => {
     const index = lastFocusedOption.current
@@ -84,6 +78,7 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
     const split = splitEditorHtml(sanitizeRichHtml(materialHtml))
     const safeHtml = split.textHtml
     const materialText = formatQuestionText(richTextToPlain(safeHtml))
+    const safeAnalysisHtml = sanitizeRichHtml(analysisHtml)
     const question: BankQuestion = {
       // 保留题库记录的原始元数据（题号、二级题型、页码、图片说明等），
       // 否则编辑后题号丢失、套卷排序与在线刷题题号都会错位。
@@ -96,7 +91,8 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       stem: formatQuestionText(stem),
       options: options.map((o) => formatQuestionText(o)),
       answer: cleanAnswer,
-      analysis: formatAnalysisText(analysis),
+      analysis: richTextToPlain(safeAnalysisHtml),
+      analysisHtml: safeAnalysisHtml || undefined,
       source: cleanBankSource(source.trim()) || undefined,
       images: split.images,
       createdAt: initial?.createdAt ?? now,
@@ -173,15 +169,15 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       </div>
 
       <div className="form-field">
-        <label className="form-label">解析（可选）</label>
-        <textarea
-          ref={analysisRef}
-          className="textarea analysis-textarea bank-analysis-auto"
-          value={analysis}
-          onChange={(e) => setAnalysis(e.target.value)}
-          placeholder="解析文本"
-          data-field="bank-analysis"
-        />
+        <label className="form-label">解析（可选，支持粘贴/插入图片）</label>
+        <div data-field="bank-analysis">
+          <RichTextEditor
+            value={analysisHtml}
+            onChange={setAnalysisHtml}
+            analysisEditor
+            placeholder="解析文本，可直接 Ctrl/⌘+V 粘贴公式截图等图片"
+          />
+        </div>
       </div>
 
       <div className="form-actions">

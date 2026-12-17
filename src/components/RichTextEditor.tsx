@@ -16,11 +16,13 @@ interface Props {
   placeholder?: string
   /** 是否显示有序列表工具（错题库编辑保留，题库编辑隐藏） */
   showOrderedList?: boolean
+  /** 解析专用：给编辑区更大的初始高度并随内容增高（替代旧 textarea 的放大策略） */
+  analysisEditor?: boolean
 }
 
 interface DragState { img: HTMLImageElement; startX: number; startWidth: number }
 
-export default function RichTextEditor({ value, onChange, placeholder = '可输入文字、插入图片并拖拽调整大小…', showOrderedList = true }: Props) {
+export default function RichTextEditor({ value, onChange, placeholder = '可输入文字、插入图片并拖拽调整大小…', showOrderedList = true, analysisEditor = false }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -206,7 +208,7 @@ export default function RichTextEditor({ value, onChange, placeholder = '可输�
       </div>
       <div
         ref={rootRef}
-        className="rte-body"
+        className={`rte-body${analysisEditor ? ' rte-analysis' : ''}`}
         contentEditable
         suppressContentEditableWarning
         role="textbox"

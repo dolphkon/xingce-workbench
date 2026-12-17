@@ -11,7 +11,6 @@ import MistakeForm from './MistakeForm'
 /** 归档库（原掌握库）：掌握度为「已掌握」的题目，功能与原掌握库一致。 */
 export default function ArchivePage() {
   const { items, loading, error, refresh } = useCollection('mistakes')
-  const { items: mothers } = useCollection('mothers')
   const [editing, setEditing] = useState<Mistake | null>(null)
   const [deleting, setDeleting] = useState<Mistake | null>(null)
   const [type, setType] = useState<QuestionType | '全部'>('全部')
@@ -143,7 +142,6 @@ export default function ArchivePage() {
         <Modal title="编辑归档题目" onClose={() => setEditing(null)} wide>
           <MistakeForm
             initial={editing}
-            mothers={mothers}
             onSaved={() => { setEditing(null); refresh() }}
             onCancel={() => setEditing(null)}
           />

@@ -9,19 +9,23 @@ const mistakeForm = read('features/mistakes/MistakeForm.tsx')
 const bankPage = read('features/bank/QuestionBankPage.tsx')
 const css = read('styles/global.css')
 const syncSrc = read('lib/bankMistakeSync.ts')
+const syncSource = read('lib/syncSource.ts')
 const utils = read('lib/utils.ts')
 
 let n = 0
 const ok = (cond, msg) => { assert.ok(cond, msg); n += 1 }
 
-// ① 解析区随内容自适应增高
-ok(bankForm.includes('className="textarea analysis-textarea bank-analysis-auto"'),
-  '题库校对解析区须复用放大样式类 analysis-textarea')
-ok(bankForm.includes('useLayoutEffect') && bankForm.includes('el.scrollHeight'),
-  '解析区须按 scrollHeight 动态调整高度')
-ok(/Math\.floor\(window\.innerHeight \* 0\.62\)/.test(bankForm),
-  '解析区高度上限须受视口约束，避免撑破弹窗')
-ok(css.includes('.bank-analysis-auto'), '解析自适应样式须存在')
+// ① 解析区支持粘贴/插入图片（富文本），自适应高度由 contentEditable 原生承担
+ok(bankForm.includes('const [analysisHtml, setAnalysisHtml]'),
+  '题库校对解析区须使用 analysisHtml 富文本状态，支持图片')
+ok(/<RichTextEditor[\s\S]{0,160}value=\{analysisHtml\}/.test(bankForm),
+  '题库校对解析区须用富文本编辑器（可粘贴/插入图片）')
+ok(bankForm.includes('analysis: richTextToPlain(safeAnalysisHtml)') && bankForm.includes('analysisHtml: safeAnalysisHtml'),
+  '题库校对保存须同时写入纯文本与富文本解析')
+ok(mistakeForm.includes('const [analysisHtml, setAnalysisHtml]') && mistakeForm.includes('value={analysisHtml}'),
+  '错题编辑页解析须同样支持富文本图片，两侧保持一致')
+ok(syncSrc.includes('analysisHtml'), '题库↔错题同步须包含 analysisHtml，保证解析图片同源')
+ok(syncSource.includes("'analysisHtml', 'notes'"), '同步源须识别解析/笔记富文本中的图片，避免被判为无图')
 
 // ② 新增模块同时提供题型与知识点编辑框
 ok(manager.includes('新增题型，如：片段阅读') && manager.includes('新增知识点，如：主旨概括'),
@@ -41,8 +45,8 @@ ok(bankPage.includes('syncBankToMistake(reviewed)') && bankPage.includes('reconc
 ok(/export function (findLinkedMistake|findLinkedBank|syncBankToMistake|syncMistakeToBank|reconcileMistakeWithBank|reconcileBankWithMistake)/.test(syncSrc),
   '须有统一的题库↔错题关联与解析同步模块')
 ok(utils.includes('export function formatAnalysisText'), '须有保留换行的统一解析清洗函数')
-ok(bankForm.includes('analysis: formatAnalysisText(analysis)') && mistakeForm.includes('analysis: formatAnalysisText(analysis)'),
-  '题库与错题解析保存须使用同一套清洗规则，避免换行被题干规则吞掉')
+ok(bankForm.includes('analysis: richTextToPlain(safeAnalysisHtml)') && mistakeForm.includes('analysis: richTextToPlain(safeAnalysisHtml)'),
+  '题库与错题解析保存须使用同一套富文本转纯文本规则，保留换行且两侧一致')
 
 // ④ 运行时：用真实 db 缓存镜像验证双向同步与版本对齐
 const mem = new Map()

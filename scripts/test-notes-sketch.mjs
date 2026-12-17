@@ -16,7 +16,10 @@ assert.ok(/notes\?: string/.test(mistakeBlock), 'Mistake 接口应有 notes?: st
 assert.ok(form.includes('const [notesHtml, setNotesHtml]'), '表单应有 notesHtml 状态')
 assert.ok(form.includes('<RichTextEditor') && form.includes('value={notesHtml}'), '笔记应使用富文本编辑器传输 notesHtml')
 assert.ok(form.includes('notes: sanitizeRichHtml(notesHtml) || undefined'), '保存笔记必须经 sanitizeRichHtml 清洗，防 XSS')
-assert.ok(form.includes('className="textarea analysis-textarea"'), '解析框应使用放大样式类 analysis-textarea')
+assert.ok(form.includes('const [analysisHtml, setAnalysisHtml]'), '解析应使用 analysisHtml 富文本状态，支持粘贴/插入图片')
+assert.ok(/value=\{analysisHtml\}[\s\S]{0,120}setAnalysisHtml/.test(form), '解析应使用富文本编辑器渲染 analysisHtml（可内嵌图片）')
+assert.ok(form.includes('analysis: richTextToPlain(safeAnalysisHtml)'), '解析保存须同步纯文本副本供搜索/兼容')
+assert.ok(form.includes('analysisHtml: safeAnalysisHtml || undefined'), '解析保存须持久化富文本 HTML（含图片）')
 
 // ③ 详情：做题模式后展示笔记富文本预览（经 richHtmlForPreview 清洗）+ 手写草稿接入
 assert.ok(detail.includes('richHtmlForPreview(item.notes)'), '详情展示笔记须经 richHtmlForPreview 清洗')

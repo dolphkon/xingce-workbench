@@ -29,7 +29,7 @@ export function hasRealImage(payload: Record<string, unknown> | undefined): bool
   if (Array.isArray(imgs) && imgs.some(isImage)) return true
   const mats = payload.materialImages
   if (Array.isArray(mats) && mats.some(isImage)) return true
-  for (const key of ['materialHtml', 'material']) {
+  for (const key of ['materialHtml', 'material', 'analysisHtml', 'notes']) {
     const val = payload[key]
     if (typeof val === 'string' && (val.indexOf('data:image') >= 0 || val.indexOf('cloud://') >= 0)) return true
   }

@@ -2105,3 +2105,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. **`lib/sync.ts`**：`acquireSession` 续期失败后再延时复核一次会话落盘，之后无论有无 error 都判 `transient: true`（暂时不可用），绝不误判未登录；`flushPushes` 改用 `acquireSession(cloud)` 统一会话获取，冷却期强制续期让即时队列及时上云。
 2. **`lib/auth.tsx`**：新增 `PENDING_RETRY_MS = 12_000` 与 `pendingRetryTimerRef`，落 pending 态后安排自动补同步（仅在仍有改动/已登录/未过期/未同步中时发起），成功即取消，会话/网络恢复后滞留改动自动上云无需手动点击；同步进行中被再次触发（手动点击或本地写入）统一排队补跑，不再吞掉编辑错题的第二次写入。
 3. **防回归**：`test-sync-session.mjs` 新增 6 断言（静默空会话判暂时性、即时队列复用会话获取、pending 自动补跑条件、并发排队补跑等），更新 `test-sync-autolink.mjs` 排队补跑断言；`typecheck`/`test:refine`（同步会话 34/34、自动闭环 46/46、会话保活 38/38、题库错题 29/29）/`build` 全通过，`e2e-sync-entry`/`e2e-sync-autolink`/`e2e-bank-mistake-sync` 全通过、0 JS 报错。
+
+**本轮（2026-12-18 00:0x · 解析插图 + 移除母题关联 + iPad 图片/手写恢复）**：
+1. **解析支持粘贴/插入图片**：`analysis` 升级为富文本——Mistake/BankQuestion 新增 `analysisHtml`，错题编辑页与题库校对页解析区改用 `RichTextEditor`（含 `analysisEditor` 放大属性，240px→随内容增高至 62vh/720px），可直接 Ctrl/⌘+V 粘贴公式截图；`analysis` 保留 `richTextToPlain` 纯文本副本供搜索/iPad 兼容。`bankMistakeSync` 同步 analysisHtml 保证两侧同源；`syncSource.hasRealImage` 识别 analysisHtml/notes 内嵌图；db 精简缓存一并剥离富文本内 dataURL 防配额溢出。详情/题库列表用 `richHtmlForPreview` 渲染含图解析。
+2. **移除母题关联**：错题编辑页移除「关联母题」开关、「指定母题」下拉，保存不再写 linkMother/motherId；详情页移除「关联母题」卡片；保留知识点（考点）用于分类。
+3. **iPad 图片/手写恢复（关键根因）**：线上 iPad 加载的是发布目录 `public/ipad-app.html` **旧版**（hash 5e01fea3，12-15，零 cloud:// 支持、无手写按钮），而新版在 `dist/` 与顶层从未被部署——部署工具以 `public/` 为 iPad 静态入口。旧版把 `cloud://` 引用直接塞进 `<img src>` 导致全部裂图；Web 端图片已外置 cloud://，故 iPad 图全丢。修复：① 把源码新版 `public/ipad-app.html`（含 cloud 水合 + 手写按钮）同步进发布目录所有副本；② 加固 `xcHydrateCloudImg`：失败撤销 seen 标记、SDK 未就绪不标记、新增 `xcRetryCloudImgs` 在 ebRender/云同步完成后补水，根治「首帧早于 SDK onload 导致永久空白」。
+4. **防回归**：新增 `test-analysis-image-ipad.mjs`（20 断言）、重写 `e2e-bank-mistake-sync.mjs`（富文本插图 + 双向同源 + 高度 240→497px）、更新 notes-sketch / bank-mistake-sync 旧断言。typecheck/test:refine/build 全过，e2e-bank-mistake-sync/e2e-exam-category/e2e-sync-entry/e2e-sync-autolink 全过 0 JS 报错；浏览器实测 cloud:// 图经水合加载为 blob URL、手写按钮存在。

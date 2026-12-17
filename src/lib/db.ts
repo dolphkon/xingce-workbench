@@ -229,6 +229,14 @@ function stripHeavyImages<K extends StoreName>(item: EntityMap[K]): EntityMap[K]
     out.materialHtml = materialHtml.replace(/<img[^>]+src=["']data:[^"']+["']/gi, '<img src=""')
     stripped = true
   }
+  // 解析/笔记富文本内嵌图片同样可能撑爆 localStorage 精简缓存，一并剥离。
+  for (const field of ['analysisHtml', 'notes'] as const) {
+    const html = out[field]
+    if (typeof html === 'string' && /<img[^>]+src=["']data:/i.test(html)) {
+      out[field] = html.replace(/<img[^>]+src=["']data:[^"']+["']/gi, '<img src=""')
+      stripped = true
+    }
+  }
   if (stripped) out.cacheLite = true
   return out as unknown as EntityMap[K]
 }

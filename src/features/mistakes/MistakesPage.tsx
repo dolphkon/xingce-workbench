@@ -29,7 +29,6 @@ export default function MistakesPage() {
     if (ready && user) void sync().then(() => refresh())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, user])
-  const mothers = useCollection('mothers')
   const [searchParams, setSearchParams] = useSearchParams()
   // 从题库管理推送过来的题目：读取后打开预填表单，并从 URL 移除参数避免重复触发
   const [bankInitial, setBankInitial] = useState<Mistake | null>(null)
@@ -358,7 +357,6 @@ export default function MistakesPage() {
         <Modal title={editing === 'new' ? '录入错题' : '编辑错题'} onClose={() => setEditing(null)} wide>
           <MistakeForm
             initial={editing === 'new' ? undefined : editing}
-            mothers={mothers.items}
             examCategory={examCategory}
             onSaved={() => { setEditing(null); refresh() }}
             onCancel={() => setEditing(null)}

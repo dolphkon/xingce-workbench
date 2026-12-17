@@ -281,7 +281,14 @@ export default function QuestionBankPage() {
           )
         })}
       </div>
-      {item.analysis && <div className="bank-item-analysis">解析：{formatQuestionText(item.analysis)}</div>}
+      {(item.analysisHtml || item.analysis) && (
+        <div className="bank-item-analysis">
+          <span>解析：</span>
+          {item.analysisHtml
+            ? <span dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.analysisHtml) }} />
+            : formatQuestionText(item.analysis)}
+        </div>
+      )}
       <div className="bank-item-actions">
         {item.answerReview?.status === 'conflict' && (
           <button

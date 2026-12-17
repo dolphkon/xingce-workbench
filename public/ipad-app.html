@@ -2404,18 +2404,26 @@
   var xcCloudImgSeen = new WeakSet()
   function xcHydrateCloudImg(img) {
     if (xcCloudImgSeen.has(img)) return
-    xcCloudImgSeen.add(img)
     var ref = img.getAttribute('data-cloud')
     if (!ref || ref.indexOf('cloud://') !== 0) return
     var path = ref.slice(8)
     function paint(url) {
-      if (!url) { img.style.visibility = 'hidden'; return }
+      if (!url) {
+        // 下载失败/未登录：撤掉 seen 标记，保留元素，待 SDK 就绪或下次自动同步后重试，
+        // 避免「首次渲染早于 SDK onload → 永久裂图/空白」。
+        xcCloudImgSeen.delete(img)
+        img.style.visibility = 'hidden'
+        return
+      }
       img.src = url
       img.style.visibility = ''
+      xcCloudImgSeen.add(img)
     }
     if (xcBlobUrlCache[ref]) { paint(xcBlobUrlCache[ref]); return }
     var cloud = xcGetCloud()
+    // SDK 尚未就绪：不标记 seen，交给下方 MutationObserver / xcRetryCloudImgs 重试。
     if (!cloud || !cloud.storage) return
+    xcCloudImgSeen.add(img) // 标记进行中，避免同一张图并发重复下载
     try {
       var p = cloud.storage.from().download(path)
       Promise.resolve(p).then(function (r) {
@@ -2426,7 +2434,17 @@
         xcBlobUrlCache[ref] = url
         paint(url)
       }).catch(function () { paint('') })
-    } catch (e) { /* 未登录/SDK 未就绪：隐藏裂图，等下次渲染重试 */ }
+    } catch (e) { paint('') }
+  }
+  /* 云图片补水量：SDK 就绪 / 云同步完成后，重新扫描尚未成功水合的 cloud 图片。
+     老逻辑把 img 提前标记 seen 且失败不回滚，导致首帧早于 SDK 加载时图片永久空白。 */
+  function xcRetryCloudImgs() {
+    var list = document.querySelectorAll('img.xc-cloud-img')
+    for (var i = 0; i < list.length; i++) {
+      var img = list[i]
+      if (xcCloudImgSeen.has(img)) continue
+      xcHydrateCloudImg(img)
+    }
   }
   try {
     new MutationObserver(function (muts) {
@@ -3564,6 +3582,7 @@
         return xcPullPapers()
       }).then(function () {
         xcSyncing = false; xcLastSyncAt = Date.now(); xcUpdateSyncBar()
+        if (typeof xcRetryCloudImgs === 'function') xcRetryCloudImgs()
         xcStartAutoSync()
       })
     }).catch(function () { xcSyncing = false; xcUpdateSyncBar() })
@@ -4247,6 +4266,9 @@
   function ebRender() {
     var lists = ebComputeLists()
     ebRenderOverview(lists); ebTabs(lists); ebRenderView(lists)
+    // 渲染后触发云图补水：SDK 可能晚于首帧加载，MutationObserver 只处理 addedNodes，
+    // 这里兜底重扫当前 DOM 中尚未水合的 cloud:// 图片。
+    if (typeof xcRetryCloudImgs === 'function') xcRetryCloudImgs()
   }
   // 仅切 tab / 翻页时复用列表与计数，不重绘顶部总览环与统计；切页更跟手
   function ebRenderTab() {

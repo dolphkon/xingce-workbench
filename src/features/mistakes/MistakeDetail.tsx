@@ -5,7 +5,6 @@ import { QuestionNavigator } from '../../components/QuestionNavigator'
 import QuestionStem from '../../components/QuestionStem'
 import QuestionMaterial, { stemImagesOf } from '../../components/QuestionMaterial'
 import { getById, put, readCachedById, remove } from '../../lib/db'
-import { relatedMothers } from '../../lib/categories'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
 import { richHtmlForPreview } from '../../lib/richText'
@@ -45,7 +44,6 @@ export default function MistakeDetail() {
   const revealed = active.revealed
   const selected = active.selected
   const typedAnswer = active.typedAnswer
-  const mothers = useCollection('mothers')
   const { items: allMistakes } = useCollection('mistakes')
   // 仅在当前题型内翻页，顺序与题库列表一致（录入时间倒序）
   const navItems = allMistakes
@@ -108,7 +106,6 @@ export default function MistakeDetail() {
     )
   }
 
-  const relatedMothersList = relatedMothers(item, mothers.items)
   const visibleOptions = item.options
     .map((text, index) => ({ text: sanitizeOptionText(text), letter: String.fromCharCode(65 + index) }))
     .filter((option) => option.text.trim())
@@ -311,7 +308,9 @@ export default function MistakeDetail() {
             </div>
             <div className="divider" />
             <div className="form-label">解析</div>
-            <div className="analysis-block">{item.analysis || '暂无解析，可在编辑中补充'}</div>
+            {item.analysisHtml
+              ? <div className="analysis-block" dangerouslySetInnerHTML={{ __html: richHtmlForPreview(item.analysisHtml) }} />
+              : <div className="analysis-block">{item.analysis || '暂无解析，可在编辑中补充'}</div>}
             {item.notes && (
               <>
                 <div className="divider" />
@@ -321,28 +320,6 @@ export default function MistakeDetail() {
             )}
           </div>
       </div>
-      )}
-
-      {relatedMothersList.length > 0 && (
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">关联母题</h2>
-            {item.point && <span className="chip chip-warning">考点：{item.point}</span>}
-          </div>
-          <div className="card-body">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {relatedMothersList.map((m) => (
-                <Link key={m.id} to={`/mothers/${m.id}`} className="row" style={{ justifyContent: 'space-between' }}>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{formatQuestionText(m.title).split('\n')[0].slice(0, 40)}</div>
-                    <div className="small muted" style={{ marginTop: 4 }}>考点：{m.point || '未填写'} · {m.type}{m.subType ? ` · ${m.subType}` : ''}</div>
-                  </div>
-                  <Icon name="chevron" size={16} />
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
       )}
 
       <QuestionNavigator
@@ -358,7 +335,6 @@ export default function MistakeDetail() {
         <Modal title="编辑错题" onClose={() => setEditing(false)} wide>
           <MistakeForm
             initial={item}
-            mothers={mothers.items}
             onSaved={() => { setEditing(false); resetAttempt(); void load() }}
             onCancel={() => setEditing(false)}
           />

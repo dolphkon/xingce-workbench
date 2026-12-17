@@ -189,6 +189,8 @@ export interface Mistake {
   answer: string
   userAnswer: string
   analysis: string
+  /** 解析富文本 HTML（支持内嵌图片：公式截图等），analysis 保留纯文本用于搜索/兼容 */
+  analysisHtml?: string
   /** 复盘笔记（富文本 HTML，支持加粗/斜体/下划线/列表），与解析独立 */
   notes?: string
   tags: string[]
@@ -578,8 +580,10 @@ export interface BankQuestion {
   options: string[]
   /** 正确答案字母，如 A / AB */
   answer: string
-  /** 解析 */
+  /** 解析（纯文本，供搜索/iPad 兼容） */
   analysis: string
+  /** 解析富文本 HTML（支持内嵌图片：公式截图等） */
+  analysisHtml?: string
   /** 题目原图 DataURL */
   images: string[]
   /** 来源说明 */

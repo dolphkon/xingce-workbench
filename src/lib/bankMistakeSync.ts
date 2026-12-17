@@ -49,6 +49,7 @@ interface SharedFields {
   options: string[]
   answer: string
   analysis: string
+  analysisHtml?: string
   source?: string
 }
 
@@ -60,6 +61,7 @@ function sharedFromBank(q: BankQuestion): SharedFields {
     options: (q.options ?? []).map((o) => formatQuestionText(o)),
     answer: (q.answer ?? '').trim().toUpperCase().replace(/[^A-D]/g, ''),
     analysis: formatAnalysisText(q.analysis ?? ''),
+    analysisHtml: sanitizeRichHtml(q.analysisHtml || '') || undefined,
     source: q.source,
   }
 }
@@ -73,6 +75,7 @@ function sharedFromMistake(m: Mistake): SharedFields {
     options: (m.options ?? []).map((o) => formatQuestionText(o)),
     answer: (m.answer ?? '').trim().toUpperCase().replace(/[^A-D]/g, ''),
     analysis: formatAnalysisText(m.analysis ?? ''),
+    analysisHtml: sanitizeRichHtml(m.analysisHtml || '') || undefined,
     source: m.source,
   }
 }
@@ -84,6 +87,7 @@ function sharedEqual(a: SharedFields, b: SharedFields): boolean {
     && a.options.join('\u0000') === b.options.join('\u0000')
     && a.answer === b.answer
     && a.analysis === b.analysis
+    && (a.analysisHtml ?? '') === (b.analysisHtml ?? '')
     && (a.source ?? '') === (b.source ?? '')
 }
 
@@ -96,6 +100,7 @@ function applySharedToMistake(m: Mistake, s: SharedFields, bankId?: string): Mis
     options: s.options,
     answer: s.answer,
     analysis: s.analysis,
+    analysisHtml: s.analysisHtml,
     source: s.source,
     bankId: bankId ?? m.bankId,
   }
@@ -110,6 +115,7 @@ function applySharedToBank(q: BankQuestion, s: SharedFields): BankQuestion {
     options: s.options,
     answer: s.answer,
     analysis: s.analysis,
+    analysisHtml: s.analysisHtml,
     source: s.source,
   }
 }

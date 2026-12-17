@@ -11,7 +11,7 @@ import { plainToRichText, richTextToPlain, sanitizeRichHtml } from '../../lib/ri
 import { formatAnalysisText, formatQuestionText, parseTags, uid } from '../../lib/utils'
 import {
   BANK_CATEGORIES, BANK_MODULES, MASTERY_LEVELS, masteryOf,
-  type BankCategory, type Mistake, type MotherQuestion, type QuestionType, type Mastery,
+  type BankCategory, type Mistake, type QuestionType, type Mastery,
   examCategoryOf, type ExamCategory,
 } from '../../types'
 import RichTextEditor from '../../components/RichTextEditor'
@@ -20,7 +20,6 @@ import CategoryManager from '../categories/CategoryManager'
 
 interface Props {
   initial?: Mistake
-  mothers: MotherQuestion[]
   /** 当前考试类别：新建错题继承它，编辑时以题目自身类别为准 */
   examCategory?: ExamCategory
   onSaved: () => void
@@ -29,7 +28,7 @@ interface Props {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
-export default function MistakeForm({ initial: rawInitial, mothers, examCategory, onSaved, onCancel }: Props) {
+export default function MistakeForm({ initial: rawInitial, examCategory, onSaved, onCancel }: Props) {
   // 打开编辑前按版本对齐题库与错题库的解析及共有内容，确保展示的始终是最新解析
   const initial = reconcileMistakeWithBank(rawInitial)
   // 当前表单所属考试类别：编辑已有题时锁定题目自身类别，新建时继承页面所选 tab
@@ -50,9 +49,8 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
   const [type, setType] = useState<QuestionType>(initial?.type ?? '言语理解')
   const [categoryId, setCategoryId] = useState<string | undefined>(initial?.categoryId)
   const [subType, setSubType] = useState(initial?.subType ?? '')
+  // 知识点（考点）仍保留用于分类检索；「关联母题」功能已移除，不再有 motherId/linkMother。
   const [point, setPoint] = useState(initial?.point ?? '')
-  // 旧数据若已有考点/手动母题，视为已开启关联；新建错题默认不关联
-  const [linkMother, setLinkMother] = useState(() => initial?.linkMother ?? Boolean(initial?.point || initial?.motherId))
   const [options, setOptions] = useState<string[]>(() => {
     const base = [...(initial?.options ?? [])]
     while (base.length < 4) base.push('')
@@ -77,7 +75,11 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
   }
   const [answer, setAnswer] = useState(initial?.answer ?? '')
   const [userAnswer, setUserAnswer] = useState(initial?.userAnswer ?? '')
-  const [analysis, setAnalysis] = useState(initial?.analysis ?? '')
+  // 解析：富文本 HTML，支持直接 Ctrl/⌘+V 粘贴（或插入）图片，用图片替代公式；
+  // 老数据只有纯文本 analysis，用 plainToRichText 无损转成可编辑 HTML。
+  const [analysisHtml, setAnalysisHtml] = useState(() => sanitizeRichHtml(
+    initial?.analysisHtml || plainToRichText(formatAnalysisText(initial?.analysis ?? '')),
+  ))
   // 复盘笔记：独立富文本字段，支持加粗/斜体/下划线/列表等常用格式；与纯文本解析分开
   const [notesHtml, setNotesHtml] = useState(() => sanitizeRichHtml(initial?.notes ?? ''))
   const [tagsInput, setTagsInput] = useState(initial?.tags.join(', ') ?? '')
@@ -91,11 +93,6 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
   const imagesRef = useRef(images)
   // 原始清晰图缓存：OCR 用原图（压缩会破坏圆圈标记），存储用压缩图
   const ocrSourcesRef = useRef<Record<number, string>>({})
-  const [motherId, setMotherId] = useState(initial?.motherId ?? '')
-  // 下拉框默认选中第一个真实母题，提示词不再作为可选项
-  const effectiveMotherId = motherId && mothers.some((m) => m.id === motherId)
-    ? motherId
-    : (mothers[0]?.id ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -225,6 +222,7 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
       const now = Math.max(Date.now(), Number(initial?.updatedAt ?? 0) + 1)
       const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
       const safeHtml = sanitizeRichHtml(materialHtml)
+      const safeAnalysisHtml = sanitizeRichHtml(analysisHtml)
       const id = initial?.id ?? uid()
       // 共有题目内容与解析与题库后台同源：保存错题后即时同步到关联的题库题，
       // 掌握度/笔记/复盘统计等错题专属字段仍只留在错题库。
@@ -235,7 +233,8 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
         options,
         answer: answer.trim().toUpperCase(),
         userAnswer: userAnswer.trim().toUpperCase(),
-        analysis: formatAnalysisText(analysis),
+        analysis: richTextToPlain(safeAnalysisHtml),
+        analysisHtml: safeAnalysisHtml || undefined,
         notes: sanitizeRichHtml(notesHtml) || undefined,
         tags: parseTags(tagsInput),
         source: source.trim() || undefined,
@@ -247,11 +246,9 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
         lastReviewedAt: initial?.lastReviewedAt,
         reviewCount: initial?.reviewCount ?? 0,
         correctCount: initial?.correctCount ?? 0,
-        motherId: linkMother ? effectiveMotherId || undefined : undefined,
         categoryId,
         subType: subType.trim() || undefined,
-        point: linkMother ? point.trim() || undefined : undefined,
-        linkMother,
+        point: point.trim() || undefined,
         // 历史字段：仅保留已有溯源 ID，新建错题不再生成，也不触发任何题库写入
         bankId: initial?.bankId,
         category: cleanAnswer.length > 1 ? '多选题' : category,
@@ -355,14 +352,14 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
       </div>
 
       <div className="form-field">
-        <label className="form-label">解析（可选）</label>
-        <textarea
-          className="textarea analysis-textarea"
-          value={analysis}
-          onChange={(e) => setAnalysis(e.target.value)}
-          placeholder="错因、正确思路、易错点…"
+        <label className="form-label">解析（可选，支持粘贴/插入图片）</label>
+        <RichTextEditor
+          value={analysisHtml}
+          onChange={setAnalysisHtml}
+          analysisEditor
+          placeholder="错因、正确思路、易错点…可直接 Ctrl/⌘+V 粘贴公式截图等图片"
         />
-        <span className="form-hint">较大的输入区，适合写完整解析；可拖拽右下角继续调整高度</span>
+        <span className="form-hint">可直接粘贴图片代替公式输入；图片随解析保存，并与题库管理保持同源</span>
       </div>
 
       <div className="form-field">
@@ -453,11 +450,6 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
         categoryId={categoryId}
         subType={subType}
         point={point}
-        linkMother={linkMother}
-        onLinkMotherChange={(value) => {
-          setLinkMother(value)
-          if (!value) setMotherId('')
-        }}
         onManage={() => setManaging(true)}
         onChange={(patch) => {
           setType(patch.type)
@@ -466,18 +458,6 @@ export default function MistakeForm({ initial: rawInitial, mothers, examCategory
           setPoint(patch.point)
         }}
       />
-
-      {linkMother && mothers.length > 0 && (
-        <div className="form-field">
-          <label className="form-label">指定母题</label>
-          <select className="select" value={effectiveMotherId} onChange={(e) => setMotherId(e.target.value)}>
-            {mothers.map((item) => (
-              <option key={item.id} value={item.id}>{item.title.slice(0, 30)}{item.title.length > 30 ? '…' : ''}</option>
-            ))}
-          </select>
-          <span className="form-hint">默认选中第一个母题，可手动切换；保存后与该母题关联</span>
-        </div>
-      )}
 
       <div className="form-field" style={{ maxWidth: 260 }}>
         <label className="form-label">我的答案（可选）</label>
