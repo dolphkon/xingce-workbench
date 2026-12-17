@@ -65,7 +65,9 @@ export default function BankForm({ initial, onSaved, onCancel }: Props) {
       return
     }
     const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
-    const now = Date.now()
+    // 单调时间戳：人工校对保存须晚于当前题目版本，避免设备时钟偏差让校对结果在
+    // 同步仲裁中被云端旧版压制而丢失。
+    const now = Math.max(Date.now(), Number(initial?.updatedAt ?? 0) + 1)
     // 材料与题目原图同处一个编辑器：把带控件的图片拆回 images，其余文字/排版留在 materialHtml。
     // 这样刷题页/套卷仍从 images 取原图，列表卡片也不会因 materialHtml 再渲染一遍图片。
     const split = splitEditorHtml(sanitizeRichHtml(materialHtml))

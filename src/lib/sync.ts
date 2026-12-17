@@ -12,6 +12,7 @@ import { reconcileImageSync } from './syncSource'
 addSyncHook((store, id, payload, updatedAt) => queuePush(store, id, payload, updatedAt))
 
 export { SYNC_EVENT, emitSyncApplied } from './snapshot'
+export { LOCAL_CHANGE_EVENT } from './syncHook'
 
 interface CloudRow {
   store: StoreName
@@ -200,7 +201,9 @@ export async function syncNow(): Promise<{ ok: boolean; message: string; pushed:
       if (upsert.error) throw upsert.error
     }
 
-    if (applies.length) emitSyncApplied()
+    // 每次成功同步都通知界面刷新：即使本次没有下载项，本地改动推送成功后也应让各页面
+    // 重新读取最新缓存，确保同账号多端收敛到一致状态（尤其文档正文的跨端刷新）。
+    emitSyncApplied()
     return { ok: true, message: `同步完成：上传 ${pushes.length} 项，下载 ${pulled} 项`, pushed: pushes.length, pulled }
   } catch (err) {
     const message = describeSyncError(err)

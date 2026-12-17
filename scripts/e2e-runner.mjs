@@ -45,6 +45,7 @@ const SCRIPTS = [
   'e2e-eb-sync.mjs',
   'e2e-doc-sync.mjs',
   'e2e-sync-entry.mjs',
+  'e2e-sync-autolink.mjs',
   'e2e-editor-format-delete.mjs',
   'e2e-clear-format-all.mjs',
   'e2e-link-insert.mjs',

@@ -55,13 +55,13 @@ assert.ok(layoutSrc.includes('云登录已过期'), '设置面板提示须区分
 // ⑤ 同步数据可见性：auth 沉淀最近一次同步的上传/下载条数，顶部按钮悬停展示；旋转动画保证可见
 assert.ok(authSrc.includes('lastSyncStats: { pushed: number; pulled: number; at: number } | null'), 'AuthState 须声明同步统计字段')
 assert.ok(authSrc.includes('setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })'), '每次同步成功都须记录上传/下载条数（含登录自动同步）')
-assert.ok((authSrc.match(/setLastSyncStats\(\{ pushed: result\.pushed/g) || []).length >= 2, '手动同步与首屏自动同步两处都须记录统计')
+assert.ok(/await sync\(\)/.test(authSrc), '首屏/手动/本地变更自动同步须统一复用 sync() 入口（统计只记一处，避免重复状态机）')
 assert.ok(authSrc.includes('setLastSyncStats(null)'), '退出/过期须清空同步统计')
 assert.ok(authSrc.includes('lastSyncStats, signIn'), '同步统计须暴露到 context value')
 assert.ok(layoutSrc.includes('上次同步：上传 ${lastSyncStats.pushed} 项 / 下载 ${lastSyncStats.pulled} 项'), '顶部按钮悬停须显示上传/下载具体条数')
 // 旋转动画：同步中 svg 持续旋转 + 最短展示时长，避免一闪而过
-assert.ok(cssSrc.includes('.topbar-sync-mini.syncing svg { animation: tsb-spin .7s linear infinite; }'), '同步中按钮图标须持续旋转')
+assert.ok(/\.topbar-sync-mini\.syncing svg[\s\S]{0,80}animation: tsb-spin \.7s linear infinite/.test(cssSrc), '同步中按钮图标须持续旋转')
 assert.ok(cssSrc.includes('@keyframes tsb-spin'), '旋转动画关键帧须存在')
-assert.ok(authSrc.includes('SYNC_SPINNER_MIN_MS = 600') && authSrc.includes('finishSyncing()'), '同步中状态须保证最短展示时长，让旋转可见')
+assert.ok(authSrc.includes('SYNC_SPINNER_MIN_MS = 600') && /finishSyncing\(/.test(authSrc), '同步中状态须保证最短展示时长，让旋转可见')
 
 console.log('会话保活 + 过期提示 + 防误报 + 单实例/回调去重/待推送冲刷 + 同步数据可见性测试：38/38 通过')

@@ -995,7 +995,8 @@ export default function QuestionBankPage() {
                 onClick={() => {
                   const value = normalizeAnswer(verifyValue)
                   if (!value) return
-                  const now = Date.now()
+                  // 单调时间戳：校对结果须晚于当前版本，防止时钟偏差让同步仲裁回退答案
+                  const now = Math.max(Date.now(), Number(verifying.updatedAt ?? 0) + 1)
                   const next: BankQuestion = {
                     ...verifying,
                     answer: value,

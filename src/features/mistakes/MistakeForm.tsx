@@ -217,7 +217,9 @@ export default function MistakeForm({ initial, mothers, examCategory, onSaved, o
     setSaving(true)
     setError(null)
     try {
-      const now = Date.now()
+      // 单调时间戳：本次保存须晚于当前记录（含其它设备同步来的版本），
+      // 避免设备时钟偏差导致刚编辑的错题/笔记在同步仲裁中输给云端旧版而被覆盖。
+      const now = Math.max(Date.now(), Number(initial?.updatedAt ?? 0) + 1)
       const cleanAnswer = answer.trim().toUpperCase().replace(/[^A-D]/g, '')
       const safeHtml = sanitizeRichHtml(materialHtml)
       const id = initial?.id ?? uid()

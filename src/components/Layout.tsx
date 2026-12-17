@@ -268,27 +268,32 @@ function WorkbuddySyncPanel() {
   )
 }
 
-/** 顶部栏极简同步入口：一个安静的小图标，未登录点击登录、已登录点击手动同步；完整操作仍在设置面板。 */
+/** 顶部栏极简同步入口：四态（未登录/待同步/同步中/已同步）一个小图标，点击登录或手动同步；完整操作仍在设置面板。 */
 function TopbarSyncButton() {
-  const { available, ready, user, sessionExpired, syncing, lastSyncStats, signIn, sync } = useAuth()
+  const { available, ready, user, sessionExpired, syncing, syncPhase, lastSyncStats, signIn, sync } = useAuth()
   if (!available || !ready) return null
   // 悬停能看到最近一次同步的具体数据：上传/下载条数与时间（登录后自动同步也会记录）
   const statsTip = lastSyncStats
     ? ` · 上次同步：上传 ${lastSyncStats.pushed} 项 / 下载 ${lastSyncStats.pulled} 项（${new Date(lastSyncStats.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}）`
     : ''
-  const label = !user
+  // 状态优先级：未登录 > 同步中 > 待同步 > 已同步；图标与颜色在三态间清晰区分。
+  const phase = !user ? 'offline' : syncing ? 'syncing' : syncPhase === 'dirty' ? 'dirty' : 'synced'
+  const icon = phase === 'synced' ? 'check' : 'refresh'
+  const label = phase === 'offline'
     ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
-    : syncing ? '正在同步…' : `点击立即同步${statsTip}`
+    : phase === 'syncing' ? '正在同步…'
+      : phase === 'dirty' ? `有改动待同步，点击立即同步${statsTip}` : `已同步，点击立即同步${statsTip}`
   return (
     <button
-      className={`topbar-sync-mini${user ? ' signed' : ''}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}
+      className={`topbar-sync-mini phase-${phase}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}
       onClick={() => { if (user) void sync(true); else void signIn() }}
       disabled={syncing}
       title={label}
       aria-label={label}
     >
-      <Icon name="refresh" size={16} />
+      <Icon name={icon} size={16} />
       {sessionExpired && <span className="topbar-sync-mini-dot" />}
+      {phase === 'dirty' && !sessionExpired && <span className="topbar-sync-mini-dot" />}
     </button>
   )
 }

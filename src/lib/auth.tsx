@@ -1,7 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CLOUD_AVAILABLE, getCloud } from './cloud'
-import { restoreAuth, signInWithWechat, signOut as cloudSignOut, syncNow, flushPendingNow, SYNC_EVENT } from './sync'
+import { restoreAuth, signInWithWechat, signOut as cloudSignOut, syncNow, flushPendingNow, SYNC_EVENT, LOCAL_CHANGE_EVENT } from './sync'
 import type { SyncUser } from './cloud'
+
+/**
+ * 顶部同步图标状态机：
+ * - offline  未登录/云不可用：点击登录
+ * - dirty    已登录但本地有改动待同步：脉冲提示，自动同步随后触发
+ * - syncing  正在同步：图标旋转
+ * - synced   刚刚同步完成：短暂显示对勾后回落 idle（idle 并入 synced 的静止表现）
+ */
+export type SyncPhase = 'offline' | 'dirty' | 'syncing' | 'synced'
 
 interface AuthState {
   available: boolean
@@ -12,6 +21,8 @@ interface AuthState {
   sessionExpired: boolean
   ready: boolean
   syncing: boolean
+  /** 同步状态机，供顶部图标区分未登录/待同步/同步中/已同步 */
+  syncPhase: SyncPhase
   lastResult: string | null
   lastSyncedAt: number | null
   /** 最近一次成功同步的上传/下载条数与时间，供顶部按钮悬停展示具体同步数据 */
@@ -34,6 +45,12 @@ const KEEPALIVE_REFRESH_AHEAD_MS = 10 * 60 * 1000
 const KEEPALIVE_CHECK_MS = 5 * 60 * 1000
 /** 顶部同步按钮旋转动画最短展示时长，避免同步过快时一闪而过看不到旋转 */
 const SYNC_SPINNER_MIN_MS = 600
+/** 本地改动后触发完整双向同步的防抖时长：合并同一批连续保存（如文档块编辑） */
+const LOCAL_CHANGE_DEBOUNCE_MS = 900
+/** "已同步"对勾展示时长，之后回落到静止态，避免长期高亮占用视觉 */
+const SYNCED_BADGE_MS = 2200
+/** 同步看门狗超时：超时强制结束 syncing 状态，避免网络卡住时图标一直转圈 */
+const SYNC_WATCHDOG_MS = 20_000
 
 function readLastUser(): SyncUser | null {
   try {
@@ -60,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionExpired, setSessionExpired] = useState(false)
   const [ready, setReady] = useState(!CLOUD_AVAILABLE)
   const [syncing, setSyncing] = useState(false)
+  const [syncPhase, setSyncPhase] = useState<SyncPhase>('offline')
   const [lastResult, setLastResult] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
   const [lastSyncStats, setLastSyncStats] = useState<{ pushed: number; pulled: number; at: number } | null>(null)
@@ -68,15 +86,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const manualSignOutRef = useRef(false)
   const syncStartRef = useRef(0)
   const syncEndTimerRef = useRef<number | null>(null)
+  const syncedTimerRef = useRef<number | null>(null)
+  const watchdogTimerRef = useRef<number | null>(null)
+  const localChangeTimerRef = useRef<number | null>(null)
+  const dirtyRef = useRef(false)
 
-  // 延迟结束 syncing 状态，保证顶部同步按钮的旋转动画至少展示 SYNC_SPINNER_MIN_MS，
-  // 否则同步很快完成时旋转一闪而过、用户看不到「正在同步」的反馈。
-  const finishSyncing = useCallback(() => {
+  // 结束一次同步的 UI 状态：清除看门狗；旋转动画至少展示 SYNC_SPINNER_MIN_MS；
+  // 成功后短暂显示「已同步」对勾再回落到静止，失败则停在 dirty（等待下次重试）。
+  const finishSyncing = useCallback((ok: boolean) => {
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current)
+      watchdogTimerRef.current = null
+    }
     const remain = Math.max(0, SYNC_SPINNER_MIN_MS - (Date.now() - syncStartRef.current))
     if (syncEndTimerRef.current !== null) window.clearTimeout(syncEndTimerRef.current)
     syncEndTimerRef.current = window.setTimeout(() => {
       syncEndTimerRef.current = null
       setSyncing(false)
+      if (ok) {
+        setSyncPhase('synced')
+        if (syncedTimerRef.current !== null) window.clearTimeout(syncedTimerRef.current)
+        syncedTimerRef.current = window.setTimeout(() => {
+          syncedTimerRef.current = null
+          // 静止态仍用 synced 表现（绿色对勾常驻），仅移除"刚刚同步"的高亮动画由 CSS 处理
+        }, SYNCED_BADGE_MS)
+      } else {
+        // 失败且本地有改动：停在 dirty，图标脉冲提示尚未同步成功
+        setSyncPhase(dirtyRef.current ? 'dirty' : 'synced')
+      }
     }, remain)
   }, [])
 
@@ -85,17 +122,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncingRef.current = true
     syncStartRef.current = Date.now()
     setSyncing(true)
+    setSyncPhase('syncing')
+    // 看门狗：网络/SDK 卡住时强制结束，杜绝图标无意义地一直转圈
+    watchdogTimerRef.current = window.setTimeout(() => {
+      if (!syncingRef.current) return
+      console.warn('[auth] 同步超时，强制结束同步状态')
+      syncingRef.current = false
+      setLastResult('同步超时，请检查网络后重试')
+      finishSyncing(false)
+    }, SYNC_WATCHDOG_MS)
     try {
       const result = await syncNow()
       if (result.ok) {
         const at = Date.now()
         setLastSyncedAt(at)
         setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
+        dirtyRef.current = false
       }
       if (manual || !result.ok) setLastResult(result.message)
-    } finally {
-      syncingRef.current = false
-      finishSyncing()
+      // 同步结果的 UI 收尾交给 finishSyncing（含看门狗已触发时跳过重复处理）
+      if (syncingRef.current) {
+        syncingRef.current = false
+        finishSyncing(result.ok)
+      }
+    } catch (err) {
+      if (syncingRef.current) {
+        syncingRef.current = false
+        setLastResult(err instanceof Error ? err.message : '同步失败')
+        finishSyncing(false)
+      }
     }
   }, [finishSyncing])
 
@@ -104,6 +159,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener(SYNC_EVENT, onApplied)
     return () => window.removeEventListener(SYNC_EVENT, onApplied)
   }, [])
+
+  // 本地任意增改删（文档/文件/文件夹/错题/题库校对…）→ 标记 dirty 并防抖触发完整双向同步。
+  // 这样保存后无需等待 30s 轮询即可推上云、并把云端其它设备的新版拉回本机。
+  // 依赖同步函数与登录态：用 ref 保存最新 user，避免每次 user 变化都重绑监听器。
+  const userRef = useRef(user)
+  useEffect(() => { userRef.current = user }, [user])
+  useEffect(() => {
+    if (!CLOUD_AVAILABLE) return
+    const schedule = () => {
+      dirtyRef.current = true
+      // 未登录不主动同步（queuePush 已落盘，登录后由 onAuthStateChange 补推），图标保持离线态
+      if (!userRef.current) return
+      setSyncPhase((phase) => (phase === 'syncing' ? phase : 'dirty'))
+      if (localChangeTimerRef.current !== null) window.clearTimeout(localChangeTimerRef.current)
+      localChangeTimerRef.current = window.setTimeout(() => {
+        localChangeTimerRef.current = null
+        void sync()
+      }, LOCAL_CHANGE_DEBOUNCE_MS)
+    }
+    window.addEventListener(LOCAL_CHANGE_EVENT, schedule)
+    return () => {
+      window.removeEventListener(LOCAL_CHANGE_EVENT, schedule)
+      if (localChangeTimerRef.current !== null) {
+        window.clearTimeout(localChangeTimerRef.current)
+        localChangeTimerRef.current = null
+      }
+    }
+  }, [sync])
 
   useEffect(() => {
     if (!CLOUD_AVAILABLE) return
@@ -124,21 +207,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setReady(true)
       if (restored) {
-        syncingRef.current = true
-        syncStartRef.current = Date.now()
-        setSyncing(true)
-        try {
-          const result = await syncNow()
-          setLastResult(result.message)
-          if (result.ok) {
-            const at = Date.now()
-            setLastSyncedAt(at)
-            setLastSyncStats({ pushed: result.pushed, pulled: result.pulled, at })
-          }
-        } finally {
-          syncingRef.current = false
-          finishSyncing()
-        }
+        setSyncPhase('syncing')
+        await sync()
+      } else {
+        setSyncPhase('offline')
       }
 
       // 多设备自动同步触发面：30s 轮询 + 切回前台 + 窗口聚焦 + 网络恢复 + 登录态变化。
@@ -174,6 +246,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
             if (prevId === expectedPrevId && !manualSignOutRef.current) setSessionExpired(true)
             prevId = null
+            setSyncPhase('offline')
+            dirtyRef.current = false
             setLastSyncedAt(null)
             setLastSyncStats(null)
           } catch {
@@ -255,6 +329,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(syncEndTimerRef.current)
         syncEndTimerRef.current = null
       }
+      if (syncedTimerRef.current !== null) {
+        window.clearTimeout(syncedTimerRef.current)
+        syncedTimerRef.current = null
+      }
+      if (watchdogTimerRef.current !== null) {
+        window.clearTimeout(watchdogTimerRef.current)
+        watchdogTimerRef.current = null
+      }
     }
   }, [sync, finishSyncing])
 
@@ -268,6 +350,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await cloudSignOut()
     setUser(null)
     setSessionExpired(false)
+    setSyncPhase('offline')
+    dirtyRef.current = false
     setLastSyncedAt(null)
     setLastSyncStats(null)
     setLastResult('已退出登录')
@@ -280,7 +364,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      available: CLOUD_AVAILABLE, user, lastUser, sessionExpired, ready, syncing,
+      available: CLOUD_AVAILABLE, user, lastUser, sessionExpired, ready, syncing, syncPhase,
       lastResult, lastSyncedAt, lastSyncStats, signIn, signOut, sync, subscribeApplied,
     }}>
       {children}
