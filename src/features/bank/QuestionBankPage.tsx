@@ -379,6 +379,8 @@ export default function QuestionBankPage() {
     if (!importOpen) return
     const onPaste = (event: ClipboardEvent) => {
       if (parsingRef.current) return
+      // 导入弹窗内若存在富文本编辑区，图片粘贴交给编辑器自己处理
+      if ((event.target as HTMLElement | null)?.closest('.rte-body, [contenteditable="true"]')) return
       const items = Array.from(event.clipboardData?.items ?? [])
       const files = items
         .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))

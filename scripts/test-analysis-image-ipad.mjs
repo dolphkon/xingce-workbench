@@ -37,4 +37,38 @@ ok(ipad.includes('function xcRetryCloudImgs()'), '须有云图补水函数')
 ok(/ebRender[\s\S]{0,400}xcRetryCloudImgs\(\)/.test(ipad), '错题列表渲染后须触发云图补水')
 ok(ipad.includes('eb-sketch-btn') && ipad.includes("qsEnter(ebs.dataset.ebsketch, 'eb')"), 'iPad 错题库列表须保留手写按钮与入口')
 
+// ④ 图片粘贴归属：富文本编辑器内的图片不再被表单全局 OCR 监听抢走
+const editor = read('src/components/RichTextEditor.tsx')
+const material = read('src/components/QuestionMaterial.tsx')
+const editorCss = read('src/styles/global.css')
+const editorRich = read('src/lib/richText.ts')
+ok(editor.includes('event.stopPropagation()'), '编辑器粘贴图片须阻止冒泡到全局 OCR 监听')
+ok(/target\?\.closest\('\.rte-body, \[contenteditable="true"\]'\)/.test(mistakeForm), '错题表单全局粘贴监听须跳过富文本编辑区')
+ok(/images\.includes\(src\)/.test(material), '材料预览只去重同一张图，不得误删富文本内嵌公式图')
+
+// ④b 内联混排：图片插到光标处、与文字同行、图片后可继续输入（文字→公式图→文字）
+ok(editor.includes('const caretRef = useRef<Range | null>(null)'), '须保存光标快照，压缩异步后插回原光标位置')
+ok(editor.includes('const saveCaret = () =>'), '压缩前须保存光标快照')
+ok(editor.includes('range.cloneRange()'), '光标快照须克隆 Range，避免异步后失效')
+ok(/onClick=\{\(\) => \{ saveCaret\(\); fileRef\.current\?\.click\(\) \}\}/.test(editor), '插入图片按钮须在点击瞬间保存光标（文件对话框会打断焦点）')
+ok(editor.includes("if (!caretRef.current) saveCaret()"), '文件选择回调仅在无快照时兜底保存，避免覆盖按钮点击时的光标')
+ok(editor.includes('range.deleteContents()'), '有选区时原位替换，不强制追加到末尾')
+ok(editor.includes('document.createDocumentFragment()'), '须用 DocumentFragment 一次插入，保证多图顺序')
+ok(editor.includes("document.createTextNode('\\u200b')"), '图片后须插零宽字符锚点，光标可落其后继续输入')
+ok(editor.includes('after.setStartAfter(lastAnchor)'), '插入后须把光标落到最后一张图之后')
+ok(!/class=\"rt-image\"[^\n]*<br>/.test(editor) && !editor.includes('<br><span id='), '图片后不得再强制 <br> 换行（否则公式无法内联）')
+ok(!editor.includes("document.execCommand('insertHTML'"), '图片插入不得再用 execCommand(Webview 下会静默失败)')
+ok(editorRich.includes("replace(/\\u200b/g, '')"), '纯文本须清洗零宽字符锚点，避免污染解析/搜索')
+ok(/\.rt-image \{[^}]*display: inline-block[^}]*vertical-align: middle/.test(editorCss), '图片包装须 inline-block + 垂直居中，实现与文字同行')
+ok(/\.analysis-block img \{[^}]*display: inline[^}]*vertical-align: middle/.test(editorCss), '详情解析里的公式图须内联显示')
+
+// ⑤ iPad 从富文本取图：覆盖 materialHtml/analysisHtml 与三条渲染链路
+ok(ipad.includes('function htmlImageSources(html)'), 'iPad 须能从 materialHtml/analysisHtml 提取内嵌图片')
+ok(ipad.includes('htmlImageSources(p.materialHtml)'), 'iPad 错题映射须把材料富文本图并入 materialImgs')
+ok(ipad.includes('analysisHtml: richHtmlForIpad(p.analysisHtml)'), 'iPad 须保留解析富文本及其图片')
+ok(ipad.includes('imageHtml(q.materialImgs, \'eb-q-images\')'), 'iPad 答题页须渲染材料富文本图')
+ok(ipad.includes('q.analysisHtml || ebTipOf(q)'), 'iPad 归档解析须优先渲染含图富文本')
+ok(/ebRenderTab[\s\S]{0,200}xcRetryCloudImgs\(\)/.test(ipad), '切 tab/翻页后须补云图水合')
+ok(/runnerList'\).innerHTML = listHtml[\s\S]{0,200}xcRetryCloudImgs\(\)/.test(ipad), '重刷答题页渲染后须补云图水合')
+
 console.log(`analysis-image-ipad: ${n}/${n} 断言通过`)

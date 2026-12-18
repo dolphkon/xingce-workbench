@@ -29,8 +29,12 @@ export function stemImagesOf(item: Mistake): string[] {
 export default function QuestionMaterial({ item, className = '' }: Props) {
   const images = materialImagesOf(item)
   if (!item.material && !item.materialHtml && !images.length) return null
-  // 历史 materialHtml 可能内嵌同一批图表，图片改由 materialImages 统一展示，避免重复渲染
-  const richHtml = images.length ? richHtmlForPreview(item.materialHtml ?? '').replace(/<img\b[^>]*>/gi, '') : richHtmlForPreview(item.materialHtml ?? '')
+  // 只去掉「与 materialImages 同一张」的内嵌图，避免重复；
+  // 编辑时插进材料富文本的公式/图形图不在这批数组里，必须保留，否则图形推理题只剩「见上图」。
+  const preview = richHtmlForPreview(item.materialHtml ?? '')
+  const richHtml = images.length
+    ? preview.replace(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi, (full, src: string) => (images.includes(src) ? '' : full))
+    : preview
   return (
     <div className={`pe-q-material mistake-material ${className}`.trim()}>
       {item.materialHtml ? (

@@ -10,7 +10,11 @@ import DOMPurify from 'dompurify'
 const ALLOWED_TAGS = ['p', 'div', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'ul', 'ol', 'li', 'span', 'img']
 const ALLOWED_ATTR = ['style', 'src', 'alt', 'width', 'height', 'class', 'data-w', 'contenteditable']
 
-/** 过滤危险标签/属性，同时放行 base64 内嵌图片 */
+/**
+ * 过滤危险标签/属性，同时放行 base64 内嵌图片与 cloud:// 云存储引用。
+ * cloud:// 是本项目外置图片的指针协议，默认 URI 白名单会当成未知协议剥掉，
+ * 导致富文本里的云图在保存/预览时变成空 src，必须显式放行。
+ */
 export function sanitizeRichHtml(html: string): string {
   if (!html) return ''
   return DOMPurify.sanitize(html, {
@@ -18,6 +22,7 @@ export function sanitizeRichHtml(html: string): string {
     ALLOWED_ATTR,
     ADD_DATA_URI_TAGS: ['img'],
     ALLOW_DATA_ATTR: true,
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|cloud):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   })
 }
 
@@ -53,6 +58,8 @@ export function richTextToPlain(html: string): string {
     img.replaceWith(mark)
   })
   return (doc.body.textContent ?? '')
+    // 去掉图片后光标锚点用的零宽字符，避免污染纯文本解析/搜索
+    .replace(/\u200b/g, '')
     .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

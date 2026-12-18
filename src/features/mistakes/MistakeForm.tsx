@@ -163,6 +163,10 @@ export default function MistakeForm({ initial: rawInitial, examCategory, onSaved
   // 粘贴图片：自动上传（入列）并 OCR 识别；仅在表单挂载期间监听
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
+      // 富文本编辑器（材料/解析）自己处理图片粘贴；这里只接管题干等普通输入框的截图 OCR。
+      // 否则往解析里粘一张公式图，会被同时塞进「题目图片」，表现为图片跑到材料/题目区。
+      const target = event.target as HTMLElement | null
+      if (target?.closest('.rte-body, [contenteditable="true"]')) return
       const files = Array.from(event.clipboardData?.items ?? [])
         .filter((item) => item.type.startsWith('image/'))
         .map((item) => item.getAsFile())

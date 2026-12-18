@@ -1380,6 +1380,16 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.10 解析区公式图内联混排 + 发布构建入口污染根治（2026-12-18）
+- **现象**：用户两次反馈"图片跑到材料""图片后无法继续输入文字"，期望实现「文字 → 公式图 → 文字」行内混排。此前多轮修复均"未生效"。
+- **真根因（隐蔽）**：发布目录 `/Users/kondolph/WorkBuddy/xingce-workbench-ai/index.html` 被历史构建产物覆盖，只剩带 hash 的 `<script src="./assets/index-XXX.js">`，丢失 Vite 入口 `<script type="module" src="/src/main.tsx">`。此后每次 `vite build` 都把旧 bundle 当输入重新打包，**源码改动从未真正进入线上产物**——这是"修复了却没生效"的元凶。git 主仓库 `index.html` 入口正常。
+- **编辑器修复**（`src/components/RichTextEditor.tsx`）：`insertImages` 从"无条件折叠到末尾 + `execCommand('insertHTML')` + 图片后 `<br>`"重写为——① `saveCaret()` 在异步压缩前保存光标 Range 快照（按钮点击瞬间保存，文件对话框会打断焦点）；② 用 `DocumentFragment` 在光标处一次插入，保证多图顺序；③ 每张图后用零宽字符 `\u200b` 作可输入锚点（替代 `<br>`），光标 `setStartAfter` 落到图片之后可直接续写；④ 全程 DOM Range 插入，不依赖 WebView 下会静默失败的 `execCommand`。alt 改「公式图片」。
+- **配套**：`global.css` 的 `.rt-image` 改 `inline-block + vertical-align:middle`，`.analysis-block img` 内联对齐；`richText.ts` 的 `richTextToPlain` 清洗 `\u200b` 避免污染纯文本与搜索。
+- **构建入口修复**：发布目录 `index.html` 从备份 `index.vite.html.bak`/主仓库恢复正确 `/src/main.tsx` 入口；构建产物同步到根 `assets/`、`index.html`、`public/ipad-app.html`、`webroot/` 全部副本。新 bundle `index-CeGMDTZQ.js` 验证：旧 `insertHTML` 插入标记 0、零宽锚点 2。
+- **回提主仓库**：上轮仅存在于发布目录的 6 处源码修复（QuestionMaterial/QuestionBankPage/MistakeForm/MotherForm/richText/ipad-app）本次一并同步回 git 主仓库，两目录 `src/` 完全一致。
+- **验证**：`typecheck` 通过、`test:refine` 全绿、`test-analysis-image-ipad` 44/44、新 `e2e-inline-formula.mjs` 真实浏览器 PASS（DOM 顺序 `文字(0)→图(1)→文字(2)`、零宽锚点存在、无 `<br>`、保存纯文本 `甲方速度[图]乙方速度` 零宽已清洗、无 JS 报错）；主仓库/发布目录构建 bundle hash 一致。
+- **教训**：发布目录的 `index.html` 必须始终保留 Vite 源码入口，严禁把 `dist/index.html` 直接覆盖回源码根；每次构建后核验 bundle 内含本次改动标记（如零宽锚点），防止"改了没生效"。
+
 ### 16.4.9 编辑错题的笔记/解析丢失根治（2026-12-16）
 - **现象**：用户反馈编辑错题时笔记和解析丢失，截图显示编辑弹窗解析有内容、笔记框空。
 - **诊断**：E2E 复现（headless 编辑→填笔记/解析→保存→重开）证明编辑保存功能本身正常，字段 `notes`/`analysis` 均保留；云端 53 条错题 `analysis` 全在、`notes` 仅 2 条。排除表单/富文本/缓存丢字段。真正根因：`syncNow()` 在确认 session 后直接拉取云端，**未冲刷待推送队列**——登录过期期间用户编辑笔记，`queuePush` 落盘到 `PENDING_PUSH_KEY`，700ms 定时冲刷因无 session return 而保留；重新扫码登录后 `onAuthStateChange → sync()` 只拉取不补传，且 `flushPendingNow` 仅绑在 online/pagehide（同标签页 OAuth 回调不触发），本地笔记被云端无笔记旧版覆盖，永久丢失。

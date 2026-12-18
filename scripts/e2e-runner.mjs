@@ -43,6 +43,7 @@ const SCRIPTS = [
   'e2e-editor-format-preserve.mjs',
   'e2e-exam-category.mjs',
   'e2e-bank-mistake-sync.mjs',
+  'e2e-inline-formula.mjs',
   'e2e-eb-sync.mjs',
   'e2e-doc-sync.mjs',
   'e2e-sync-entry.mjs',

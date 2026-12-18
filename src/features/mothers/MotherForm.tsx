@@ -106,6 +106,7 @@ export default function MotherForm({ initial, mistakePoints = [], onSaved, onCan
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
+      if ((event.target as HTMLElement | null)?.closest('.rte-body, [contenteditable="true"]')) return
       const files = Array.from(event.clipboardData?.items ?? [])
         .filter((item) => item.type.startsWith('image/'))
         .map((item) => item.getAsFile())

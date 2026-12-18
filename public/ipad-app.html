@@ -1850,7 +1850,9 @@
         no: i + 1, module: q.module || '常识判断', category: q.category || '单选题',
         subModule: q.subModule || '', stem: q.stem || '', material: q.material || '',
         options: (q.options || q.opt || []).slice(), answer: q.answer || q.ans || 'A',
-        analysis: q.analysis || '', img: imgs.length ? 1 : 0, imgs: imgs
+        analysis: q.analysis || '', analysisHtml: q.analysisHtml || '',
+        materialHtml: q.materialHtml || '', materialImgs: q.materialImgs || [],
+        img: imgs.length ? 1 : 0, imgs: imgs
       }
     })
     REAL_SETS.push({ title: title, category: '行测', region: '专项练习', year: '2026', count: arr.length, custom: true, questions: arr })
@@ -2255,7 +2257,8 @@
       items.push({ key: key, setIndex: runnerState.setIndex, qIndex: i, no: q.no || (i + 1),
         module: q.module || '', category: q.category || '单选题', subModule: q.subModule || '',
         stem: q.stem || '', material: q.material || '', options: (q.options || []).slice(),
-        answer: q.answer || 'A', analysis: q.analysis || '', imgs: imgs, ts: Date.now() })
+        answer: q.answer || 'A', analysis: q.analysis || '', analysisHtml: q.analysisHtml || '',
+        materialHtml: q.materialHtml || '', materialImgs: q.materialImgs || [], imgs: imgs, ts: Date.now() })
     }
     saveMarked(kind, items)
   }
@@ -2394,8 +2397,10 @@
     if (!q) return []
     var bankImgs = IMAGE_BANK.q[si + '-' + q.no]
     if (bankImgs && bankImgs.length) return bankImgs
-    // 动态套卷（今日复盘重刷等）在 IMAGE_BANK.q 无对应 key，用题目自带的错题图兜底
-    return (q.imgs && q.imgs.length) ? q.imgs : []
+    // 动态套卷（今日复盘重刷等）在 IMAGE_BANK.q 无对应 key：优先题目自身的图，
+    // 其次用 materialHtml 抽出的材料图（图形推理的题干+选项合图常存在这里）。
+    if (q.imgs && q.imgs.length) return q.imgs
+    return (q.materialImgs && q.materialImgs.length) ? q.materialImgs : []
   }
   /* cloud:// 图片引用解析：Web 端外置到 Storage 后，云端 payload 里是 cloud:// 指针。
      iPad 用同一 SDK 的 storage.download(path)（鉴权通道，无签名过期）下载成 blob URL。
@@ -2405,6 +2410,16 @@
   function xcHydrateCloudImg(img) {
     if (xcCloudImgSeen.has(img)) return
     var ref = img.getAttribute('data-cloud')
+    // 富文本里直接带 src="cloud://..." 的 img：先转成占位协议，避免浏览器尝试加载非法 URL
+    if (!ref) {
+      var raw = img.getAttribute('src') || ''
+      if (raw.indexOf('cloud://') === 0) {
+        ref = raw
+        img.setAttribute('data-cloud', ref)
+        img.removeAttribute('src')
+        img.classList.add('xc-cloud-img')
+      }
+    }
     if (!ref || ref.indexOf('cloud://') !== 0) return
     var path = ref.slice(8)
     function paint(url) {
@@ -2439,7 +2454,7 @@
   /* 云图片补水量：SDK 就绪 / 云同步完成后，重新扫描尚未成功水合的 cloud 图片。
      老逻辑把 img 提前标记 seen 且失败不回滚，导致首帧早于 SDK 加载时图片永久空白。 */
   function xcRetryCloudImgs() {
-    var list = document.querySelectorAll('img.xc-cloud-img')
+    var list = document.querySelectorAll('img.xc-cloud-img, img[src^="cloud://"]')
     for (var i = 0; i < list.length; i++) {
       var img = list[i]
       if (xcCloudImgSeen.has(img)) continue
@@ -2462,7 +2477,8 @@
     return '<div class="' + cls + '">' + list.map(function (src) {
       if (typeof src === 'string' && src.indexOf('cloud://') === 0) {
         // 外置引用：先渲染占位，由 MutationObserver 异步下载填充，避免 src="cloud://" 裂图
-        return '<img class="xc-cloud-img" data-cloud="' + src + '" alt="题图" loading="lazy">'
+        var attr = String(src).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+        return '<img class="xc-cloud-img" data-cloud="' + attr + '" alt="题图" loading="lazy">'
       }
       return '<img src="' + src + '" alt="题图" loading="lazy">'
     }).join('') + '</div>'
@@ -2606,7 +2622,8 @@
           '<button class="' + (sketchId === i ? 'on' : '') + '" data-sketch="' + i + '" title="在题目上写草稿" aria-label="手写草稿"><svg class="icon sm"><use href="#i-edit"/></svg></button>' +
           '<button class="' + (fav ? 'on' : '') + '" data-fav="' + i + '" title="收藏本题" aria-label="收藏本题"><svg class="icon sm"><use href="#i-star"/></svg></button>' +
         '</span></div>' +
-        (mod !== '资料分析' && (q.material || '') ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + '</div>' : '') +
+        (mod !== '资料分析' && ((q.material || '') || (q.materialImgs && q.materialImgs.length))
+          ? '<div class="exam-q-material">' + materialParagraphHtml(q.material) + imageHtml(q.materialImgs, 'eb-q-images') + '</div>' : '') +
         '<div class="exam-q-stem">' + escHtml(q.stem).replace(/\n/g, '<br>') + '</div>' + imageHtml(questionImages(i), 'q-images') + opts +
         (disputed ? '<div class="exam-q-foot"><svg class="icon sm"><use href="#i-pin"/></svg>已标记争议题</div>' : '') +
         (fav ? '<div class="exam-q-foot fav-on"><svg class="icon sm"><use href="#i-star"/></svg>已收藏</div>' : '') +
@@ -2614,6 +2631,8 @@
     })
     closeMaterialGroup()
     document.getElementById('runnerList').innerHTML = listHtml
+    // 重刷/动态卷每次重建题卡后补一次云图水合：首帧可能早于 SDK 就绪
+    if (typeof xcRetryCloudImgs === 'function') xcRetryCloudImgs()
     // 答题卡：按模块分组，Web pe-sheet 同款圆角方题号
     var groups = [], prev = '', start = 0
     for (var j = 0; j <= arr.length; j++) {
@@ -2848,7 +2867,8 @@
         html += '</div><div class="pr-q-foot"><span class="pr-answer-line">正确答案：<b class="ans-ok">' + escHtml(r.q.answer || '—') + '</b><span class="pr-answer-sep">·</span>你的答案：<b class="' + (r.ok ? 'ans-ok' : 'ans-bad') + '">' + escHtml(r.p || '未作答') + '</b></span>'
         if (runnerState.disputed[r.i] || runnerState.fav[r.i]) html += '<span class="pr-foot-mark">已标记</span>'
         html += '</div>'
-        if (r.q.analysis) html += '<div class="pr-analysis">' + escHtml(r.q.analysis).replace(/\n/g, '<br>') + '</div>'
+        if (r.q.analysisHtml) html += '<div class="pr-analysis">' + r.q.analysisHtml + '</div>'
+        else if (r.q.analysis) html += '<div class="pr-analysis">' + escHtml(r.q.analysis).replace(/\n/g, '<br>') + '</div>'
         html += '</article>'
       })
       html += '</div>'
@@ -2895,7 +2915,9 @@
         answer: q.answer || '',
         userAnswer: r.chosen || r.p || '',
         analysis: q.analysis || '',
+        analysisHtml: q.analysisHtml || '',
         material: q.material || '',
+        materialHtml: q.materialHtml || '',
         materialImages: matImgs,
         tags: ['套卷练习'],
         images: ownImgs,
@@ -3253,11 +3275,54 @@
     }
     return q
   }
+  /* Web 富文本里的图片提取：materialHtml/analysisHtml 中的 <img src="data:|cloud://">。
+     Web 录入时图表/公式是插在材料/解析富文本里的，不一定进 images/materialImages 数组，
+     iPad 过去只看数组字段，所以图形推理题只剩「见上图A/B/C/D」而没有图。 */
+  function htmlImageSources(html) {
+    if (!html || typeof html !== 'string') return []
+    var out = [], re = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi, m
+    while ((m = re.exec(html))) {
+      var src = m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+      if (src.indexOf('data:image/') === 0 || src.indexOf('cloud://') === 0) out.push(src)
+    }
+    return out
+  }
+  /* 云同步来的富文本先做白名单清洗，再把 cloud:// 转成待水合的占位 img，避免 src="cloud://" 裂图。 */
+  function richHtmlForIpad(html) {
+    if (!html || typeof html !== 'string') return ''
+    var doc = new DOMParser().parseFromString(html, 'text/html')
+    doc.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(function (n) { n.remove() })
+    doc.querySelectorAll('*').forEach(function (n) {
+      Array.prototype.slice.call(n.attributes).forEach(function (a) {
+        if (a.name.toLowerCase().indexOf('on') === 0) n.removeAttribute(a.name)
+      })
+    })
+    doc.querySelectorAll('.rt-handle, .rt-remove').forEach(function (n) { n.remove() })
+    doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable') })
+    doc.querySelectorAll('.rt-image').forEach(function (n) {
+      while (n.firstChild) n.parentNode.insertBefore(n.firstChild, n)
+      n.parentNode.removeChild(n)
+    })
+    doc.querySelectorAll('img').forEach(function (img) {
+      var src = img.getAttribute('src') || ''
+      if (src.indexOf('cloud://') === 0) {
+        img.classList.add('xc-cloud-img')
+        img.setAttribute('data-cloud', src)
+        img.removeAttribute('src')
+      } else if (src.indexOf('data:image/') !== 0 && !/^(https?:|blob:)/i.test(src)) {
+        img.remove()
+      }
+    })
+    return doc.body.innerHTML
+  }
   function xcMistakeToEB(p) {
     var ms = xcMasteryToStage(p.reviewStatus)
     var tag = p.point || (Array.isArray(p.tags) && p.tags.length ? p.tags.join('·') : (p.subType || ''))
     var dateStr = p.createdAt ? new Date(p.createdAt).toISOString().slice(0, 10) : ''
     var split = splitLegacyMistakeText(p.title, p.material)
+    // 富文本里的图并入材料图数组（保持原有 images/materialImages 优先，不重复）
+    var matImgs = Array.isArray(p.materialImages) ? p.materialImages.filter(function (x) { return !!x }).slice() : []
+    htmlImageSources(p.materialHtml).forEach(function (src) { if (matImgs.indexOf(src) < 0) matImgs.push(src) })
     return {
       id: 0, // 由加载流程按顺序分配数字 id（iPad 内部以数字索引）
       webId: p.id,
@@ -3267,9 +3332,10 @@
       ans: p.answer || '',
       my: p.userAnswer || '',
       embed: split.material,
-      materialImgs: Array.isArray(p.materialImages) ? p.materialImages.filter(function (x) { return !!x }).slice() : [],
+      materialImgs: matImgs,
       imgs: Array.isArray(p.images) ? p.images.filter(function (x) { return !!x }).slice() : [],
       tip: p.analysis || '',
+      analysisHtml: richHtmlForIpad(p.analysisHtml),
       tag: tag || '',
       wrong: p.wrong || p.errorType || '',
       sec: Number(p.sec) || 0, sec_target: Number(p.secTarget) || 0, level: Number(p.level) || 1,
@@ -3462,6 +3528,10 @@
         options: qq.options || [],
         answer: qq.answer || '',
         analysis: qq.analysis || '',
+        analysisHtml: richHtmlForIpad(qq.analysisHtml),
+        materialHtml: qq.materialHtml || '',
+        materialImgs: shared.slice(),
+        imgs: ownImgs.slice(),
         img: (ownImgs.length || isMat) ? 1 : 0
       })
     })
@@ -4206,7 +4276,7 @@
         '<div class="eb-opts-plain">' +
           q.opt.map(function (o, i) { return '<div class="eb-optline"><span class="l">' + 'ABCD'[i] + '</span><span>' + o + '</span></div>' }).join('') +
         '</div>' +
-        (q.archived ? '<div class="eb-ana"><div><b>正确答案：</b><span class="ans">' + q.ans + '</span></div><div style="margin-top:4px"><b>解析：</b>' + ebTipOf(q) + '</div><div class="src">来源：' + ebSrcOf(q) + '</div><div class="src">知识点：' + (q.tag || '—') + '</div></div>' : '') +
+        (q.archived ? '<div class="eb-ana"><div><b>正确答案：</b><span class="ans">' + q.ans + '</span></div><div style="margin-top:4px"><b>解析：</b>' + (q.analysisHtml || ebTipOf(q)) + '</div><div class="src">来源：' + ebSrcOf(q) + '</div><div class="src">知识点：' + (q.tag || '—') + '</div></div>' : '') +
         '<span class="m">' + ebModBadge(q.module, true) + '</span>' +
       '<div class="eb-src"><b>来源：</b>' + ebSrcOf(q) + '</div>' +
       '</div>' +
@@ -4274,6 +4344,7 @@
   function ebRenderTab() {
     var lists = ebComputeLists()
     ebTabs(lists); ebRenderView(lists)
+    if (typeof xcRetryCloudImgs === 'function') xcRetryCloudImgs()
   }
   function ebOpen(ids, label, mode, recordId) {
     if (!ids.length) { say('当前没有可复盘的题目'); return }
@@ -4386,7 +4457,7 @@
         (q.imgs && q.imgs.length ? imageHtml(q.imgs, 'eb-q-images') : '') +
         opts +
         '<div style="font-size:.72em;color:hsl(var(--eb-fg)/.5);margin-top:10px">' + (q.sec ? ('用时 ' + q.sec + 's' + (q.sec_target ? ' / 目标 ' + q.sec_target + 's' : '') + (slow ? ' · 超时' : '')) : '未记录用时') + ' · 通过 ' + q.times + ' 次 · 连续 ' + q.streak + '</div>' +
-        '<div class="eb-detailbox"><b>解析</b> ' + q.tip + '</div>' + fb +
+        '<div class="eb-detailbox"><b>解析</b> ' + (q.analysisHtml || q.tip) + '</div>' + fb +
       '</div>' +
       '<div class="eb-modalfoot">' +
         (m.mode === 'memory'
@@ -4395,6 +4466,7 @@
           : '<button class="eb-btn-fail" data-ebact="fail"' + (m.feedback ? ' disabled' : '') + '>↺ 仍需巩固 · 回退一档</button>' +
             '<button class="eb-btn-pass" data-ebact="pass"' + (m.feedback ? ' disabled' : '') + '>✓ ' + (q.stage >= EB_ARCHIVED - 1 ? '已掌握 · 归档' : '已掌握 · 推进') + '</button>') +
       '</div>'
+    if (typeof xcRetryCloudImgs === 'function') xcRetryCloudImgs()
   }
   function ebSetView(v, hash) {
     if (EB_VIEWS.indexOf(v) < 0) return
