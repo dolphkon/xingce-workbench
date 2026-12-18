@@ -1380,6 +1380,17 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.12 解析公式图与正文字号比例协调（em 缩放，根治图内文字比正文大2-3倍）（2026-12-19）
+- **现象**：用户截图反馈"解析显示时图片文字大小需要和周围文字保持合理比例、协调"——解析区正文字约13px，内嵌公式图按原始尺寸渲染，图内文字达30px+，失调2-3倍。
+- **根因**：`richHtmlForPreview` 为预览清洗剥离了图片的 `width/height/style/data-w` 全部固定尺寸（本意交 CSS 缩放），但 CSS `.analysis-block img` 只有 `height:auto; max-width:100%`，没有字号基准约束 → 裸 `<img>` 按原始像素（可达320×80+）渲染，图内文字远大于正文。属于"编辑时协调、保存后变大"。
+- **修复**（`src/styles/global.css`，纯 CSS + 容器作用域，避免误伤材料区大图）：
+  - `.analysis-block img`（错题详情解析）：`height:1.9em; width:auto; max-width:100%; max-height:96px; object-fit:contain; vertical-align:middle; margin:0 3px` —— 高度绑定正文字号 em，随字号等比缩放，编辑/预览协调一致。
+  - `.mistake-notes img`（笔记）、`.bank-item-analysis img`（题库解析预览）同样处理。
+  - 材料区 `.bank-item-material-rich img` / `.pe-material-rich img` 保持原展示规则（按容器宽度自适应、大图），不受公式图缩放影响。
+- **为何不用 richHtmlForPreview 加语义 class**：该函数被材料区与解析区共用，材料大图也来自 rt-image 包装，统一标记会误伤；改用 CSS 容器作用域更精准、改动面最小。
+- **验证**：`typecheck` 通过、`test:refine` 全绿、图片回归 49/49（新增 5 条 em 缩放断言）；新增 `e2e-analysis-image-scale.mjs` 真实浏览器（种子含图错题→详情选选项揭示解析→测几何）PASS：原图320×80 渲染为118.5×29.6px、正文字号15.6px、图片高≈行高1.08倍（原为80px大3倍）、无 width/style 固定尺寸、无 JS 报错。
+- **配套**：E2E runner 加入 `e2e-analysis-image-scale.mjs`；测试图 `scripts/fixtures/formula-wide.png`（320×80）复用。
+
 ### 16.4.11 公式图紧挨在「=」后同一行（图片自适应行宽，根治固定360px换行）（2026-12-19）
 - **现象**：用户截图反馈"图片要支持紧挨在文字后面（即=后面）"——在解析区输入"…则一段时间内的充电功率="后插入公式图，图片被挤到下一行，无法紧邻等号。
 - **根因**：`RichTextEditor.insertImages` 把图片**固定写死 360px**（`setAttribute('width','360')` + `style.width='360px'`）。光标在"="后已接近行尾，剩余空间远小于 360px，浏览器强制换行；叠加 `.rte-body img{display:block}` 的块级表现，图片必然另起一行。
