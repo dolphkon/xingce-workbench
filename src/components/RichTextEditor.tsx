@@ -22,6 +22,22 @@ interface Props {
 
 interface DragState { img: HTMLImageElement; startX: number; startWidth: number }
 
+// 内联公式图显示尺寸约束：目标高度约两行文字，宽度按宽高比推导并受可用行宽约束
+const INLINE_IMG_TARGET_H = 40
+const INLINE_IMG_MIN_W = 96
+const INLINE_IMG_MAX_W = 320
+
+/**
+ * 按图片原始宽高比推导内联显示宽度。
+ * availableW 为光标到行尾的可用宽度，保证公式图能紧挨在「=」后同一行显示，
+ * 而不是被固定大宽度挤到下一行；有下限避免缩得看不清，实在放不下时交由浏览器换行。
+ */
+function fitInlineWidth(w: number, h: number, availableW: number): number {
+  const natural = w > 0 && h > 0 ? Math.round((w * INLINE_IMG_TARGET_H) / h) : INLINE_IMG_MAX_W / 2
+  const ceiling = Math.min(INLINE_IMG_MAX_W, w > 0 ? w : INLINE_IMG_MAX_W, Math.max(INLINE_IMG_MIN_W, availableW))
+  return Math.round(Math.max(INLINE_IMG_MIN_W, Math.min(natural, ceiling)))
+}
+
 export default function RichTextEditor({ value, onChange, placeholder = '可输入文字、插入图片并拖拽调整大小…', showOrderedList = true, analysisEditor = false }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -118,17 +134,28 @@ export default function RichTextEditor({ value, onChange, placeholder = '可输�
     caretRef.current = root.contains(range.commonAncestorContainer) ? range.cloneRange() : null
   }
 
+  /** 读取 DataURL 图片的原始宽高，用于按宽高比自适应显示尺寸 */
+  const measureImage = (src: string): Promise<{ w: number; h: number }> =>
+    new Promise((resolve) => {
+      const image = new Image()
+      image.onload = () => resolve({ w: image.naturalWidth, h: image.naturalHeight })
+      image.onerror = () => resolve({ w: 0, h: 0 })
+      image.src = src
+    })
+
   /**
    * 在当前光标处以内联方式插入图片，实现「文字 → 图片(公式) → 继续文字」的混排。
    *
    * 关键点：
    * 1. 光标位置在压缩前由 saveCaret 快照保存；压缩是异步的，await 后原 Range 仍可复用。
-   * 2. 每插入一张图都用一个零宽字符锚点（\u200b）占位：图片包装是 contenteditable=false，
+   * 2. 图片按原始宽高比自适应显示（目标高度约两行文字、宽度按比推导并设上限），
+   *    而非固定 360px —— 固定大宽度会在「=」后这种接近行尾的位置被浏览器挤到下一行。
+   * 3. 每插入一张图都用一个零宽字符锚点（\u200b）占位：图片包装是 contenteditable=false，
    *    光标无法进入，锚点让光标稳定落在图片之后，用户可立即继续输入文字。
-   * 3. 锚点是普通文本节点而非 <br>：图片与文字保持同一行内流，公式可嵌在句子中间。
-   * 4. 全程用 DOM Range 插入，不依赖 execCommand（内嵌 WebView 下会静默失败）。
+   * 4. 锚点是普通文本节点而非 <br>：图片与文字保持同一行内流，公式可嵌在句子中间。
+   * 5. 全程用 DOM Range 插入，不依赖 execCommand（内嵌 WebView 下会静默失败）。
    */
-  const insertImages = (sources: string[]) => {
+  const insertImages = async (sources: string[]) => {
     const root = rootRef.current
     if (!root || !sources.length) return
     const sel = window.getSelection()
@@ -140,20 +167,38 @@ export default function RichTextEditor({ value, onChange, placeholder = '可输�
       range.selectNodeContents(root)
       range.collapse(false)
     }
+    // 光标到编辑区右边界的可用宽度：折叠光标时 getBoundingClientRect 给出光标 x 坐标
+    // 公式图据此收窄到「光标后剩余空间」，才能紧挨在「=」后同一行而不是被挤到下一行
+    let availableW = Number.POSITIVE_INFINITY
+    try {
+      const rootRect = root.getBoundingClientRect()
+      const caretRect = range.getBoundingClientRect()
+      const caretX = caretRect.width === 0 && caretRect.height === 0 ? caretRect.left : caretRect.right
+      // 预留 28px：rt-image 左右 margin 共 6px + 右下角缩放手柄/删除按钮溢出约 10px + 光标安全余量
+      availableW = Math.max(INLINE_IMG_MIN_W, rootRect.right - caretX - 28)
+    } catch {
+      // getBoundingClientRect 在极端布局下可能抛错，回退为不约束（仅按宽高比）
+    }
+    // 异步读取每张图的自然尺寸，按宽高比推导显示宽度
+    const dims = await Promise.all(sources.map(measureImage))
     // 有选区时替换选中内容；折叠光标则原地插入
     range.deleteContents()
     // 用 DocumentFragment 一次插入，保证多张图片按选择顺序排列（连续 insertNode 会逆序）
     const frag = document.createDocumentFragment()
     let lastAnchor: Text | null = null
-    for (const src of sources) {
+    sources.forEach((src, i) => {
+      const { w, h } = dims[i]
+      const width = fitInlineWidth(w, h, availableW)
       const wrap = document.createElement('span')
       wrap.className = 'rt-image'
       wrap.setAttribute('contenteditable', 'false')
       const img = document.createElement('img')
       img.src = src
       img.alt = '公式图片'
-      img.setAttribute('width', '360')
-      img.style.width = '360px'
+      img.setAttribute('width', String(width))
+      img.style.width = `${width}px`
+      // data-w 与拖拽/推送重绘共用同一显示宽度，避免缩放后视觉不一致
+      img.setAttribute('data-w', String(width))
       const handle = document.createElement('span')
       handle.className = 'rt-handle'
       handle.title = '拖拽调整大小'
@@ -166,7 +211,7 @@ export default function RichTextEditor({ value, onChange, placeholder = '可输�
       const anchor = document.createTextNode('\u200b')
       frag.append(wrap, anchor)
       lastAnchor = anchor
-    }
+    })
     range.insertNode(frag)
     if (lastAnchor) {
       const after = document.createRange()

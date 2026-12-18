@@ -1380,6 +1380,18 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.11 公式图紧挨在「=」后同一行（图片自适应行宽，根治固定360px换行）（2026-12-19）
+- **现象**：用户截图反馈"图片要支持紧挨在文字后面（即=后面）"——在解析区输入"…则一段时间内的充电功率="后插入公式图，图片被挤到下一行，无法紧邻等号。
+- **根因**：`RichTextEditor.insertImages` 把图片**固定写死 360px**（`setAttribute('width','360')` + `style.width='360px'`）。光标在"="后已接近行尾，剩余空间远小于 360px，浏览器强制换行；叠加 `.rte-body img{display:block}` 的块级表现，图片必然另起一行。
+- **修复**（`src/components/RichTextEditor.tsx`）：
+  - 新增 `measureImage()` 异步读取图片自然宽高；新增 `fitInlineWidth(w,h,availableW)` 按宽高比推导显示宽度（目标高度约两行文字 40px，下限 96px 上限 320px，且不超过原图宽度与自然比例）。
+  - 插入前用 `range.getBoundingClientRect()` 算光标到编辑区右边界的可用宽度，预留 **28px**（rt-image 左右 margin 6px + 缩放手柄/删除按钮溢出约 10px + 光标余量），据此收窄图片，保证能塞进"="后同一行。
+  - 图片写 `width`/`style.width`/`data-w` 一致，拖拽缩放与推送重绘共用同一显示宽度。
+  - 关键教训：可用宽度余量若只算光标位置（12px）不够，手柄溢出会把图片再次挤到下一行，必须预留 28px。
+- **配套**：`global.css` 的 `.rte-body img` 从 `display:block` 改为 `display:inline-block; vertical-align:middle`，图片与文字真正同行。
+- **验证**：`typecheck` 通过、`test:refine` 16/16、`test-analysis-image-ipad` 44/44；`e2e-inline-formula.mjs` 升级为**几何断言**（长文案把光标推到接近行尾）+ 真实浏览器 PASS：图片中心与文字中心差 2.5px（同一行）、水平间距 3px（紧邻）、宽度自适应 118px（<=原图320）、图片后可续写、无 `<br>`、零宽锚点保留、无 JS 报错。新增测试图 `scripts/fixtures/formula-wide.png`（320×80）。
+- **构建**：新 bundle `index-CJA6FNPR.js`，固定 360px 标记 0、公式图片 alt 3、零宽锚点 2；严格在**源码目录**构建（发布目录 `index.html` 为产物态、入口为 0，严禁在发布目录跑 build）。
+
 ### 16.4.10 解析区公式图内联混排 + 发布构建入口污染根治（2026-12-18）
 - **现象**：用户两次反馈"图片跑到材料""图片后无法继续输入文字"，期望实现「文字 → 公式图 → 文字」行内混排。此前多轮修复均"未生效"。
 - **真根因（隐蔽）**：发布目录 `/Users/kondolph/WorkBuddy/xingce-workbench-ai/index.html` 被历史构建产物覆盖，只剩带 hash 的 `<script src="./assets/index-XXX.js">`，丢失 Vite 入口 `<script type="module" src="/src/main.tsx">`。此后每次 `vite build` 都把旧 bundle 当输入重新打包，**源码改动从未真正进入线上产物**——这是"修复了却没生效"的元凶。git 主仓库 `index.html` 入口正常。

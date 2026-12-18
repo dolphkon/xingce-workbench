@@ -4,9 +4,9 @@ import { chromium } from 'playwright-core'
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+// 320×80 的宽扁公式图（PNG）：用于验证图片按宽高比自适应、且能紧挨在文字后同一行
 const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
+  await (await import('node:fs/promises')).readFile(new URL('./fixtures/formula-wide.png', import.meta.url)),
 )
 const STEM = '行测内联公式混排E2E题干甲乙追及求速度'
 
@@ -41,9 +41,9 @@ await page.locator('.list-item', { hasText: STEM.slice(0, 10) }).locator('button
 const editor = page.locator('.rte-analysis').first()
 await editor.waitFor({ state: 'visible' })
 
-// 2. 输入前置文字，光标留在末尾
+// 2. 输入前置文字（长文案把光标推到接近行尾，复现用户「充电功率=」截图场景），光标留在末尾
 await editor.click()
-await page.keyboard.type('甲方速度')
+await page.keyboard.type('根据功率均匀降低知该类题类似匀变速问题则一段时间内的充电功率等于甲方速度')
 r.beforeInsert = await editor.evaluate((el) => el.innerHTML)
 
 // 3. 点「插入图片」→ 真实文件输入路径（验证光标快照在文件对话框场景生效）
@@ -77,6 +77,50 @@ r.domOrder = domOrder
 assert.ok(domOrder.idxTextA >= 0 && domOrder.idxImg > domOrder.idxTextA && domOrder.idxTextB > domOrder.idxImg,
   `图片须内联插在两段文字之间，实际节点顺序 ${JSON.stringify(domOrder)}`)
 
+// 几何断言：图片须「紧挨在文字后同一行」——这是用户核心诉求（公式紧跟「=」）
+const geo = await editor.evaluate((el) => {
+  const wrap = el.querySelector('.rt-image')
+  const img = wrap?.querySelector('img')
+  if (!img) return null
+  const imgRect = img.getBoundingClientRect()
+  // 找到图片前紧邻的文字节点，测量其末尾位置
+  const nodes = Array.from(el.childNodes)
+  const imgIdx = nodes.indexOf(wrap)
+  let textNode = null
+  for (let i = imgIdx - 1; i >= 0; i--) {
+    const n = nodes[i]
+    if (n.nodeType === 3 && (n.textContent || '').trim()) { textNode = n; break }
+  }
+  let textRect = null
+  if (textNode) {
+    const rg = document.createRange()
+    rg.setStart(textNode, Math.max(0, (textNode.textContent || '').length - 1))
+    rg.setEnd(textNode, textNode.textContent.length)
+    textRect = rg.getBoundingClientRect()
+  }
+  const bodyRect = el.getBoundingClientRect()
+  return {
+    imgTop: imgRect.top, imgBottom: imgRect.bottom, imgLeft: imgRect.left, imgWidth: imgRect.width,
+    textTop: textRect?.top ?? null, textBottom: textRect?.bottom ?? null, textRight: textRect?.right ?? null,
+    bodyRight: bodyRect.right,
+    hasText: !!textNode,
+  }
+})
+r.geo = geo
+assert.ok(geo && geo.hasText, '须能定位图片前的文字节点以测量同行')
+// 同一行判定：图片垂直中心与文字垂直中心差 < 行高（约 22px）；换行会差出一个图片高度
+const imgMid = (geo.imgTop + geo.imgBottom) / 2
+const textMid = (geo.textTop + geo.textBottom) / 2
+assert.ok(Math.abs(imgMid - textMid) < 24,
+  `图片须与前置文字同一行（紧挨文字后），实际中心差 ${Math.abs(imgMid - textMid).toFixed(1)}px`)
+// 水平紧邻：图片左边缘距文字末尾 < 16px（含零宽锚点与边距），不得远隔或另起一行
+const horizontalGap = geo.imgLeft - (geo.textRight ?? geo.imgLeft)
+assert.ok(horizontalGap >= -4 && horizontalGap < 16,
+  `图片须紧挨文字之后，实际水平间距 ${horizontalGap.toFixed(1)}px`)
+// 自适应宽度：320×80 原图按目标高度 40 推得 ~160px，且必须远小于旧的固定 360px
+assert.ok(geo.imgWidth > 0 && geo.imgWidth <= 320, `图片宽度须按宽高比自适应（<=原图320），实际 ${geo.imgWidth.toFixed(1)}px`)
+assert.ok(geo.imgWidth < 300, `图片不得再被固定为大宽度挤到下一行，实际 ${geo.imgWidth.toFixed(1)}px`)
+
 // 无强制换行；图片包装 inline-block；零宽锚点在图片之后
 assert.ok(!/<br>/.test(r.afterContinue), '图片与文字之间不得出现 <br> 强制换行')
 assert.ok(/class="rt-image"/.test(r.afterContinue), '图片须带 rt-image 包装')
@@ -100,5 +144,5 @@ assert.ok(/<img/.test(saved?.analysisHtml || ''), '保存的富文本须含图�
 
 assert.deepEqual(errors, [], `不应有 JS 报错：${errors.join('; ')}`)
 console.log('E2E 解析内联公式混排：PASS')
-console.log(JSON.stringify({ beforeInsert: r.beforeInsert, domOrder: r.domOrder, anchor: r.anchor, savedAnalysis: r.savedAnalysis, errors }, null, 2))
+console.log(JSON.stringify({ domOrder: r.domOrder, geo: r.geo, anchor: r.anchor, savedAnalysis: r.savedAnalysis, errors }, null, 2))
 await browser.close()
