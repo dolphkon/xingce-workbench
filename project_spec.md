@@ -1380,6 +1380,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.13 公式图再放大至 2.4em，提升图内公式可读性（2026-12-19）
+- **现象**：16.4.12 的 1.9em 虽消除"图比正文大 2-3 倍"，但用户仍反馈图内公式文字偏小，希望再大些且与正文协调。
+- **修复**（`src/styles/global.css`）：`.analysis-block img`（错题详情解析）、`.mistake-notes img`（笔记）、`.bank-item-analysis img`（题库解析预览）统一由 `height:1.9em` 调为 `height:2.4em`，保持 `display:inline; vertical-align:middle; width:auto; max-width:100%; max-height:96px; object-fit:contain; margin:0 3px`。仍按正文字号等比缩放，材料区大图规则不变。
+- **防回归**：`scripts/test-analysis-image-ipad.mjs` 3 条 em 断言同步改为 2.4em；`scripts/e2e-analysis-image-scale.mjs` 阈值改为 2.1–2.6 倍字号。
+- **验证**：图片回归 49/49；`npm run build` 通过；`e2e-analysis-image-scale` PASS（字号 15.6px、图高 37.4px=2.4em、图宽 149.75px、仍贴「=」后、无固定尺寸/无 JS 报错）；`e2e-inline-formula` PASS（图后可续写、零宽锚点保留）。
+- **发布**：commit `b984523` push origin main → 产物 `index-BpHmdMJ5.css` rsync 至发布目录 → WorkBuddy 复用 appId 静态重发（verified=true），线上 CSS 实测 3 处 `height:2.4em`、iPad 页 HTTP 200，分享码 `QEQEGZR6PN` 不变。
+
 ### 16.4.12 解析公式图与正文字号比例协调（em 缩放，根治图内文字比正文大2-3倍）（2026-12-19）
 - **现象**：用户截图反馈"解析显示时图片文字大小需要和周围文字保持合理比例、协调"——解析区正文字约13px，内嵌公式图按原始尺寸渲染，图内文字达30px+，失调2-3倍。
 - **根因**：`richHtmlForPreview` 为预览清洗剥离了图片的 `width/height/style/data-w` 全部固定尺寸（本意交 CSS 缩放），但 CSS `.analysis-block img` 只有 `height:auto; max-width:100%`，没有字号基准约束 → 裸 `<img>` 按原始像素（可达320×80+）渲染，图内文字远大于正文。属于"编辑时协调、保存后变大"。
