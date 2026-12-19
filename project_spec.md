@@ -1392,6 +1392,7 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
   - `public/ipad-app.html`：`ebEnsureMaterial` 去掉 `module==='m5'` 限制，所有题型缺图时都从 `bankMaterialForMistake`/`IMAGE_BANK` 回填 `imgs/materialImgs`，覆盖列表与今日复盘重刷。
 - **防回归**：`test-bank-order.mjs` 新增套卷名归一化与同题去重断言；`test-material-backfill.mjs` 新增轻量补丁与命中逻辑断言（8/8）；`test-analysis-image-ipad.mjs` 新增双端回填断言（56/56）；新增 `e2e-mistake-image-backfill.mjs` 真实浏览器验证无图错题详情自动回填原图（4ms，图片可加载），接入 E2E runner。
 - **验证**：`npm run build` 通过；`npm run test:refine` 全绿；相关 E2E PASS。`e2e-bank-sets` 仍受既有「确认入库」弹窗时序问题影响（本轮未改动该流程）。
+- **发布**：commit `8ebd559` push origin main；产物 rsync 至 `xingce-workbench-ai`，复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 静态重发（verified=true），分享码 `QEQEGZR6PN` 不变。线上核验：入口引用新 JS `index-uJa1fuw5.js`（含题图补丁）、CSS `index-BpHmdMJ5.css`（3 处 2.4em）、iPad 页带分享码 HTTP 200 且含全模块回填逻辑。用户明确后续修复验证后直接发布、不再逐次确认。
 
 ### 16.4.13 公式图再放大至 2.4em，提升图内公式可读性（2026-12-19）
 - **现象**：16.4.12 的 1.9em 虽消除"图比正文大 2-3 倍"，但用户仍反馈图内公式文字偏小，希望再大些且与正文协调。
