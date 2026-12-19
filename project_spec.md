@@ -1380,6 +1380,16 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.16 iPad 反复"未修复"根因=Safari 缓存旧 HTML；新增 v3 破缓存入口 + 云端补题（2026-12-19 续6）
+- **现象**：16.4.15 上线核验全通过，用户仍反馈 iPad 端"还是没修复、图片未显示",要求给使用链接。
+- **根因**：线上 `ipad-app.html` 的 md5 与本地 dist/发布目录完全一致（确认已发布最新代码）、标题与云端标题一致、内置图库 4-76~83 真图完整、兜底逻辑单元测试通过——唯一能解释"线上正确但用户端无效"的是 **iPad Safari 对同名 `ipad-app.html` 的启发式缓存**（虽然页面有 no-cache meta，但从主屏书签/历史进入仍命中旧版），用户实际运行的是修复前的旧 JS。
+- **修复**：
+  - 新增全新文件名入口 `public/ipad.html`（v3）：URL 与 `ipad-app.html` 不同，强制 Safari 拉新文件，彻底绕开缓存；`<title>` 标 `v3 (2026-12-19 修复版)`，右下角加 `v3 · 12/19修复` 绿色角标，用户可肉眼确认加载版本（看到 v2 说明仍是缓存）。保留旧入口兼容。
+  - 云端源数据补回 2027 执法卷缺失的第45题（`paper-set-1fiqe18`：129→130 题），从内置卷转换字段写入。图形题 base64 真图体积大（8 题 414KB），为避免同步 payload 膨胀仍由前端兜底补图，写入测试值后已恢复空串占位，不留破图。
+  - 新增 `e2e-ipad-realcloud.mjs`：用**真实云端字段结构**（`title/images/options/type`，无 `stem/imgs/module`，缺45题、76-83 空串图）注入缓存——前几轮 fixture 用内置字段掩盖了真实字段路径。验证结果：130 题、答题卡 `1/130`、题76 题干显示、0 JS 报错，v3 新入口同样 PASS。
+- **验证**：`test:refine` 全绿（16/16 + 143 官方答案 + 67/67 图片 + 8/8 兜底）；`npm run build` 通过；新入口 `dist/ipad.html` 含全部 4 处修复标记。
+- **发布**：commit `125384c` 推送；dist rsync 至发布目录，复用 appId `wbapp_6G3nteaUKurmlxHnjcgVk3` 静态重发（verified=true），分享码 `QEQEGZR6PN` 不变。线上 `ipad.html?sharecode=QEQEGZR6PN` HTTP 200、标题为 v3、含角标及 4 处修复标记。
+
 ### 16.4.15 iPad 云端卷缺图/漏题根治 + 答题卡题量显示（2026-12-19 续5）
 - **现象**：用户截图反馈 iPad 三处仍异常：①「今日复盘」列表与「待复盘重刷」图形题只剩「见上图A/B/C/D」；②2027 执法套卷标题显示「129题」且漏题；③套卷页左下角「答题卡」未显示题量。
 - **根因**（承接 16.4.14 未根治）：云端卷 `paper-set-1fiqe18` 存在两类数据缺陷——图形题（no 76-84 等）`images:[""]` 为**空串占位**，`xcPaperToSet` 过滤空串后这些题无图；全套卷仅 129 题（**缺第45题**）。`applyCloudPapers` 因其它题带图判定 `cloudHasImg=true`，把内置 `IMAGE_BANK.q` 的 4-76~83 基线图**全部清空**并以云端卷覆盖 → 图形题永久缺图且少题。16.4.14 的 `bankMaterialForMistake` 依赖 `IMAGE_BANK.q` 同题号图，基线被清后同样失效。
