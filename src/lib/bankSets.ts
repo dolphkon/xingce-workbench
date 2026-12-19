@@ -67,14 +67,17 @@ function hashName(name: string): string {
 }
 
 /**
- * 从 source 中提取套卷名：剥掉「 · 第N题 · 官方答案」这类逐题后缀。
+ * 从 source 中提取套卷名：剥掉「 · 第N题 · 官方答案」这类逐题后缀，
+ * 以及 iPad 套卷错题写回的「（套卷练习）/（在线试卷）」来源标记。
  * 例：四海公考2026下半年一期行测套题1 · 第21题 · 官方答案 → 四海公考2026下半年一期行测套题1
+ *     2027国考行测（网友回忆版）（套卷练习） → 2027国考行测（网友回忆版）
  */
 export function extractSetName(source?: string): string {
   if (!source || !source.trim()) return UNGROUPED_SET
   const cleaned = source
     .split(/\s*[·•]\s*第\s*\d+\s*题/)[0]
     .replace(/\s*[·•]\s*(官方答案|AI答案待核对|查看答案|待核对).*$/i, '')
+    .replace(/\s*（\s*(套卷练习|在线试卷)\s*）\s*$/u, '')
     .trim()
   return cleaned || UNGROUPED_SET
 }
@@ -106,23 +109,49 @@ export function compareByQuestionNo(a: BankQuestion, b: BankQuestion): number {
   return noDiff || a.id.localeCompare(b.id)
 }
 
-/** 按套卷名聚合题库；按题号排序，套卷按题数降序 */
+/** 同题去重指纹：优先「套卷名 + 题号」，其次题干指纹；兼容 iPad 导入题的 #N 尾号 */
+function bankQuestionKey(q: BankQuestion): string {
+  const stem = String(q.stem || '').replace(/\s+/g, '')
+  const no = q.no ?? (/#(\d+)$/.exec(q.id || '')?.[1] ? Number(/#(\d+)$/.exec(q.id || '')![1]) : undefined)
+  const source = extractSetName(q.source)
+  if (source && no) return `n:${source}|${no}`
+  if (stem) return `s:${stem}`
+  return `id:${q.id}`
+}
+
+/** 重复题取「信息更全」的一份：有图 > 有材料 > 有解析，最后才比更新时间 */
+function bankQuestionScore(q: BankQuestion): number {
+  return (q.images?.length ? 8 : 0)
+    + (q.materialHtml ? 2 : 0)
+    + (q.analysisHtml ? 1 : 0)
+    + (q.analysis ? 0.5 : 0)
+}
+
+/** 按套卷名聚合题库；同一题只保留信息最全的一份；按题号排序，套卷按题数降序 */
 export function groupBankIntoSets(items: BankQuestion[], publishedNames: Set<string> = new Set()): BankSet[] {
-  const map = new Map<string, BankQuestion[]>()
+  const map = new Map<string, Map<string, BankQuestion>>()
   items.forEach((q) => {
     const name = extractSetName(q.source)
-    const arr = map.get(name) ?? []
-    arr.push(q)
-    map.set(name, arr)
+    const byKey = map.get(name) ?? new Map<string, BankQuestion>()
+    const key = bankQuestionKey(q)
+    const current = byKey.get(key)
+    if (!current || bankQuestionScore(q) > bankQuestionScore(current)
+      || (bankQuestionScore(q) === bankQuestionScore(current) && q.updatedAt > current.updatedAt)) {
+      byKey.set(key, q)
+    }
+    map.set(name, byKey)
   })
-  return Array.from(map.entries()).map(([name, questions]) => ({
-    id: `set-${hashName(name)}`,
-    name,
-    questions: questions.slice().sort(compareByQuestionNo),
-    count: questions.length,
-    answeredCount: questions.filter((q) => q.answer.trim()).length,
-    published: publishedNames.has(name),
-  })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'))
+  return Array.from(map.entries()).map(([name, byKey]) => {
+    const questions = Array.from(byKey.values())
+    return {
+      id: `set-${hashName(name)}`,
+      name,
+      questions: questions.sort(compareByQuestionNo),
+      count: questions.length,
+      answeredCount: questions.filter((q) => q.answer.trim()).length,
+      published: publishedNames.has(name),
+    }
+  }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'))
 }
 
 /** 把一套题库题转成可推送到在线刷题的 Paper；existing 用于幂等更新 */

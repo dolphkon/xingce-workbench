@@ -45,6 +45,7 @@ const SCRIPTS = [
   'e2e-bank-mistake-sync.mjs',
   'e2e-inline-formula.mjs',
   'e2e-analysis-image-scale.mjs',
+  'e2e-mistake-image-backfill.mjs',
   'e2e-eb-sync.mjs',
   'e2e-doc-sync.mjs',
   'e2e-sync-entry.mjs',

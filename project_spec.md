@@ -1380,6 +1380,19 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.14 修复图形题缺图、2027套卷少题/重复（2026-12-19）
+- **现象**：用户截图反馈三类问题：①Web 错题详情与 iPad 今日复盘图形推理题只剩「见上图A/B/C/D」，题图全无；②题库管理套卷列表「2027年国家公务员考试《行测》题（行政执法卷网友回忆版）」出现两个；③其中一个仅 3 题（另一个 127 题），看起来少题。
+- **根因**：
+  - iPad 套卷答错上云写 `source = 套卷标题 · 第N题（套卷练习）` 或 `套卷标题（套卷练习）`，Web 端 `extractSetName` 只剥「· 第N题」，残留「（套卷练习）」→ 同一套卷被聚合成两个；导入题又没带图，原题库有图题被当成不同题并存。
+  - iPad 录入错题只带题干/选项/答案，`images/materialImages` 全空；Web 详情只回填资料分析材料，iPad `ebEnsureMaterial` 又限定 `module==='m5'`，图形推理等题型无处取图。题库与 iPad 内置图库其实都有原图（2027 图形题 11 道约 900KB）。
+- **修复**：
+  - `src/lib/bankSets.ts`：`extractSetName` 剥掉「（套卷练习）/（在线试卷）」后缀；`groupBankIntoSets` 按「套卷名+题号」或题干指纹去重，同题保留信息更全（有图）的一份，避免练习导入把题数拆散或挤掉原图题。
+  - `src/data/questionImagePatch.json`：从官方题库生成「见上图」类图形题轻量补丁（39题/约2.9MB），缺图时懒加载；避免整库 17MB IndexedDB 扫描（实测首次 30s+）。
+  - `src/lib/materialBackfill.ts`：新增 `backfillMistakeImagesFromBank`，按套卷名+题号/题干指纹命中补丁回填 `images` 并 `put` 持久化；`MistakeDetail` 在资料分析材料回填后调用，一次修复永久有图。
+  - `public/ipad-app.html`：`ebEnsureMaterial` 去掉 `module==='m5'` 限制，所有题型缺图时都从 `bankMaterialForMistake`/`IMAGE_BANK` 回填 `imgs/materialImgs`，覆盖列表与今日复盘重刷。
+- **防回归**：`test-bank-order.mjs` 新增套卷名归一化与同题去重断言；`test-material-backfill.mjs` 新增轻量补丁与命中逻辑断言（8/8）；`test-analysis-image-ipad.mjs` 新增双端回填断言（56/56）；新增 `e2e-mistake-image-backfill.mjs` 真实浏览器验证无图错题详情自动回填原图（4ms，图片可加载），接入 E2E runner。
+- **验证**：`npm run build` 通过；`npm run test:refine` 全绿；相关 E2E PASS。`e2e-bank-sets` 仍受既有「确认入库」弹窗时序问题影响（本轮未改动该流程）。
+
 ### 16.4.13 公式图再放大至 2.4em，提升图内公式可读性（2026-12-19）
 - **现象**：16.4.12 的 1.9em 虽消除"图比正文大 2-3 倍"，但用户仍反馈图内公式文字偏小，希望再大些且与正文协调。
 - **修复**（`src/styles/global.css`）：`.analysis-block img`（错题详情解析）、`.mistake-notes img`（笔记）、`.bank-item-analysis img`（题库解析预览）统一由 `height:1.9em` 调为 `height:2.4em`，保持 `display:inline; vertical-align:middle; width:auto; max-width:100%; max-height:96px; object-fit:contain; margin:0 3px`。仍按正文字号等比缩放，材料区大图规则不变。

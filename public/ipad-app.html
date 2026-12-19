@@ -4125,7 +4125,8 @@
     normalizeQuestionForDisplay(q)
     if (q._materialResolved) return q
     q._materialResolved = true
-    if (q.module !== 'm5') return q
+    // 不限资料分析：iPad 套卷错题（如图形推理）入库时只带题干/选项，题图全空，
+    // 但 IMAGE_BANK 里有原图。按来源/题号/题干找回并回填，避免只剩「见上图A/B/C/D」。
     var found = bankMaterialForMistake(q)
     if (!q.embed && found.material) q.embed = found.material
     if (found.images.length && (!q.materialImgs || !q.materialImgs.length)) q.materialImgs = found.images

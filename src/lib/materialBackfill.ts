@@ -11,6 +11,7 @@
  */
 import type { Mistake } from '../types'
 import { put } from './db'
+import { extractSetName } from './bankSets'
 
 interface PatchItem {
   k: string
@@ -64,6 +65,57 @@ export async function backfillMistakeMaterial(item: Mistake): Promise<Mistake | 
     materialHtml: hit.materialHtml || item.materialHtml,
     materialImages: hit.images.slice(),
     images: hit.images.length ? [] : item.images,
+    updatedAt: Date.now(),
+  }
+  await put('mistakes', next)
+  return next
+}
+
+interface ImagePatchItem {
+  k: string
+  source: string
+  no: number
+  images: string[]
+}
+
+interface ImagePatch {
+  version: number
+  items: ImagePatchItem[]
+}
+
+let imagePatchPromise: Promise<ImagePatch> | null = null
+
+/**
+ * 轻量题图补丁：只收「见上图」类图形题（39 题约 3MB），缺图时懒加载一次。
+ * 不走整库扫描（780 题 17MB，首次读 IndexedDB 需 30s+），保证错题详情秒开。
+ */
+function loadImagePatch(): Promise<ImagePatch> {
+  if (!imagePatchPromise) {
+    imagePatchPromise = import('../data/questionImagePatch.json')
+      .then((m) => m.default as unknown as ImagePatch)
+      .catch(() => ({ version: 0, items: [] }))
+  }
+  return imagePatchPromise
+}
+
+/**
+ * 通用错题题图回填（不限资料分析）：iPad 套卷答错上云时只带题干/选项/答案，
+ * images/materialImages 全空，导致图形推理题只剩「见上图A/B/C/D」。
+ * 按「套卷名 + 题号」或题干指纹命中轻量补丁，回填后持久化，一次修复永久有图。
+ */
+export async function backfillMistakeImagesFromBank(item: Mistake): Promise<Mistake | null> {
+  if (item.images?.length || item.materialImages?.length || item.materialHtml) return null
+  const patch = await loadImagePatch()
+  const no = Number(/#(\d+)$/.exec(item.id || '')?.[1] || 0)
+  const source = extractSetName(item.source)
+  const key = stemFingerprint(item.title)
+  const hit = patch.items.find((entry) => (
+    (source && no && extractSetName(entry.source) === source && entry.no === no) || entry.k === key
+  ))
+  if (!hit?.images?.length) return null
+  const next: Mistake = {
+    ...item,
+    images: hit.images.slice(),
     updatedAt: Date.now(),
   }
   await put('mistakes', next)

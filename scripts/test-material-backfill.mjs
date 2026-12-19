@@ -1,6 +1,7 @@
 // 资料分析错题材料回填单测：题干指纹一致 + 缺料判定（iPad 同步丢材料的场景）
 import assert from 'node:assert/strict'
-import { stemFingerprint, needsMaterialBackfill } from '../node_modules/.cache/material-backfill.mjs'
+import { readFileSync } from 'node:fs'
+import { stemFingerprint, needsMaterialBackfill, backfillMistakeImagesFromBank } from '../node_modules/.cache/material-backfill.mjs'
 
 const base = {
   id: 'x', title: '2025年四季度末，全国电动汽车私人充电设施（枪）相比三季度末增量约是公共充电设施（枪）的多少倍？',
@@ -32,4 +33,13 @@ assert.equal(needsMaterialBackfill({ ...base, images: ['data:image/png;base64,xx
 // ⑦ 非资料分析题即使无材料也不回填
 assert.equal(needsMaterialBackfill({ ...base, type: '常识判断' }), false)
 
-console.log('材料回填测试：7/7 通过')
+// ⑧ 通用题图回填：不限题型，按「套卷名+题号」或题干指纹命中题库原图
+assert.equal(typeof backfillMistakeImagesFromBank, 'function', '须导出通用题图回填函数')
+const src = readFileSync(new URL('../src/lib/materialBackfill.ts', import.meta.url), 'utf8')
+assert.ok(src.includes('questionImagePatch.json'), '须使用轻量题图补丁，避免整库扫描 30s+')
+assert.ok(src.includes('extractSetName(entry.source) === source && entry.no === no'), '须按套卷名+题号命中补丁')
+assert.ok(src.includes('entry.k === key'), '须支持题干指纹兜底匹配')
+assert.ok(src.includes('images: hit.images.slice()'), '回填须使用题库原图数组')
+assert.ok(!/if \(item\.type !== ['"]资料分析['"]\) return null/.test(src.slice(src.indexOf('backfillMistakeImagesFromBank'))), '通用回填不得限定题型')
+
+console.log('材料回填测试：8/8 通过')

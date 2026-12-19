@@ -9,6 +9,8 @@ const detail = read('src/features/mistakes/MistakeDetail.tsx')
 const sync = read('src/lib/bankMistakeSync.ts')
 const types = read('src/types.ts')
 const ipad = read('public/ipad-app.html')
+const bankSets = read('src/lib/bankSets.ts')
+const materialBackfill = read('src/lib/materialBackfill.ts')
 
 let n = 0
 const ok = (cond, msg) => { assert.ok(cond, msg); n++ }
@@ -78,5 +80,14 @@ ok(ipad.includes('imageHtml(q.materialImgs, \'eb-q-images\')'), 'iPad 答题页�
 ok(ipad.includes('q.analysisHtml || ebTipOf(q)'), 'iPad 归档解析须优先渲染含图富文本')
 ok(/ebRenderTab[\s\S]{0,200}xcRetryCloudImgs\(\)/.test(ipad), '切 tab/翻页后须补云图水合')
 ok(/runnerList'\).innerHTML = listHtml[\s\S]{0,200}xcRetryCloudImgs\(\)/.test(ipad), '重刷答题页渲染后须补云图水合')
+
+// ⑥ 套卷错题缺图修复：来源归一化 + 同题去重 + 双端按题库回填题图
+ok(bankSets.includes('套卷练习|在线试卷'), '套卷名须剥离 iPad 来源后缀，避免同名套卷重复')
+ok(bankSets.includes('bankQuestionKey'), '题库套卷聚合须按同题指纹去重，避免练习导入把题数拆散')
+ok(bankSets.includes('bankQuestionScore'), '同题去重须保留信息更全（有图）的原题库题')
+ok(materialBackfill.includes('backfillMistakeImagesFromBank'), 'Web 错题详情须支持从题库回填题图')
+ok(detail.includes('backfillMistakeImagesFromBank'), '错题详情加载时须调用通用题图回填')
+ok(!/if \(q\.module !== 'm5'\) return q/.test(ipad), 'iPad 题图回填不得再限定资料分析模块')
+ok(ipad.includes('found.ownImages.length && (!q.imgs || !q.imgs.length)'), 'iPad 须按内置图库回填题干图')
 
 console.log(`analysis-image-ipad: ${n}/${n} 断言通过`)

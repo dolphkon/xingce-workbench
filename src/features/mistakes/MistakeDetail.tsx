@@ -8,7 +8,7 @@ import { getById, put, readCachedById, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
 import { richHtmlForPreview } from '../../lib/richText'
-import { backfillMistakeMaterial } from '../../lib/materialBackfill'
+import { backfillMistakeImagesFromBank, backfillMistakeMaterial } from '../../lib/materialBackfill'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { masteryOf, isArchived as isItemArchived, ebStageLabel, ebStageChip, type Mistake } from '../../types'
 import MistakeForm from './MistakeForm'
@@ -64,9 +64,11 @@ export default function MistakeDetail() {
     try {
       const data = await getById('mistakes', id)
       if (data) {
-        // 资料分析错题若材料字段全空（iPad 套卷同步只带题干/选项），按题干指纹回填共用材料图
-        const enriched = await backfillMistakeMaterial(data)
-        setLoadedItem(enriched ?? data)
+        // iPad 套卷错题只带题干/选项：资料分析先补共用材料，其余题型（如图形推理）
+        // 再从题库按套卷名+题号回填题图，根治只剩「见上图A/B/C/D」的缺图问题。
+        const withMaterial = await backfillMistakeMaterial(data)
+        const enriched = await backfillMistakeImagesFromBank(withMaterial ?? data)
+        setLoadedItem(enriched ?? withMaterial ?? data)
       } else {
         setLoadedItem(null)
       }
