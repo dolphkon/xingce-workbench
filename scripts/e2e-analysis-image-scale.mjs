@@ -73,10 +73,10 @@ const m = await block.evaluate((el) => {
 })
 assert.ok(m, '解析区须渲染公式图')
 assert.ok(m.naturalHeight === 80, `测试图原始高度应为 80px，实际 ${m.naturalHeight}`)
-// 核心断言：渲染高度远小于原始 80px，且绑定正文字号约 1.9em（允许解析 CSS 舍入）
-assert.ok(m.imgHeight < 40, `公式图须按字号缩放(约1.9em)，不得按原始80px渲染，实际 ${m.imgHeight.toFixed(1)}px`)
-assert.ok(m.imgHeight <= m.fontSize * 2.1, `公式图高度须<=2.1倍正文字号，实际 ${m.imgHeight.toFixed(1)}px vs 字号 ${m.fontSize}px`)
-assert.ok(m.imgHeight >= m.fontSize * 1.5, `公式图高度须>=1.5倍正文字号(保证分式可读)，实际 ${m.imgHeight.toFixed(1)}px`)
+// 核心断言：渲染高度远小于原始 80px，且绑定正文字号约 2.4em（允许解析 CSS 舍入）
+assert.ok(m.imgHeight < 40, `公式图须按字号缩放(约2.4em)，不得按原始80px渲染，实际 ${m.imgHeight.toFixed(1)}px`)
+assert.ok(m.imgHeight <= m.fontSize * 2.6, `公式图高度须<=2.6倍正文字号，实际 ${m.imgHeight.toFixed(1)}px vs 字号 ${m.fontSize}px`)
+assert.ok(m.imgHeight >= m.fontSize * 2.1, `公式图高度须>=2.1倍正文字号(保证公式图内文字可读)，实际 ${m.imgHeight.toFixed(1)}px`)
 assert.ok(m.imgWidth > 0 && m.imgWidth < m.naturalWidth, `公式图宽度须按比例缩小，实际 ${m.imgWidth.toFixed(1)}px vs 原图 ${m.naturalWidth}px`)
 // richHtmlForPreview 已剥离固定尺寸
 assert.ok(!m.hasWidthAttr && !m.hasStyle, '预览图须无 width/style 固定尺寸，交由 CSS em 控制')

@@ -369,14 +369,14 @@ a { color: inherit; text-decoration: none; }
 
 .answer-block { border-left: 3px solid var(--success); background: var(--success-bg); padding: 12px 15px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: calc(13px * var(--font-scale)); }
 .analysis-block { white-space: pre-wrap; line-height: 1.75; color: var(--text-muted); font-size: calc(13px * var(--font-scale)); }
-/* 富文本解析里的公式图内联显示：高度绑定正文字号(em)，避免图内文字比正文大 2-3 倍、比例失调。
+/* 富文本解析里的公式图内联显示：高度绑定正文字号(em)，约 2.4em 兼顾图内公式可读性与正文协调。
    richHtmlForPreview 已剥离图片的固定 px 宽高，这里用 em 让公式随字号等比缩放，编辑/预览协调一致。 */
-.analysis-block img { display: inline; vertical-align: middle; height: 1.9em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
+.analysis-block img { display: inline; vertical-align: middle; height: 2.4em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
 .mistake-notes { white-space: normal; color: var(--text); }
 .mistake-notes p { margin: 0 0 6px; }
 .mistake-notes ul, .mistake-notes ol { margin: 4px 0 8px; padding-left: 22px; }
 /* 笔记中的公式图同样按正文字号缩放、内联显示，与解析区保持一致 */
-.mistake-notes img { display: inline; vertical-align: middle; height: 1.9em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
+.mistake-notes img { display: inline; vertical-align: middle; height: 2.4em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
 
 .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .image-thumb { position: relative; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-muted); }
@@ -2430,7 +2430,7 @@ html[data-theme='dark'] .pw-q-fav-flag { color: #fcd34d; }
 html[data-theme='dark'] .chip-no { background: #312e81; border-color: #4338ca; color: #c7d2fe; }
 .bank-item-analysis { margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font-size: calc(12px * var(--font-scale)); line-height: 1.7; }
 /* 题库解析里的公式图按正文字号缩放，内联显示，与错题详情协调 */
-.bank-item-analysis img { display: inline; vertical-align: middle; height: 1.9em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
+.bank-item-analysis img { display: inline; vertical-align: middle; height: 2.4em; width: auto; max-width: 100%; max-height: 96px; object-fit: contain; margin: 0 3px; }
 .bank-item-source { margin-top: 10px; color: var(--text-light); font-size: calc(11px * var(--font-scale)); }
 .bank-module-stats { display: inline-flex; flex-wrap: wrap; gap: 5px; }
 .bank-stat-chip { padding: 3px 8px; border-radius: 999px; background: var(--surface-muted); border: 1px solid var(--border); color: var(--text-light); font-size: calc(11px * var(--font-scale)); white-space: nowrap; }

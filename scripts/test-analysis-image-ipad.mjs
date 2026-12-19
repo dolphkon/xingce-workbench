@@ -62,11 +62,11 @@ ok(editorRich.includes("replace(/\\u200b/g, '')"), '纯文本须清洗零宽字�
 ok(/\.rt-image \{[^}]*display: inline-block[^}]*vertical-align: middle/.test(editorCss), '图片包装须 inline-block + 垂直居中，实现与文字同行')
 ok(/\.analysis-block img \{[^}]*display: inline[^}]*vertical-align: middle/.test(editorCss), '详情解析里的公式图须内联显示')
 
-// ④c 预览字号协调：解析公式图高度绑定正文字号(em)，避免图内文字比正文大 2-3 倍
-ok(/\.analysis-block img \{[^}]*height:\s*1\.9em/.test(editorCss), '详情解析公式图高度须按 em 随正文字号缩放，不得按原始 px 渲染')
+// ④c 预览字号协调：解析公式图高度绑定正文字号(em)，2.4em 让图内公式更可读且与正文协调
+ok(/\.analysis-block img \{[^}]*height:\s*2\.4em/.test(editorCss), '详情解析公式图高度须按 em 随正文字号缩放，不得按原始 px 渲染')
 ok(/\.analysis-block img \{[^}]*width:\s*auto/.test(editorCss), '详情解析公式图宽度须 auto 保持比例')
-ok(/\.mistake-notes img \{[^}]*height:\s*1\.9em/.test(editorCss), '笔记公式图须同样按 em 缩放，与解析区协调')
-ok(/\.bank-item-analysis img \{[^}]*height:\s*1\.9em/.test(editorCss), '题库解析公式图须按 em 缩放')
+ok(/\.mistake-notes img \{[^}]*height:\s*2\.4em/.test(editorCss), '笔记公式图须同样按 em 缩放，与解析区协调')
+ok(/\.bank-item-analysis img \{[^}]*height:\s*2\.4em/.test(editorCss), '题库解析公式图须按 em 缩放')
 // 材料区大图不得被 em 规则误伤（保持按容器宽度自适应展示）
 ok(/\.bank-item-material-rich img \{[^}]*max-height:\s*520px/.test(editorCss), '材料区大图须保持原展示规则，不受公式图缩放影响')
 
