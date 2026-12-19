@@ -14,6 +14,7 @@ import { THEME_CHANGE_EVENT, readTheme, setTheme, type ThemeKey } from '../../li
 import { useCollection } from '../../lib/hooks'
 import { readCategories } from '../../lib/categories'
 import { dateKey, detailPath, formatClock, formatQuestionText } from '../../lib/utils'
+import { canonicalModuleName, orderModuleTabs } from '../../lib/moduleTabs'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
 import { examCategoryOf, isArchived, type Mistake, type QuestionType } from '../../types'
 
@@ -61,7 +62,7 @@ export default function PracticePage() {
     const value = params.get('days')
     return isDateRange(value) ? value : '7'
   })
-  const [type, setType] = useState<QuestionType | '全部'>(() => params.get('type') || '全部')
+  const [type, setType] = useState<QuestionType | '全部'>(() => canonicalModuleName(params.get('type')) || '全部')
   const [subType, setSubType] = useState(() => params.get('subType') || '全部')
   const [accuracy, setAccuracy] = useState<AccuracyRange>(() => {
     const value = params.get('accuracy')
@@ -103,7 +104,7 @@ export default function PracticePage() {
     if (isArchived(item)) return false
     if (filterByExam && examCategoryOf(item.examCategory) !== examCategory) return false
     if (!matchesDate(item.createdAt, days, startDate, endDate)) return false
-    if (type !== '全部' && item.type !== type) return false
+    if (type !== '全部' && canonicalModuleName(item.type) !== type) return false
     if (subType !== '全部' && item.subType !== subType) return false
     if (!matchesAccuracy(item.accuracy, accuracy)) return false
     return true
@@ -374,7 +375,7 @@ export default function PracticePage() {
                 <label className="form-label">考试模块</label>
                 <select className="select" value={type} onChange={(e) => { setType(e.target.value as QuestionType | '全部'); setSubType('全部') }}>
                   <option value="全部">全部模块</option>
-                  {categories.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
+                  {orderModuleTabs(categories.map((item) => item.name)).map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </div>
               <div className="form-field">
@@ -382,8 +383,8 @@ export default function PracticePage() {
                 <select className="select" value={subType} onChange={(e) => setSubType(e.target.value)}>
                   <option value="全部">全部题型</option>
                   {Array.from(new Set([
-                    ...(type === '全部' ? categories.flatMap((c) => c.types) : (categories.find((c) => c.name === type)?.types ?? [])),
-                    ...items.filter((i) => type === '全部' || i.type === type).map((i) => i.subType ?? '').filter(Boolean),
+                    ...(type === '全部' ? categories.flatMap((c) => c.types) : categories.filter((c) => canonicalModuleName(c.name) === type).flatMap((c) => c.types)),
+                    ...items.filter((i) => type === '全部' || canonicalModuleName(i.type) === type).map((i) => i.subType ?? '').filter(Boolean),
                   ])).map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>

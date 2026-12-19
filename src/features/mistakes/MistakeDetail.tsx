@@ -7,6 +7,7 @@ import QuestionMaterial, { stemImagesOf } from '../../components/QuestionMateria
 import { getById, put, readCachedById, remove } from '../../lib/db'
 import { useCollection } from '../../lib/hooks'
 import { formatDate, formatQuestionText } from '../../lib/utils'
+import { canonicalModuleName } from '../../lib/moduleTabs'
 import { richHtmlForPreview } from '../../lib/richText'
 import { backfillMistakeImagesFromBank, backfillMistakeMaterial } from '../../lib/materialBackfill'
 import { sanitizeOptionText } from '../../lib/optionSanitize'
@@ -47,7 +48,7 @@ export default function MistakeDetail() {
   const { items: allMistakes } = useCollection('mistakes')
   // 仅在当前题型内翻页，顺序与题库列表一致（录入时间倒序）
   const navItems = allMistakes
-    .filter((m) => m.type === item?.type && masteryOf(m) !== 'mastered')
+    .filter((m) => item && canonicalModuleName(m.type) === canonicalModuleName(item.type) && masteryOf(m) !== 'mastered')
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((m) => ({
       id: m.id,
@@ -141,7 +142,7 @@ export default function MistakeDetail() {
           </Link>
           <h1 className="page-title" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 10 }}>
             错题详情
-            <span className="chip chip-primary">{item.type}</span>
+            <span className="chip chip-primary">{canonicalModuleName(item.type)}</span>
           </h1>
           <p className="page-subtitle">
             录入于 {formatDate(item.createdAt)}
@@ -170,7 +171,7 @@ export default function MistakeDetail() {
         basePath="/mistakes"
         compact
         enabled={!editing && !deleting}
-        scopeLabel={item.type}
+        scopeLabel={canonicalModuleName(item.type)}
       />
 
       <div className="card pr-question" id={`md-q-${item.id}`}>
@@ -190,7 +191,7 @@ export default function MistakeDetail() {
               className={`chip ${ebStageChip(item)}`}
               title={typeof item.ebStreak === 'number' ? `艾宾浩斯进度：连续通过 ${item.ebStreak}/6 档` : '艾宾浩斯档位（iPad 端复盘推进）'}
             >{ebStageLabel(item)}</span>
-            <span className="chip chip-primary">{item.type}</span>
+            <span className="chip chip-primary">{canonicalModuleName(item.type)}</span>
             {/* 沉浸模式：做题阶段隐藏考点/正确率/来源/标签，避免暗示与干扰；对答案时恢复 */}
             {revealed && item.subType && <span className="chip">{item.subType}</span>}
             {revealed && item.point && <span className="chip chip-warning">考点：{item.point}</span>}
@@ -330,7 +331,7 @@ export default function MistakeDetail() {
         basePath="/mistakes"
         enabled={!editing && !deleting}
         footer
-        scopeLabel={item.type}
+        scopeLabel={canonicalModuleName(item.type)}
       />
 
       {editing && (

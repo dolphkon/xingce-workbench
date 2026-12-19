@@ -8,6 +8,7 @@ import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
+import { canonicalModuleName, buildModuleTabs, readActiveModule, writeActiveModule } from '../../lib/moduleTabs'
 import { dateKey, detailPath, formatFullDateTime, formatQuestionText, stripImagePlaceholder, uid } from '../../lib/utils'
 import {
   EXAM_CATEGORIES, examCategoryOf, type BankQuestion, type ExamCategory,
@@ -80,7 +81,8 @@ export default function MistakesPage() {
   // 考试类别（左侧竖排 tab）：默认行测，切换时右侧模块与列表联动
   const [examCategory, setExamCategory] = useState<ExamCategory>('行测')
   const [managingModules, setManagingModules] = useState(false)
-  const [type, setType] = useState<QuestionType | '全部'>('全部')
+  // 模块 tab 选中态按考试类别持久化：从错题详情/刷题返回时恢复，不重置为「全部」
+  const [type, setType] = useState<QuestionType | '全部'>(() => readActiveModule('行测'))
   const [categories, setCategories] = useState(() => readCategories(examCategory))
   const [subType, setSubType] = useState('全部')
   const [days, setDays] = useState<DateRange>('all')
@@ -100,35 +102,29 @@ export default function MistakesPage() {
   const activeItems = useMemo(() => examItems.filter((i) => !isArchived(i)), [examItems])
   const archivedCount = useMemo(() => examItems.filter((i) => isArchived(i)).length, [examItems])
 
-  // 模块 tab：有题的模块 + 用户自定义添加的模块（预置空模块不显示，保持行测页原有观感）
-  const moduleTabs = useMemo(() => {
-    const present = new Set(activeItems.map((i) => i.type))
-    const order: string[] = []
-    categories.forEach((c) => {
-      const isSeed = c.id.startsWith('seed-category-')
-      if (present.has(c.name) || !isSeed) {
-        if (!order.includes(c.name)) order.push(c.name)
-      }
-    })
-    present.forEach((name) => { if (!order.includes(name)) order.push(name) })
-    return order
-  }, [activeItems, categories])
+  // 模块 tab：「常识/常识判断」归一为同一模块并去重，「政治理论/常识判断」置顶，其余保持原顺序
+  const moduleTabs = useMemo(() => buildModuleTabs(activeItems, categories), [activeItems, categories])
 
-  // 默认选中「全部」；仅当所选模块被删空时才回退到「全部」
-  const activeType: QuestionType | '全部' = type === '全部' || moduleTabs.includes(type)
-    ? type
+  // 选中态先归一化（兼容历史持久化的「常识」），再校验是否仍存在；仅当所选模块被删空时才回退「全部」
+  const normalizedType = canonicalModuleName(type)
+  const activeType: QuestionType | '全部' = normalizedType === '全部' || moduleTabs.includes(normalizedType)
+    ? normalizedType
     : '全部'
 
   const switchModule = (name: QuestionType | '全部') => {
-    setType(name)
+    const next = canonicalModuleName(name)
+    setType(next)
+    writeActiveModule(examCategory, next)
     setSubType('全部')
   }
 
-  // 切换考试类别：重置模块/题型筛选，并按新类别读取其独立模块配置
+  // 切换考试类别：恢复该类别上次选中的模块 tab（无记录则「全部」），并读取其独立模块配置
   const switchExamCategory = (next: ExamCategory) => {
     if (next === examCategory) return
     setExamCategory(next)
-    setType('全部')
+    const saved = readActiveModule(next)
+    setType(saved)
+    writeActiveModule(examCategory, normalizedType)
     setSubType('全部')
     setCategories(readCategories(next))
   }
@@ -142,7 +138,7 @@ export default function MistakesPage() {
   const filtered = activeItems
     .filter((item) => {
       if (isArchived(item)) return false
-      if (activeType !== '全部' && item.type !== activeType) return false
+      if (activeType !== '全部' && canonicalModuleName(item.type) !== activeType) return false
       if (subType !== '全部' && item.subType !== subType) return false
       if (!matchesDate(item.createdAt, days, startDate, endDate)) return false
       if (!matchesAccuracy(item.accuracy, accuracy)) return false
@@ -246,8 +242,8 @@ export default function MistakesPage() {
         <select className="select" style={{ width: 'auto', minWidth: 140 }} value={subType} onChange={(e) => setSubType(e.target.value)} title="按题型筛选">
           <option value="全部">全部题型</option>
           {Array.from(new Set([
-            ...(activeType === '全部' ? categories.flatMap((c) => c.types) : (categories.find((c) => c.name === activeType)?.types ?? [])),
-            ...items.filter((i) => activeType === '全部' || i.type === activeType).map((i) => i.subType ?? '').filter(Boolean),
+            ...(activeType === '全部' ? categories.flatMap((c) => c.types) : categories.filter((c) => canonicalModuleName(c.name) === activeType).flatMap((c) => c.types)),
+            ...items.filter((i) => activeType === '全部' || canonicalModuleName(i.type) === activeType).map((i) => i.subType ?? '').filter(Boolean),
           ])).map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
         <select className="select" style={{ width: 'auto', minWidth: 150 }} value={accuracy} onChange={(e) => setAccuracy(e.target.value as AccuracyRange)} title="按正确率范围筛选（左闭右开，如 30%-50% 含 30% 不含 50%）">
@@ -324,7 +320,7 @@ export default function MistakesPage() {
                         className={`chip ${ebStageChip(item)}`}
                         title={typeof item.ebStreak === 'number' ? `艾宾浩斯进度：连续通过 ${item.ebStreak}/6 档` : '艾宾浩斯档位（iPad 端复盘推进）'}
                       >{ebStageLabel(item)}</span>
-                      <span className="chip chip-primary">{item.type}</span>
+                      <span className="chip chip-primary">{canonicalModuleName(item.type)}</span>
                       <span className="small light">{formatFullDateTime(item.createdAt)}</span>
                     </div>
                   </div>
