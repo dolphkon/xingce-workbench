@@ -90,4 +90,19 @@ ok(detail.includes('backfillMistakeImagesFromBank'), '错题详情加载时须�
 ok(!/if \(q\.module !== 'm5'\) return q/.test(ipad), 'iPad 题图回填不得再限定资料分析模块')
 ok(ipad.includes('found.ownImages.length && (!q.imgs || !q.imgs.length)'), 'iPad 须按内置图库回填题干图')
 
+// ⑦ 云端卷兜底修复：空串占位图 + 漏题 + 内置图回补
+ok(ipad.includes('function mergeBuiltinFallback(conv, paper, setIdx)'), 'iPad 须有云端卷内置兜底合并函数')
+ok(/conv = mergeBuiltinFallback\(conv, paper, idx\)/.test(ipad), 'applyCloudPapers 须在覆盖内置卷前调用兜底合并')
+ok(ipad.includes("if (!cur) {"), '兜底须补回云端缺失题号（漏题）')
+ok(ipad.includes("conv.set.count = conv.set.questions.length"), '补漏题后须同步更新题数')
+ok(ipad.includes("conv.imgQ[key] = bimgs2.slice()"), '云端题无有效图时须用内置同题号图补回')
+ok(ipad.includes("(BUILTIN_IMG_Q[builtinIdx + '-' + no] || [])"), '补漏题须同时补回该题内置图')
+ok(/if \(!own\.length && meta\.no\)/.test(ipad), '错题回填须在 IMAGE_BANK 无图时按内置卷名+题号兜底')
+ok(ipad.includes("BUILTIN_IMG_Q[bj + '-' + meta.no]"), '错题回填兜底须按内置卷名索引取图')
+
+// ⑧ 答题卡显示题量：sheet-tab b 不得再隐藏
+ok(!/\.sheet-tab b \{[^}]*display:\s*none/.test(ipad), '答题卡题量徽标须可见（原 display:none 已移除）')
+ok(/\.sheet-tab b \{[^}]*display:\s*inline-block/.test(ipad), '答题卡题量徽标须以行内块显示')
+ok(ipad.includes("getElementById('sheetProgress').textContent = (idx + 1) + '/' + arr.length"), '答题卡进度须含当前/总题量')
+
 console.log(`analysis-image-ipad: ${n}/${n} 断言通过`)

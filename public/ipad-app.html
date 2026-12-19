@@ -691,7 +691,7 @@
   /* 答题卡：Web pe-sheet 同款 */
   .sheet-dock { position: fixed; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: 0; z-index: 9; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
   .sheet-tab { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 1px solid var(--border); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); font-family: inherit; font-size: .875em; font-weight: 650; color: var(--primary); cursor: pointer; box-shadow: 0 -2px 10px rgba(15,23,42,.08); }
-  .sheet-tab b { display: none; }
+  .sheet-tab b { display: inline-block; padding: 1px 7px; border-radius: 999px; background: hsl(var(--primary)/.1); font-size: .8em; font-weight: 700; font-variant-numeric: tabular-nums; }
   .sheet-tab .handle { color: var(--primary); transition: transform .2s; }
   .sheet-dock.open .sheet-tab .handle { transform: rotate(180deg); }
   .sheet-body { pointer-events: auto; display: none; width: 100%; max-height: 46vh; overflow-y: auto; padding: 14px 20px 18px; border: 1px solid var(--border); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--surface); box-shadow: 0 -8px 28px rgba(15,23,42,.12); }
@@ -3541,6 +3541,50 @@
       imgM: imgM, imgQ: imgQ
     }
   }
+  /* 云端卷兜底合并：云端卷常因导入丢失题图（images:[""]空串占位）或漏题（如2027执法卷缺第45题）。
+     以内置同名卷为基线：①云端缺的题号按内置题补回；②云端题无有效图时用内置题号图补回。
+     只补缺不覆盖——云端已有的题（含作答状态/解析）保持原样。 */
+  function mergeBuiltinFallback(conv, paper, setIdx) {
+    var builtin = null, builtinIdx = -1
+    for (var bi = 0; bi < BUILTIN_SETS.length; bi++) {
+      if (BUILTIN_SETS[bi].title === (paper.title || '')) { builtin = BUILTIN_SETS[bi]; builtinIdx = bi; break }
+    }
+    if (!builtin || !builtin.questions) return conv
+    var byNo = {}
+    conv.set.questions.forEach(function (q) { byNo[Number(q.no)] = q })
+    var added = []
+    builtin.questions.forEach(function (bq) {
+      var no = Number(bq.no)
+      var cur = byNo[no]
+      if (!cur) {
+        // ①漏题：按内置题补回
+        var copy = JSON.parse(JSON.stringify(bq))
+        copy.imgs = ((BUILTIN_IMG_Q[builtinIdx + '-' + no] || []).filter(function (u) { return !!u }))
+        copy.materialImgs = (copy.materialImgs || []).filter(function (u) { return !!u })
+        added.push(copy)
+        byNo[no] = copy
+        // 内置该题的图写入新 setIdx 键
+        var bimgs = (BUILTIN_IMG_Q[builtinIdx + '-' + no] || []).filter(function (u) { return !!u })
+        if (bimgs.length) conv.imgQ[setIdx + '-' + no] = bimgs.slice()
+        return
+      }
+      // ②云端题无有效图：用内置同题号图补回（cloud imgQ 为空串被过滤掉的情形）
+      var key = setIdx + '-' + no
+      var hasImg = (conv.imgQ[key] && conv.imgQ[key].length) || (cur.imgs && cur.imgs.length) || (cur.materialImgs && cur.materialImgs.length)
+      if (!hasImg) {
+        var bimgs2 = (BUILTIN_IMG_Q[builtinIdx + '-' + no] || []).filter(function (u) { return !!u })
+        if (bimgs2.length) {
+          conv.imgQ[key] = bimgs2.slice()
+          cur.imgs = bimgs2.slice()
+        }
+      }
+    })
+    if (added.length) {
+      conv.set.questions = conv.set.questions.concat(added).sort(function (a, b) { return Number(a.no || 0) - Number(b.no || 9999) })
+      conv.set.count = conv.set.questions.length
+    }
+    return conv
+  }
   /* 用云端卷覆盖/追加到 REAL_SETS（从内置基线重建） */
   function applyCloudPapers(byTitle, cloudImgM, cloudImgQ) {
     if (!byTitle || typeof byTitle !== 'object') return
@@ -3556,6 +3600,8 @@
       // 目标 setIndex：同名替换用原位置，独有追加到末尾
       var idx = existIdx >= 0 ? existIdx : REAL_SETS.length
       var conv = xcPaperToSet(paper, idx)
+      // 云端卷兜底：补回导入时丢失的题图与漏题（如 2027 执法卷空串图 + 缺第45题）
+      conv = mergeBuiltinFallback(conv, paper, idx)
       if (existIdx >= 0) REAL_SETS[existIdx] = conv.set
       else REAL_SETS.push(conv.set)
       // 图片：先清旧键再写入；但云端题目不带 images 时（缓存/精简推送）须保留内置基线图片，
@@ -4114,10 +4160,20 @@
     if (setIdx < 0 || qIdx < 0) return empty
     var original = REAL_SETS[setIdx].questions[qIdx]
     var gi = materialGroupIndexOf(qIdx, setIdx)
+    var own = questionImages(qIdx, setIdx).slice()
+    // 兜底：同步覆盖/空串占位可能清空 IMAGE_BANK.q，直接按内置卷名+题号取基线原图。
+    // 内置图库按 setIndex 存键，这里按卷名找到内置卷的真实索引再取。
+    if (!own.length && meta.no) {
+      for (var bj = 0; bj < BUILTIN_SETS.length; bj++) {
+        if (BUILTIN_SETS[bj].title !== meta.title) continue
+        var bi = (BUILTIN_IMG_Q[bj + '-' + meta.no] || []).filter(function (u) { return !!u })
+        if (bi.length) { own = bi.slice(); break }
+      }
+    }
     return {
       material: q.embed || (original.material || ''),
       images: gi >= 0 ? materialImages(gi, setIdx).slice() : [],
-      ownImages: questionImages(qIdx, setIdx).slice()
+      ownImages: own
     }
   }
   function ebEnsureMaterial(q) {

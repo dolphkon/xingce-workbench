@@ -59,6 +59,8 @@ const SCRIPTS = [
   'e2e-sidebar-collapse.mjs',
   'e2e-sidebar-tree.mjs',
   'e2e-mobile-knowledge.mjs',
+  'e2e-ipad-cloud-paper.mjs',
+  'e2e-ipad-mistake-image.mjs',
 ]
 
 async function waitForServer(url, timeoutMs = 30000) {

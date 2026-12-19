@@ -1380,6 +1380,15 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **验证**：headless 本地 12 项断言全 PASS（主循环路径做题→列表→题库、题库无返回按钮、二次进出套卷、列表直达返回、智能组卷返回、学习记录返回），零 pageerror；三份导航段 SHA1 `9b606282694601fa` 一致、JS 语法通过。
 - **发布**：build → rsync src+dist+public → deploy（verified）→ 线上 SHA1 `3f6e1db0bb0e8cd3` 与本地一致、含防环修复、5 套卷；线上真实点击复验「做题→列表→题库」全 PASS、零报错。备份 `.backup/before-back-loop-fix`。
 
+### 16.4.15 iPad 云端卷缺图/漏题根治 + 答题卡题量显示（2026-12-19 续5）
+- **现象**：用户截图反馈 iPad 三处仍异常：①「今日复盘」列表与「待复盘重刷」图形题只剩「见上图A/B/C/D」；②2027 执法套卷标题显示「129题」且漏题；③套卷页左下角「答题卡」未显示题量。
+- **根因**（承接 16.4.14 未根治）：云端卷 `paper-set-1fiqe18` 存在两类数据缺陷——图形题（no 76-84 等）`images:[""]` 为**空串占位**，`xcPaperToSet` 过滤空串后这些题无图；全套卷仅 129 题（**缺第45题**）。`applyCloudPapers` 因其它题带图判定 `cloudHasImg=true`，把内置 `IMAGE_BANK.q` 的 4-76~83 基线图**全部清空**并以云端卷覆盖 → 图形题永久缺图且少题。16.4.14 的 `bankMaterialForMistake` 依赖 `IMAGE_BANK.q` 同题号图，基线被清后同样失效。
+- **修复**（`public/ipad-app.html`）：
+  - 新增 `mergeBuiltinFallback(conv, paper, setIdx)`：以内置同名卷为基线逐题比对——云端缺的题号（45）按内置题补回并同步 `imgQ`；云端题无有效图（空串占位）时用内置 `BUILTIN_IMG_Q[builtinIdx-no]` 补回。只补缺不覆盖云端已有题的作答/解析。`applyCloudPapers` 在覆盖前调用。
+  - `bankMaterialForMistake` 增加兜底：`IMAGE_BANK.q` 无图时按内置卷名+题号（`BUILTIN_IMG_Q[bj-no]`）取图，覆盖同步时序早于渲染的场景。
+  - 答题卡题量：`.sheet-tab b` 由 `display:none` 改为 `display:inline-block` 徽标样式，`sheetProgress` 显示「当前/总题量」。
+- **防回归**：新增 `test-ipad-cloud-paper-fallback.mjs`（8/8，补题/补图/幂等）、`e2e-ipad-cloud-paper.mjs`（真实浏览器：云端缓存恢复后 130 题、题76有图、答题卡 `1/130`、0 JS 报错）、`e2e-ipad-mistake-image.mjs`（错题列表图形回填有效 src）；均接入 `test:refine` / E2E runner。`test-analysis-image-ipad.mjs` 增至 67/67。`npm run build` 通过。
+
 ### 16.4.14 修复图形题缺图、2027套卷少题/重复（2026-12-19）
 - **现象**：用户截图反馈三类问题：①Web 错题详情与 iPad 今日复盘图形推理题只剩「见上图A/B/C/D」，题图全无；②题库管理套卷列表「2027年国家公务员考试《行测》题（行政执法卷网友回忆版）」出现两个；③其中一个仅 3 题（另一个 127 题），看起来少题。
 - **根因**：
