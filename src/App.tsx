@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ensureCategories } from './lib/categories'
-import { autoSyncOfficialBank } from './lib/bankSeed'
+import { autoSyncOfficialBank, autoReconcileBank } from './lib/bankSeed'
 import { migrateOwnerOnBoot } from './lib/migrateOwner'
 import Layout from './components/Layout'
 import Dashboard from './features/dashboard/Dashboard'
@@ -24,7 +24,11 @@ export default function App() {
     // 官方题库种子版本变化时自动增量合并（补齐 Obsidian 侧补图/修题后的内容）
     void autoSyncOfficialBank()
       .catch(() => undefined)
-      // 种子合并后再补 owner，避免两边并发写同一批记录
+      // 种子合并后做数据对账自愈：修复跨端同步污染的题数少/重复/碎片卷/无图，
+      // 以数据摘要触发（不依赖会写死的固定版本号），幂等且能覆盖其它端坏数据
+      .then(() => autoReconcileBank())
+      .catch(() => undefined)
+      // 种子合并与对账后再补 owner，避免两边并发写同一批记录
       .then(() => migrateOwnerOnBoot())
   }, [])
   return (

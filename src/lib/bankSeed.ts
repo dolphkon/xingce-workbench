@@ -1,6 +1,7 @@
-import { listAll, put, readCachedAll } from './db'
+import { listAll, put, readCachedAll, remove } from './db'
 import { emitSyncApplied, readDeleted } from './snapshot'
 import { planBankSeedMerge, planImageBackfill, planOptionTextRepair } from './bankSeedPlan'
+import { planBankReconcile, bankDigest } from './bankReconcile'
 import { rebuildPublishedPapers } from './bankSets'
 import { resolveSeedSig } from './bankIndex'
 import type { BankQuestion } from '../types'
@@ -171,5 +172,85 @@ function markSeedVersion(sig: string): void {
     window.localStorage.setItem(BANK_SEED_VERSION_KEY, sig)
   } catch {
     // localStorage 不可用时忽略
+  }
+}
+
+/* ------------------------------ 数据对账自愈 ------------------------------ */
+
+/**
+ * 对账摘要 key：记录「已对账到的数据摘要 + 种子签名」。
+ * 与固定版本号不同——数据一旦变化（污染/同步/用户编辑）摘要即变，触发重新对账，
+ * 彻底根治「标记写死导致坏数据无法自愈」。
+ */
+const RECONCILE_KEY = 'xingce-bank-reconcile-v1'
+
+interface ReconcileMark { sig: string; digest: string }
+
+function readReconcileMark(): ReconcileMark | null {
+  try {
+    const raw = window.localStorage.getItem(RECONCILE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ReconcileMark
+    return parsed && typeof parsed.sig === 'string' && typeof parsed.digest === 'string' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeReconcileMark(mark: ReconcileMark): void {
+  try {
+    window.localStorage.setItem(RECONCILE_KEY, JSON.stringify(mark))
+  } catch {
+    // 写失败下次重跑，幂等安全
+  }
+}
+
+/**
+ * 题库数据对账自愈（每次启动执行，幂等 + 摘要快速跳过）。
+ *
+ * 仅当「种子签名变化」或「本地数据摘要变化」时才加载 seed 做完整对账：
+ *   - 正常设备：摘要稳定 → 零开销跳过；
+ *   - 污染设备：坏数据摘要与上次不同 → 触发对账 → 补缺失/去重/归一 source/回填图；
+ *   - 同步落地后数据变化 → 摘要变 → 再次对账，防止坏版经云同步反复扩散。
+ *
+ * 对账结果以 now 作为 updatedAt 写回，确保修复版时间戳大于污染版、经云同步覆盖其它端。
+ */
+export async function autoReconcileBank(): Promise<{ added: number; deduped: number; imagesFixed: number; sourceFixed: number } | null> {
+  if (typeof window === 'undefined') return null
+  const sig = await resolveSeedSig()
+  if (!sig) return null
+
+  const local = await listAll('bank')
+  // 空库 / 尚未导入官方题库（无 ob- 题）不处理，交给用户显式导入
+  if (!local.some((item) => String(item.id).startsWith('ob-'))) return null
+
+  const digest = bankDigest(local)
+  const mark = readReconcileMark()
+  if (mark && mark.sig === sig && mark.digest === digest) return null
+
+  const seedModule = await import('../data/officialBank.json')
+  const seed = (Array.isArray(seedModule.default) ? seedModule.default : []) as BankQuestion[]
+  if (!seed.length) return null
+
+  const plan = planBankReconcile(seed, local, readDeleted('bank'), Date.now())
+  if (plan.toPut.length || plan.toDelete.length) {
+    for (let i = 0; i < plan.toPut.length; i += 20) {
+      await Promise.all(plan.toPut.slice(i, i + 20).map((item) => put('bank', item)))
+    }
+    for (let i = 0; i < plan.toDelete.length; i += 20) {
+      await Promise.all(plan.toDelete.slice(i, i + 20).map((id) => remove('bank', id)))
+    }
+    await rebuildPublishedPapers()
+    emitSyncApplied()
+  }
+  // 记录对账后的目标摘要：下一次直接用修复后的数据比对，避免重复对账
+  const after = await listAll('bank')
+  writeReconcileMark({ sig, digest: bankDigest(after) })
+
+  return {
+    added: plan.added,
+    deduped: plan.deduped,
+    imagesFixed: plan.imagesFixed,
+    sourceFixed: plan.sourceFixed,
   }
 }
