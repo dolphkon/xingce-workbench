@@ -2202,3 +2202,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **读取层即时去重**：`lib/hooks.ts` 的 `useCollection('mistakes')` 在读缓存/SYNC_EVENT/IndexedDB 三处统一去重，覆盖错题库列表、刷题页、详情页翻页三界面，不改 store 写入与同步路径。
 3. **启动自愈**：新增 `lib/mistakeDedupeBoot.ts` 的 `autoDedupeMistakes()`——摘要（id+updatedAt+图数+笔记长度）变化时才扫描，重复项合并写回并以 now 作 updatedAt（覆盖云端副本），其余走墓碑删除，发同步事件通知已挂载页面；`App.tsx` 串行接入（题库对账后、owner 迁移前）。
 4. **防回归与验证**：新增 `test-mistake-dedupe.mjs`（19 断言：指纹归一/不同题不去重/空指纹保留/字段合并/墓碑/幂等）接入 `test:refine`；新增 `e2e-mistake-dedupe.mjs`（注入 3 条同题重复错题，验证列表 1 条、store 合并保留笔记/解析图/复习进度/双图、2 条墓碑、刷新幂等、0 JS 报错）。`npm run test:refine`（19+18 断言 + 143 官方答案 + 全绿）、`npm run build`（严格 TS）通过；E2E `e2e-mistake-dedupe` PASS。
+
+**本轮（2026-12-20 14:3x · 跨考试类别返回错题库保持模块 tab 选中）**：用户再提「从任一错题模块 tab 进入后返回需保持选中，不得重置为全部」。此前 790c17e 已按类别持久化模块 tab，但仅覆盖「行测」类别返回路径。根因：`examCategory`（左侧竖排类别 tab）本身未持久化，返回时重置为默认「行测」，于是 `readActiveModule('行测')` 读到行测的 tab 记录——在「模考行测」选「数量关系」进入详情/刷题再返回，会串回「行测/常识判断」，表现为「重置」。E2E 诊断四条路径实证：行测→详情/刷题/浏览器后退都保持，唯独跨类别（模考行测）返回失效。修复：
+1. **考试类别持久化**：`lib/moduleTabs.ts` 新增 `readActiveExam/writeActiveExam`（独立 key `xingce-mistakes-exam-category`，无记录返回空串由调用方回退默认）。
+2. **初始化顺序**：`MistakesPage` 的 `examCategory` 初始化改为 `examCategoryOf(readActiveExam())`；`type` 初始化改为 `readActiveModule(examCategoryOf(readActiveExam()))`——先恢复类别再按该类别读 tab（关键：不能写死「行测」）。`switchExamCategory` 切换时写入 `writeActiveExam(next)`。
+3. **防回归与验证**：`test-module-tabs.mjs` 补 4 项类别持久化断言（24 项全过）；`e2e-mistake-tabs.mjs` 扩充为 9 段：行测详情/刷题返回、刷新恢复、跨类别（模考行测→数量关系）详情返回与刷题返回保持类别+tab、跨类别刷新恢复，全 PASS、0 JS 报错。`npm run test:refine`、`npm run build`（严格 TS）通过。

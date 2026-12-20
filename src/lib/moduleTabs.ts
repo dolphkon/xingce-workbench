@@ -46,6 +46,8 @@ export function buildModuleTabs(
 }
 
 const STORAGE_KEY = 'xingce-mistakes-module-tab'
+/** 考试类别（左侧竖排 tab）单独持久化：返回错题库时先恢复类别，再恢复该类别的模块 tab */
+const EXAM_STORAGE_KEY = 'xingce-mistakes-exam-category'
 
 function safeStorage(): Storage | null {
   try {
@@ -80,5 +82,27 @@ export function writeActiveModule(examCategory: string, name: string): void {
     store.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, [examCategory]: canonicalModuleName(name) }))
   } catch {
     // 存储不可用（隐私模式/配额满）时静默降级，不影响 tab 切换
+  }
+}
+
+/** 读取上次选中的考试类别；返回空串表示无记录（由调用方回退到默认「行测」） */
+export function readActiveExam(): string {
+  const store = safeStorage()
+  if (!store) return ''
+  try {
+    return store.getItem(EXAM_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+/** 记住当前选中的考试类别 */
+export function writeActiveExam(examCategory: string): void {
+  const store = safeStorage()
+  if (!store) return
+  try {
+    store.setItem(EXAM_STORAGE_KEY, examCategory)
+  } catch {
+    // 静默降级
   }
 }

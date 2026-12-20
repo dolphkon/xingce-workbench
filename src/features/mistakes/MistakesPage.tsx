@@ -8,7 +8,7 @@ import { extractImagesAtDisplaySize } from '../../lib/richText'
 import { useCollection } from '../../lib/hooks'
 import { useAuth } from '../../lib/auth'
 import { ACCURACY_RANGES, matchesAccuracy, matchesDate, type AccuracyRange, type DateRange } from '../../lib/filters'
-import { canonicalModuleName, buildModuleTabs, readActiveModule, writeActiveModule } from '../../lib/moduleTabs'
+import { canonicalModuleName, buildModuleTabs, readActiveModule, writeActiveModule, readActiveExam, writeActiveExam } from '../../lib/moduleTabs'
 import { dateKey, detailPath, formatFullDateTime, formatQuestionText, stripImagePlaceholder, uid } from '../../lib/utils'
 import {
   EXAM_CATEGORIES, examCategoryOf, type BankQuestion, type ExamCategory,
@@ -78,11 +78,12 @@ export default function MistakesPage() {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
   const [keyword, setKeyword] = useState('')
-  // 考试类别（左侧竖排 tab）：默认行测，切换时右侧模块与列表联动
-  const [examCategory, setExamCategory] = useState<ExamCategory>('行测')
+  // 考试类别（左侧竖排 tab）：默认行测，切换时右侧模块与列表联动；返回错题库时恢复上次类别
+  const [examCategory, setExamCategory] = useState<ExamCategory>(() => examCategoryOf(readActiveExam()))
   const [managingModules, setManagingModules] = useState(false)
   // 模块 tab 选中态按考试类别持久化：从错题详情/刷题返回时恢复，不重置为「全部」
-  const [type, setType] = useState<QuestionType | '全部'>(() => readActiveModule('行测'))
+  // 关键：必须先恢复类别，再按「该类别」读 tab——否则非行测类别返回后会读到行测的 tab 记录
+  const [type, setType] = useState<QuestionType | '全部'>(() => readActiveModule(examCategoryOf(readActiveExam())))
   const [categories, setCategories] = useState(() => readCategories(examCategory))
   const [subType, setSubType] = useState('全部')
   const [days, setDays] = useState<DateRange>('all')
@@ -122,6 +123,7 @@ export default function MistakesPage() {
   const switchExamCategory = (next: ExamCategory) => {
     if (next === examCategory) return
     setExamCategory(next)
+    writeActiveExam(next)
     const saved = readActiveModule(next)
     setType(saved)
     writeActiveModule(examCategory, normalizedType)
