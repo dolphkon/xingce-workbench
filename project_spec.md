@@ -2196,3 +2196,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **启动接入**：`bankSeed.ts` 新增 `autoReconcileBank()`——数据摘要/种子签名变化时加载 seed 做对账，写回用 `now` 作 updatedAt（确保覆盖云端污染版），变更后重建套卷快照 + 发同步事件；对账后记录目标摘要，数据稳定即零开销跳过。`App.tsx` 启动串行接入：种子合并 → 对账自愈 → owner 迁移（避免并发写 bank 表）。
 3. **资料分析图**：seed 图片均为 base64（dataURL），对账回填后 `QuestionImages`/题库管理页共用材料图直接可显示，不依赖 cloud:// 水合；localStorage 精简缓存剥离的只是 dataURL 副本，IndexedDB 真源图由对账回填。
 4. **防回归与验证**：新增 `test-bank-reconcile.mjs`（18 断言：漏题/去重/碎片卷归一/图片回填/保留校对/墓碑/幂等/摘要/同题干真题不误删）接入 `test:refine`；新增 `e2e-bank-reconcile.mjs`（模拟污染本地库：删 3 道有图题+清空全部图片+source 加污染标记+塞 2 份重复题，验证启动后 780 题完整、漏题补齐、source 归一、重复题墓碑删除、IndexedDB 真源图片回填、刷新幂等）。`npm run test:refine`（143 官方答案 + 全绿）、`npm run build`（严格 TS）通过；E2E `e2e-bank-reconcile` PASS（0 JS 报错）。
+
+**本轮（2026-12-20 14:1x · 错题库内容级去重：同题跨类别/套卷重复）**：用户截图反馈错题库/刷题序列出现连续重复题（同一图形推理题出现在第 3、4 题，列表两条题干与时间完全相同）。根因：同一题跨考试类别/套卷重复录入产生不同 id 副本，云同步把各端副本都拉下来；iPad 端早有 `ebQuestionKey/ebDedupQuestions` 内容级去重，Web 端一直缺失。修复：
+1. **去重纯函数**：新增 `lib/mistakeDedupe.ts`——`mistakeFingerprint`（module + 归一化 title + 归一化 options，口径与 iPad 对齐，题干/选项都空时返回空指纹保守不去重）；`dedupeMistakes` 读取层去重（同指纹保留信息最全者，图片/标签取并集、笔记/解析取最长、复习进度取最大值）；`planMistakeDedupe` 生成 store 层合并写回 + 重复 id 墓碑删除计划，用户字段（笔记/解析富文本/图片/艾宾浩斯档位/复习计数）全部合并保留。
+2. **读取层即时去重**：`lib/hooks.ts` 的 `useCollection('mistakes')` 在读缓存/SYNC_EVENT/IndexedDB 三处统一去重，覆盖错题库列表、刷题页、详情页翻页三界面，不改 store 写入与同步路径。
+3. **启动自愈**：新增 `lib/mistakeDedupeBoot.ts` 的 `autoDedupeMistakes()`——摘要（id+updatedAt+图数+笔记长度）变化时才扫描，重复项合并写回并以 now 作 updatedAt（覆盖云端副本），其余走墓碑删除，发同步事件通知已挂载页面；`App.tsx` 串行接入（题库对账后、owner 迁移前）。
+4. **防回归与验证**：新增 `test-mistake-dedupe.mjs`（19 断言：指纹归一/不同题不去重/空指纹保留/字段合并/墓碑/幂等）接入 `test:refine`；新增 `e2e-mistake-dedupe.mjs`（注入 3 条同题重复错题，验证列表 1 条、store 合并保留笔记/解析图/复习进度/双图、2 条墓碑、刷新幂等、0 JS 报错）。`npm run test:refine`（19+18 断言 + 143 官方答案 + 全绿）、`npm run build`（严格 TS）通过；E2E `e2e-mistake-dedupe` PASS。

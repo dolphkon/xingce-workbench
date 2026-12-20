@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ensureCategories } from './lib/categories'
 import { autoSyncOfficialBank, autoReconcileBank } from './lib/bankSeed'
+import { autoDedupeMistakes } from './lib/mistakeDedupeBoot'
 import { migrateOwnerOnBoot } from './lib/migrateOwner'
 import Layout from './components/Layout'
 import Dashboard from './features/dashboard/Dashboard'
@@ -27,6 +28,10 @@ export default function App() {
       // 种子合并后做数据对账自愈：修复跨端同步污染的题数少/重复/碎片卷/无图，
       // 以数据摘要触发（不依赖会写死的固定版本号），幂等且能覆盖其它端坏数据
       .then(() => autoReconcileBank())
+      .catch(() => undefined)
+      // 错题库内容级去重自愈：同题跨类别/套卷的重复副本合并并墓碑删除，
+      // 与题库对账并行推进（不同 store），摘要触发、幂等
+      .then(() => autoDedupeMistakes())
       .catch(() => undefined)
       // 种子合并与对账后再补 owner，避免两边并发写同一批记录
       .then(() => migrateOwnerOnBoot())
