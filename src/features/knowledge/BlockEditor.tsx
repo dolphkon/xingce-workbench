@@ -244,31 +244,33 @@ function decorateInlineImages(root: HTMLElement, onChange?: () => void) {
   })
 }
 
-/** 把选区中的行内格式确定性剥离：不依赖 WebView 下时灵时不灵的 execCommand('removeFormat')。
- *  保留链接、@提及 chip 与公式节点，只拆掉 b/strong/i/em/u/s/font/code 与 span 的行内样式。 */
+/** 清除格式时必须保留的语义节点：链接 / 图片 / @提及 / 公式 / 内嵌图片装饰包装。
+ *  它们承载功能而非纯样式，拆掉会丢链接、提及、公式与图片。 */
+function isFormatKeepNode(el: HTMLElement): boolean {
+  return el.tagName === 'A' || el.tagName === 'IMG'
+    || el.classList.contains('kb-be-mention')
+    || el.classList.contains('kb-be-formula')
+    || el.classList.contains('kb-inline-img')
+}
+
+/** 把选区内的格式确定性剥离，统一回落到知识库默认字体与字号（.kb-be-editor 的 15px×scale + 继承字体）。
+ *  不依赖 WebView 下时灵时不灵的 execCommand('removeFormat')，直接操作 DOM：
+ *  - 纯格式/布局标签（b/i/u/font/div/p/section/h1.. 等）一律拆掉，只留文本与语义节点。
+ *    富文本粘贴常见的 `<div style="font-size:24px">` 若只清样式不拆标签，字号仍残留且产生 \n\n 异常换行。
+ *  - 语义节点保留结构与 class/data（href、docId、公式内容不丢），但清掉行内 style 覆盖，
+ *    让字号/字体/颜色统一到默认；带 class 的 span 此前只被跳过，样式残留即源于此。
+ *  - 快照遍历：拆掉父节点后子节点被提升，仍在快照里会被继续处理。 */
 function stripInlineFormat(root: HTMLElement) {
-  const FORMAT_TAGS = /^(B|STRONG|I|EM|U|S|STRIKE|DEL|FONT|CODE|MARK|SUP|SUB)$/
   Array.from(root.querySelectorAll<HTMLElement>('*')).forEach((el) => {
-    if (el.tagName === 'A' || el.classList.contains('kb-be-mention') || el.classList.contains('kb-be-formula')) return
-    if (FORMAT_TAGS.test(el.tagName)) {
-      const parent = el.parentNode
-      if (!parent) return
-      while (el.firstChild) parent.insertBefore(el.firstChild, el)
-      el.remove()
+    if (!root.contains(el)) return
+    if (isFormatKeepNode(el)) {
+      el.removeAttribute('style')
       return
     }
-    if (el.tagName === 'SPAN' && !el.className && !el.hasAttribute('data-w')) {
-      // 纯样式 span 直接拆掉；带 class/data-w 的是编辑器装饰节点，只清样式
-      if (el.getAttribute('style')) {
-        const parent = el.parentNode
-        if (parent) {
-          while (el.firstChild) parent.insertBefore(el.firstChild, el)
-          el.remove()
-          return
-        }
-      }
-      el.removeAttribute('style')
-    }
+    const parent = el.parentNode
+    if (!parent) return
+    while (el.firstChild) parent.insertBefore(el.firstChild, el)
+    el.remove()
   })
 }
 
@@ -3121,9 +3123,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       holder.append(target.extractContents())
       // 抽取后原格式标签会变成空壳；记录它们，把清理后的文本插到空壳之前再移除空壳，
       // 否则 Range 的插入点仍落在空壳内部，清完格式又会被原标签包回去。
-      const shells = Array.from(el.querySelectorAll<HTMLElement>('b, strong, i, em, u, s, strike, del, font, code, span:not([class])'))
-        .filter((node) => !node.textContent?.trim() && !node.querySelector('img, .kb-inline-img'))
+      // 富文本粘贴会留下 div/p/h1.. 布局壳，格式标签被 extract 后也成空壳；一并纳入清理，
+      // 但保留承载语义/内容的节点（链接、图片、提及、公式、装饰包装）。
+      const shells = Array.from(el.querySelectorAll<HTMLElement>(
+        'b, strong, i, em, u, s, strike, del, font, code, mark, sup, sub, span:not([class]), div, p, section, article, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote'
+      )).filter((node) => !node.textContent?.trim() && !node.querySelector('img, .kb-inline-img, a, .kb-be-mention, .kb-be-formula'))
       stripInlineFormat(holder)
+      removeEmptyAnchors(holder)
       const nodes = Array.from(holder.childNodes)
       const fragment = document.createDocumentFragment()
       nodes.forEach((node) => fragment.append(node))

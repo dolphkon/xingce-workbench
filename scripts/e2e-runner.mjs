@@ -52,6 +52,7 @@ const SCRIPTS = [
   'e2e-sync-autolink.mjs',
   'e2e-editor-format-delete.mjs',
   'e2e-clear-format-all.mjs',
+  'e2e-clear-format-rich.mjs',
   'e2e-link-insert.mjs',
   'e2e-editor-typora.mjs',
   'e2e-editor-attach.mjs',
