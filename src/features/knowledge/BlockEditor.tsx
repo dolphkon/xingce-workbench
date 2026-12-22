@@ -2307,6 +2307,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const hasInsert = insertText !== null
     const rest = lines.slice(1)
     const firstLine = lines[0] ?? ''
+    // 「视觉空白」判定：纯空格 / &nbsp; 段落也算空，避免截图中那种大片空白段落剪切后残留一整块空格。
+    const isBlank = (s: string) => s.trim().length === 0
 
     // 语义（与旧逐块删除一致，但真正删掉被覆盖的中间块、不留空块）：
     //   head 留起点块、tail 留终点块，各自独立，绝不合并（保留原有段落结构）；
@@ -2315,32 +2317,42 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     // 粘贴：首行接 head 块，其余行作为新块插在起点块之后；tail 始终留在终点块。
     const headFinalHtml = head.html + (hasInsert ? escapeHtml(firstLine) : '')
     const headFinalText = head.text + (hasInsert ? firstLine : '')
-    const endFinal = same ? { html: head.html + tail.html, text: head.text + tail.text } : tail
-    // 首尾都被完全覆盖（head、tail 均空，典型全选）→ 终点块无内容可留，删除它，只保留起点块一个落脚点。
-    // 注意粘贴时首行已进起点块，终点块更不该留空；纯删除时同理避免全选后残留两个空块。
-    const dropEndBlock = !same && head.text === '' && tail.text === ''
+    // 纯删除时，被选区覆盖到边界的块只要「剩余内容为空」就整块删除（剪干净，不留空块/空格块）：
+    //   - 终点块：tail 为空（全选或从段中拖到段尾）→ 删除
+    //   - 起点块：head 为空（从段首拖到段中）→ 删除，光标落到删除区间之后紧邻的保留块
+    //   - 粘贴时起点块必留（首行落进去），终点块仅在 tail 非空时留
+    const headKept = hasInsert || same || !isBlank(head.text)
+    const keepTail = same || !isBlank(tail.text)
 
     const next: DocBlock[] = []
     for (let i = 0; i < all.length; i += 1) {
       const b = all[i]
       if (i > lo && i < hi) continue // 中间块删除
       if (b.id === anchor.id) {
-        next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
-        if (hasInsert && rest.length) {
-          rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+        if (headKept) {
+          next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
+          if (hasInsert && rest.length) {
+            rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+          }
         }
         continue
       }
       if (!same && b.id === endBlock.id) {
-        if (!dropEndBlock) next.push({ ...endBlock, html: endFinal.html, text: endFinal.text })
+        if (keepTail) next.push({ ...endBlock, html: tail.html, text: tail.text })
         continue
       }
       next.push(b)
     }
-    if (!next.length) next.push({ ...anchor, html: '', text: '' })
-
+    // 至少留一个块；若起点块被删，光标落到删除区间之后紧邻的保留块（否则新建空块）
     let focusId = anchor.id
     let focusOffset = headFinalText.length
+    if (!headKept) {
+      const anchorIndex = next.findIndex((b) => b.id === anchor.id)
+      const after = next[anchorIndex >= 0 ? anchorIndex : Math.max(0, Math.min(lo, next.length - 1))]
+      if (after) { focusId = after.id; focusOffset = 0 }
+      else { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
+    }
+    if (!next.length) { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
     if (hasInsert && rest.length) {
       const lastAdded = next[next.findIndex((b) => b.id === anchor.id) + rest.length]
       if (lastAdded) { focusId = lastAdded.id; focusOffset = rest[rest.length - 1].length }
@@ -2369,10 +2381,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const fromLen = fromRoot ? blockTextLength(fromRoot) : 0
     const toLen = toRoot ? blockTextLength(toRoot) : 0
     const out = [...segments]
-    // 起点落在非空块尾 → 首段零长，裁掉
-    if (out[0].toString() === '' && fromLen > 0 && current.from.offset >= fromLen) out.shift()
+    // 起点落在非空块尾 → 首段零长，裁掉（纯空格/全角空格也按视觉空白处理）
+    if (out[0].toString().trim() === '' && fromLen > 0 && current.from.offset >= fromLen) out.shift()
     // 终点落在非空块首 → 尾段零长，裁掉
-    if (out.length > 1 && out[out.length - 1].toString() === '' && toLen > 0 && current.to.offset <= 0) out.pop()
+    if (out.length > 1 && out[out.length - 1].toString().trim() === '' && toLen > 0 && current.to.offset <= 0) out.pop()
     return out
   }
 

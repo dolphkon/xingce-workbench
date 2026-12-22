@@ -113,10 +113,62 @@ r.cutOk = r.cutClip.includes('MID') && r.cutClip.includes('TAIL')
   && !r.cutBlocks.join('').includes('段落二MID') && !r.cutBlocks.join('').includes('段落三TAIL')
   && r.cutBlocks.length <= 3
 
+// ⑧ 段首→段尾剪切（head/tail 都空）：整块删除，不留空块/空格块
+await resetDoc([' AAA', 'BBB BBB', 'CCC ', '尾段DDD'])
+// 用精确块坐标：第 0 块段首 → 第 2 块段尾
+const firstPoint = await page.evaluate((sel) => {
+  const el = document.querySelectorAll(sel)[0]; const n = document.createTreeWalker(el, 4).nextNode()
+  const rg = document.createRange(); rg.setStart(n, 0); rg.setEnd(n, 1)
+  const q = rg.getBoundingClientRect(); return { x: Math.round(q.left + 1), y: Math.round(q.top + q.height / 2) }
+}, BN)
+const lastPoint = await page.evaluate((sel) => {
+  const el = document.querySelectorAll(sel)[2]; const w = document.createTreeWalker(el, 4)
+  let n, last; while ((n = w.nextNode())) if (n.textContent.length) last = n
+  const rg = document.createRange(); rg.setStart(last, last.textContent.length - 1); rg.setEnd(last, last.textContent.length)
+  const q = rg.getBoundingClientRect(); return { x: Math.round(q.right - 1), y: Math.round(q.top + q.height / 2) }
+}, BN)
+await page.mouse.click(firstPoint.x, firstPoint.y)
+await page.keyboard.down('Shift'); await page.mouse.click(lastPoint.x, lastPoint.y); await page.keyboard.up('Shift')
+await page.waitForTimeout(180)
+await page.keyboard.press('Meta+x'); await page.waitForTimeout(300)
+r.cutToTail = await body()
+r.cutToTailOk = !r.cutToTail.join('').includes('BBB') && !r.cutToTail.join('').includes('CCC')
+  && r.cutToTail.some((t) => t.includes('尾段DDD')) && r.cutToTail.length <= 2
+
+// ⑨ 段首→段中剪切（head 空、tail 非空）：起点块删除，tail 保留、无空块堆积
+await resetDoc(['AAA起点', 'BBB中间', 'CCC终点'])
+const p0 = await page.evaluate((sel) => {
+  const el = document.querySelectorAll(sel)[0]; const n = document.createTreeWalker(el, 4).nextNode()
+  const rg = document.createRange(); rg.setStart(n, 0); rg.setEnd(n, 1)
+  const q = rg.getBoundingClientRect(); return { x: Math.round(q.left + 1), y: Math.round(q.top + q.height / 2) }
+}, BN)
+const p1 = await page.evaluate((sel) => {
+  const el = document.querySelectorAll(sel)[1]; const n = document.createTreeWalker(el, 4).nextNode()
+  const rg = document.createRange(); rg.setStart(n, 0); rg.setEnd(n, 1)
+  const q = rg.getBoundingClientRect(); return { x: Math.round(q.left + 1), y: Math.round(q.top + q.height / 2) }
+}, BN)
+await page.mouse.click(p0.x, p0.y)
+await page.keyboard.down('Shift'); await page.mouse.click(p1.x, p1.y); await page.keyboard.up('Shift')
+await page.waitForTimeout(180)
+await page.keyboard.press('Meta+x'); await page.waitForTimeout(300)
+r.cutFromHead = await body()
+// 选区 b0 段首 → b1 段首：b0 整块删除（head 空，起点块不残留），b1/b2 保留
+r.cutFromHeadOk = !r.cutFromHead.join('').includes('AAA起点')
+  && r.cutFromHead.join('').includes('BBB中间') && r.cutFromHead.join('').includes('CCC终点')
+  && !r.cutFromHead.slice(0, -1).some((t) => t.trim() === '')
+
+// ⑩ 跨段复制：text/html 每段带 data-kb-cross 标记，格式（<b>）保留
+await resetDoc(['一AAA', '二BBB', '三CCC'])
+await page.evaluate(() => { window.__kbCap = ''; document.addEventListener('copy', (e) => { window.__kbCap = e.clipboardData.getData('text/html') }, true) })
+await drag(await point(0, false), await point(2, true))
+await page.keyboard.press('Meta+c'); await page.waitForTimeout(200)
+r.copyHtml = await page.evaluate(() => window.__kbCap)
+r.copyHtmlOk = (r.copyHtml.match(/data-kb-cross="1"/g) || []).length === 3
+
 r.errors = errors
 console.log(JSON.stringify(r, null, 2))
 const ok = errors.length === 0 && r.copyEmptyOk && r.selectAllCopyOk && r.pasteBackOk && r.batchOk
-  && r.allPasteOk && r.undoOk && r.cutOk
+  && r.allPasteOk && r.undoOk && r.cutOk && r.cutToTailOk && r.cutFromHeadOk && r.copyHtmlOk
 console.log(ok ? '\nE2E PASS: 跨段复制/粘贴/剪切/全选的边界场景全部正确' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)
