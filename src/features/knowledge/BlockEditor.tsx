@@ -2325,9 +2325,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const editor = containerRef.current
     if (!editor) return
 
-    /** 控件、浮层、图片缩放手柄不接管，避免影响既有交互 */
-    const crossIgnored = (target: HTMLElement | null) =>
-      Boolean(target?.closest('button, input, select, textarea, a, .kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .kb-be-image-grip, .kb-inline-img-grip'))
+    /** 只有「格式化选区」的浮层/工具栏才允许点击后保留跨段选区。
+     *  过去把 button/input/textarea/a 全部豁免：点击标题输入框、大纲按钮、侧栏控件时
+     *  选区被错误保留；WorkBuddy WebView 又常常不补发 selectionchange，于是高亮永久残留
+     *  （用户截图现象）。普通控件点击一律视为「放弃选区」，交给下面的清除路径。 */
+    const crossKeepSelection = (target: HTMLElement | null) =>
+      Boolean(target?.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-color-panel, .kb-be-style-menu, .kb-be-slash, .kb-be-mention-menu, .kb-be-attach-modal, .be-lightbox, .kb-be-image-grip, .kb-inline-img-grip'))
     /** pending = 已按下未超阈值（放行原生）；dragging = 已接管跨块选区 */
     let dragState: 'idle' | 'pending' | 'dragging' = 'idle'
     let downX = 0
@@ -2354,7 +2357,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       // 新的一次左键按下：右键菜单已结束，解除临时锁，恢复正常选区语义
       contextMenuHoldRef.current = false
       const target = event.target as HTMLElement | null
-      if (crossIgnored(target)) { endDrag(); return }
+      if (crossKeepSelection(target)) { endDrag(); return }
       const hit = target?.closest('.kb-be-block') as HTMLElement | null
       const point = hit?.dataset.blockId && editor.contains(hit)
         ? pointAtCoords(event.clientX, event.clientY) ?? { blockId: hit.dataset.blockId, offset: 0 }
@@ -2497,6 +2500,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
       if (!current) return
       if (event.key === 'Escape') { clearCrossSelection(); return }
+      // Tab / Shift+Tab：焦点导航键，用户明确要移开当前选区。焦点可能仍落在编辑器内
+      // （下一块/工具条），focusin 兜底会因 editor.contains 放行，必须在 keydown 直接清，
+      // 不依赖 WebView 常常缺失的 selectionchange 补发。
+      if (event.key === 'Tab') { clearCrossSelection(); return }
       // 跨块选区存在时直接打字：自绘选区下原生选区被折叠到焦点端，
       // 若不接管，字符会插到末尾块而选区内容原样保留（「全选后打字没反应/内容没被替换」）。
       // 这里先删选区并把光标落到起点，再让浏览器在正确位置插入字符。
@@ -2746,21 +2753,31 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }, 1500)
     }
 
-    /** 兜底③：点击编辑器外的非控件区域（页面空白、大纲、顶栏、侧栏）时取消选中。
-     *  onDown 只挂在编辑器内，点外面根本不触发；而自绘选区建立时原生选区已被折叠，
+    /** 兜底③：点击/触摸/聚焦编辑器之外的任何区域时取消选中。
+     *  onDown 只挂在编辑器内，点外面根本不触发；自绘选区建立时原生选区已被折叠，
      *  WebView 下点击外面不会再补发 selectionchange，于是高亮/选中态永久残留（用户截图现象）。
-     *  这里在 document 捕获阶段统一收回：控件/浮层/工具栏内点击保留选区供格式操作，
-     *  编辑器内点击交给 onDown 处理，其余一律取消。 */
+     *  过去这里把 button/input/a 也豁免，点标题输入框/大纲按钮时选区被错误保留 → 残留。
+     *  现在统一规则：只有格式化浮层/工具栏内点击才保留选区；编辑器内交给 onDown；
+     *  其余（含标题输入框、大纲、侧栏、普通按钮）一律取消。
+     *  同时监听 pointerdown/touchstart/focusin，覆盖 iPad 触摸与键盘 Tab 聚焦路径：
+     *  这些事件不依赖 selectionchange，Webview 下也能可靠收回高亮。 */
+    const abandonSelection = (target: HTMLElement | null) => {
+      if (crossKeepSelection(target)) return
+      if (target && editor.contains(target)) return
+      // 无条件清：即使 ref 已空，也要擦掉可能残留的覆盖层/CSS Highlight/工具栏
+      clearCrossSelection()
+    }
     const onDocDown = (event: MouseEvent) => {
       if (event.button !== 0) return
-      const target = event.target as HTMLElement | null
-      if (crossIgnored(target)) return
-      if (target && editor.contains(target)) return
-      if (crossRangeRef.current || crossAnchorRef.current) clearCrossSelection()
+      abandonSelection(event.target as HTMLElement | null)
     }
+    const onDocTouch = (event: TouchEvent) => abandonSelection(event.target as HTMLElement | null)
+    const onDocFocus = (event: FocusEvent) => abandonSelection(event.target as HTMLElement | null)
 
     editor.addEventListener('mousedown', onDown, true)
     document.addEventListener('mousedown', onDocDown, true)
+    document.addEventListener('touchstart', onDocTouch, true)
+    document.addEventListener('focusin', onDocFocus, true)
     editor.addEventListener('contextmenu', onContextMenu, true)
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
@@ -2775,6 +2792,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return () => {
       editor.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('mousedown', onDocDown, true)
+      document.removeEventListener('touchstart', onDocTouch, true)
+      document.removeEventListener('focusin', onDocFocus, true)
       document.removeEventListener('mousemove', onMove, true)
       document.removeEventListener('mouseup', onUp, true)
       document.removeEventListener('keydown', onKeyDown, true)

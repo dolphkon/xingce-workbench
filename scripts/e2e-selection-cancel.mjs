@@ -1,8 +1,12 @@
 // 取消选中可靠性 + 选中背景色加深回归。
-// 根因：自绘跨段选区建立时原生选区被折叠到焦点端，点击编辑器「外部」非控件区域
+// 根因①：自绘跨段选区建立时原生选区被折叠到焦点端，点击编辑器「外部」非控件区域
 //   （页面空白 / 大纲 / 顶栏 / 侧栏）不会再触发 selectionchange，而 onDown 只监听编辑器内部，
 //   WebView 下高亮/选中态永久残留（用户截图现象）。
-// 修复：document 捕获阶段 onDocDown 兜底，点击编辑器外非控件区域一律取消选中；
+// 根因②（本次新发现）：crossIgnored() 把 button/input/textarea/a 全部豁免，
+//   点击标题输入框 / 大纲按钮等「控件」时选区被错误保留；WebView 又不补发
+//   selectionchange，于是高亮永久残留——即用户反复反馈的「无法取消」。
+// 修复：document 捕获阶段统一兜底，但把「保留选区」的豁免收窄到真正的格式化浮层/工具栏；
+//   并补 pointerdown/touchstart/focusin 三道雷达，覆盖 iPad 触摸与键盘聚焦路径；
 //   同时三处选中态（::selection / ::highlight / 覆盖层 .kb-cross-mark）统一加深到 30% 蓝。
 import { chromium } from 'playwright-core'
 
@@ -104,6 +108,16 @@ await drag(); const p = await box('b3', 3); await page.mouse.click(p.x, p.y); aw
 r.otherBlock = await state()
 r.otherBlockOk = cleared(r.otherBlock)
 
+// ⑤b 点击标题输入框 → 取消选中（本次根因：crossIgnored 曾豁免 input，WebView 下不补发 selectionchange 导致永久残留）
+await drag(); await page.locator('.fw-doc-title').click(); await page.waitForTimeout(150)
+r.titleInput = await state()
+r.titleInputOk = cleared(r.titleInput)
+
+// ⑤c 键盘 Tab 聚焦到编辑器外的控件 → 取消选中（focusin 兜底雷达）
+await drag(); await page.keyboard.press('Tab'); await page.waitForTimeout(150)
+r.tabFocus = await state()
+r.tabFocusOk = cleared(r.tabFocus)
+
 // ⑥ 选中背景色加深：三处选中态统一为 30%（alpha ≥ 0.28），且与未选默认背景（透明）区分
 r.colors = await page.evaluate(() => {
   const out = {}
@@ -127,6 +141,6 @@ r.colorOk = alphaOf(r.colors.highlight) >= 0.28 && alphaOf(r.colors.selection) >
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
 const ok = errors.length === 0 && r.dragProduced && r.outsideBlankOk && r.outlineClickOk
-  && r.topClickOk && r.escapeOk && r.otherBlockOk && r.colorOk
+  && r.topClickOk && r.escapeOk && r.otherBlockOk && r.titleInputOk && r.tabFocusOk && r.colorOk
 console.log(ok ? 'E2E PASS' : 'E2E FAIL')
 process.exit(ok ? 0 : 1)
