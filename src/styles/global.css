@@ -880,6 +880,10 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 @media (prefers-color-scheme: dark) {
   ::highlight(kb-cross-selection) { background: #6aa9ff33; box-shadow: inset 0 -1px 0 #6aa9ff; }
 }
+/* 跨行选区深浅不一：块内拖选走原生 ::selection（浏览器默认深蓝），跨块部分走自定义高亮（浅蓝），
+   同一段选区里两种颜色叠加。统一为同一浅蓝，让原生与自绘视觉完全一致。 */
+.kb-be-editor ::selection, .kb-be-editor *::selection { background: #2f7cf61f; color: inherit; }
+html[data-theme='dark'] .kb-be-editor ::selection, html[data-theme='dark'] .kb-be-editor *::selection { background: #6aa9ff33; color: inherit; }
 /* 无 CSS Custom Highlight API 的 WebView 兜底：按 Range.getClientRects() 画绝对定位高亮块。
    容器需 relative 才能让坐标以滚动区为基准；pointer-events:none 不影响选区与点击。 */
 .fw-doc-scroll, .kb-immersive-scroll { position: relative; }
@@ -1215,8 +1219,8 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
 .fw-action:hover, .fw-action.active { background: var(--surface-muted); color: var(--text); border-color: var(--border); }
 .fw-action.danger:hover { background: #fef2f2; color: #dc2626; }
 .fw-doc-body { flex: 1; min-height: 0; display: flex; }
-.fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 48px 40px 80px; }
-.fw-doc-canvas { width: 100%; max-width: 860px; margin: 0 auto; }
+.fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 40px 30px 80px; }
+.fw-doc-canvas { width: 100%; max-width: 940px; margin: 0 auto; }
 /* 右侧文档大纲：按参考图复刻——层级树 + 父级加粗 / 子级常规 + 三角展开折叠 + 右上角 ··· */
 .fw-doc-outline {
   --ol-bg: var(--fw-side-bg);
@@ -1227,8 +1231,8 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
   --ol-hover: var(--fw-hover);
   --ol-active: var(--fw-active);
   --ol-popup: #ffffff;
-  flex: 0 0 236px; width: 236px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
-  overflow-y: auto; padding: 10px 8px 24px 4px; font-size: calc(12.5px * var(--font-scale));
+  flex: 0 0 288px; width: 288px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
+  overflow-y: auto; padding: 10px 8px 24px 4px; font-size: calc(11px * var(--font-scale));
 }
 html[data-theme='dark'] .fw-doc-outline {
   --ol-bg: var(--fw-side-bg);
@@ -1248,18 +1252,18 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-more-menu button { width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-parent); font-size: 12px; text-align: left; cursor: pointer; }
 .fw-outline-more-menu button:hover { background: var(--ol-hover); }
 .fw-outline-list { display: flex; flex-direction: column; gap: 1px; }
-/* 层级缩进收敛：原 caret 16px + level3 36px 挤占标题文字导致大纲被 ellipsis 截断；
-   压缩 caret 与各层缩进、允许标题两行显示，让「知识点1：我国的四大盆地」这类长标题完整可见。 */
-.fw-outline-item { display: flex; align-items: flex-start; width: 100%; min-height: 26px; padding: 3px 6px 3px 2px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
+/* 层级缩进收敛：加宽面板 + 缩小字号，尽量让标题一行显示（最长不超过两行）。
+   压缩 caret 与各层缩进，让「知识3 习近平新时代中国特色社会主义思想的核心要义」这类长标题完整可见。 */
+.fw-outline-item { display: flex; align-items: flex-start; width: 100%; min-height: 24px; padding: 3px 4px 3px 2px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
 .fw-outline-item:hover { background: var(--ol-hover); }
 .fw-outline-item.active { background: var(--ol-active); color: var(--ol-parent); }
 .fw-outline-item.level-1 { font-weight: 700; color: var(--ol-parent); }
-.fw-outline-item.level-2 { font-weight: 400; padding-left: 12px; }
-.fw-outline-item.level-3 { font-weight: 400; padding-left: 18px; color: var(--ol-caret); }
-.fw-outline-item.level-4 { font-weight: 400; padding-left: 24px; font-size: calc(12px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-5 { font-weight: 400; padding-left: 30px; font-size: calc(11.5px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-6 { font-weight: 400; padding-left: 36px; font-size: calc(11px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-caret { flex: 0 0 12px; width: 12px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 9px; display: grid; place-items: center; transition: transform .15s ease; }
+.fw-outline-item.level-2 { font-weight: 400; padding-left: 8px; }
+.fw-outline-item.level-3 { font-weight: 400; padding-left: 12px; color: var(--ol-caret); }
+.fw-outline-item.level-4 { font-weight: 400; padding-left: 16px; font-size: calc(10.5px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-item.level-5 { font-weight: 400; padding-left: 20px; font-size: calc(10px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-item.level-6 { font-weight: 400; padding-left: 24px; font-size: calc(10px * var(--font-scale)); color: var(--ol-caret); }
+.fw-outline-caret { flex: 0 0 10px; width: 10px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 9px; display: grid; place-items: center; transition: transform .15s ease; }
 .fw-outline-caret:hover { color: var(--ol-parent); }
 .fw-outline-caret.collapsed { transform: rotate(-90deg); }
 .fw-outline-caret.placeholder { pointer-events: none; }

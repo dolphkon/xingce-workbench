@@ -2216,3 +2216,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. **Shift+点击跨段复制首尾空行**：端点落在块首/块尾时 `rangeSegments` 生成零长子段，`join('\n')` 多出空行。修复：`crossSelectionText` 过滤空段再 join。
 4. **清除格式后字号/排版不一致**：@提及/公式节点靠 CSS 类自带字号（13px/1.14em），只清行内 style 仍与正文不同；块根可能残留粘贴注入的字号/行距/缩进；对齐未统一。修复：`stripInlineFormat` 给语义节点加 `kb-be-size-inherit` 标记（CSS `.kb-be-content .kb-be-size-inherit { font-size/line-height: inherit }`），新增 `resetBlockTypography` 归零块根字体/字号/行距/字距/缩进/颜色，`clearFormat` 统一 `align: undefined` 还原左对齐。
 5. **防回归**：新增 `e2e-clipboard-selection.mjs`（真实鼠标/键盘覆盖中文全选打字、英文跨段打字、全选退格、仅 HTML 粘贴、Shift+点击复制无空行、段内复制/剪切/光标处粘贴、跨段剪切后打字光标不跳末尾）接入 runner；`e2e-clear-format-rich.mjs` 增加语义节点字号一致/标题居中→正文左对齐/行距一致断言。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区与剪贴板相关 10 个 E2E + 新增 1 个全 PASS、0 JS 报错。
+
+**本轮（2026-12-22 14:5x · 右键菜单跨段复制/剪切/粘贴 + 选区颜色统一 + 页边距/大纲排版）**：用户反馈三问题：① 右键菜单跨段无法剪切/复制/粘贴；② 跨行选区背景深浅不一；③ 页边距与右侧大纲换行过多。用真实浏览器探针定位并修复：
+1. **右键菜单失效**：右键弹出系统菜单时浏览器重建原生选区并触发 selectionchange/window.blur，`onSelectionChange`/`onWindowBlur` 照常清空 `crossRangeRef`，导致菜单里的 copy/cut/paste 作用在折叠光标上。修复：新增 `contextMenuHoldRef`，`contextmenu` 捕获阶段（选区有效时）加锁，锁住期间 selectionchange/blur 不清跨段选区；copy/cut/paste 处理完或下次左键按下解锁，并加 1.5s 超时兜底防 Esc 取消菜单后永久锁住。
+2. **选区深浅不一**：块内拖选走原生 `::selection`（浏览器默认深蓝），跨块部分走自定义高亮 `::highlight(kb-cross-selection)`（浅蓝），同一段选区两种颜色叠加。修复：给 `.kb-be-editor` 内所有元素统一 `::selection` 为浅蓝 `#2f7cf61f`（暗色主题 `#6aa9ff33`），与自定义高亮同色。
+3. **页边距/大纲排版**：`.fw-doc-scroll` 左右 padding 40→30px、`.fw-doc-canvas` max-width 860→940px（正文更宽、留白更合理）；`.fw-doc-outline` 236→288px、字号 12.5→11px，各级缩进与 caret 同步收敛，长标题由 3 行降为 1~2 行。
+4. **防回归**：新增 `e2e-contextmenu-selection.mjs`（右键跨段复制/剪切/粘贴 + 选区颜色一致 + 页边距/大纲行数断言）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板相关 11 个 E2E 全 PASS、0 JS 报错。

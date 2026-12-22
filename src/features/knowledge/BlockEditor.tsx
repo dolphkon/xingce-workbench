@@ -1440,6 +1440,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   /** 自绘选区会主动折叠原生选区，浏览器随后补发的 selectionchange 必须被吞掉，
    *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。 */
   const suppressSelectionChangeRef = useRef(0)
+  /** 右键弹出系统菜单期间，浏览器会重建/折叠原生选区并触发 selectionchange、window.blur，
+   *  若照常清理会把跨段选区擦掉，导致菜单里的「剪切/复制/粘贴」作用在错误的光标上。
+   *  这段期间暂时锁住 crossRangeRef，让 onCopy/onPaste 仍能按整段选区处理。 */
+  const contextMenuHoldRef = useRef(false)
   /** 用户已主动关掉斜杠菜单（Esc / 点空白）→ 记录关闭位置；光标仍在原处且查询词未被删除前不再自动弹回，
    *  否则「Esc 收起了却一打字又冒出来」会让人觉得关不掉。回到行首重新输入 / 时立即解除。 */
   const slashDismissRef = useRef<{ blockId: string; query: string } | null>(null)
@@ -2316,6 +2320,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
     const onDown = (event: MouseEvent) => {
       if (event.button !== 0) return
+      // 新的一次左键按下：右键菜单已结束，解除临时锁，恢复正常选区语义
+      contextMenuHoldRef.current = false
       const target = event.target as HTMLElement | null
       if (crossIgnored(target)) { endDrag(); return }
       const hit = target?.closest('.kb-be-block') as HTMLElement | null
@@ -2547,6 +2553,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const onCopy = (event: ClipboardEvent) => {
       const current = crossRangeRef.current
       if (!current) return
+      // 菜单动作已触发，解除右键临时锁；后续 selectionchange 恢复正常语义
+      contextMenuHoldRef.current = false
       // 文本必须在 DOM 被改动前取：剪切时浏览器会先执行原生删除再派发 cut，
       // 此时 rangeSegments 可能已被改空（Chrome 实测：input 先到、cut 后到）。
       const text = crossSelectionText()
@@ -2585,6 +2593,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
      *  不接管的话浏览器会把文本插到折叠的原生光标处，旧内容和旧高亮都还在。 */
     const onPaste = (event: ClipboardEvent) => {
       if (!crossRangeRef.current) return
+      contextMenuHoldRef.current = false
       // 先取到可落地内容再删选区：过去先 deleteCrossSelection() 再判 text，
       // 当剪贴板只有 text/html（无 text/plain）时选区被删、内容却没粘上，造成内容丢失。
       const clipboard = event.clipboardData
@@ -2658,6 +2667,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (!sel) return
       const collapsed = sel.isCollapsed || sel.rangeCount === 0
       if (!crossRangeRef.current) { nativeCollapsed = collapsed; return }
+      // 右键系统菜单期间浏览器重建原生选区：不允许它清掉跨段选区，否则菜单复制/剪切失效
+      if (contextMenuHoldRef.current) { nativeCollapsed = collapsed; return }
       if (dragState !== 'idle' || shiftSettled) { nativeCollapsed = collapsed; return }
       if (collapsed) { clearCrossSelection(); nativeCollapsed = true; return }
       const resumed = nativeCollapsed
@@ -2668,10 +2679,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       clearCrossSelection(false)
     }
 
-    /** 兜底②：窗口失焦（切 tab、点到 iframe、弹系统菜单）时收回，回来不会看到旧高亮 */
-    const onWindowBlur = () => { if (crossRangeRef.current) clearCrossSelection() }
+    /** 兜底②：窗口失焦（切 tab、点到 iframe）时收回，回来不会看到旧高亮。
+     *  右键系统菜单同样会触发 blur，但此时必须保住跨段选区供菜单复制/剪切使用。 */
+    const onWindowBlur = () => { if (crossRangeRef.current && !contextMenuHoldRef.current) clearCrossSelection() }
+
+    /** 右键：若已有跨段选区，临时锁住它，让随后菜单触发的 copy/cut/paste 命中整段选区。
+     *  捕获阶段先于浏览器重建原生选区，且只在选区有效时加锁；普通块内右键不受影响。 */
+    const onContextMenu = () => {
+      if (!crossRangeRef.current) return
+      contextMenuHoldRef.current = true
+      // 菜单被 Esc 取消（没有 copy/cut/paste 也没左键）时也要解锁，避免高亮永久锁住
+      window.setTimeout(() => { if (crossRangeRef.current) contextMenuHoldRef.current = false }, 1500)
+    }
 
     editor.addEventListener('mousedown', onDown, true)
+    editor.addEventListener('contextmenu', onContextMenu, true)
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
     document.addEventListener('keydown', onKeyDown, true)
