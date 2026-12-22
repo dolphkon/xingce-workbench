@@ -192,7 +192,8 @@ const ok =
   r.cutBeforeHl.includes('第一段') && r.cutBeforeHl.includes('第二段')
   && r.cutHl === '' && r.cutMarks === 0
   && r.cutClip.includes('第一段 ALPHA BRAVO') && r.cutClip.includes('第二段 CHARLIE DELTA')
-  && !r.cutBlocks[0].includes('ALPHA') && !r.cutBlocks[1].includes('CHARLIE') && r.cutBlocks[2].includes('第三段')
+  && !r.cutBlocks.join('').includes('ALPHA') && !r.cutBlocks.join('').includes('CHARLIE')
+  && r.cutBlocks.some((t) => t.includes('第三段'))
   && r.cutThenType[0].includes('NEW')
   && r.reverseHl.includes('第一段') && r.reverseClip.includes('第一段') && r.reverseHlAfter === ''
   && r.selectAllHl.includes('第一段') && r.selectAllHl.includes('第三段')

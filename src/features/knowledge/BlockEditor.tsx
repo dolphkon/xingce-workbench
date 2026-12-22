@@ -2259,16 +2259,121 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return safeCaret
   }
 
-  /** 跨块选中文本：按块拼接，块间补换行（与原生复制多段的行为一致）。
-   *  端点恰好落在块首/块尾时会生成零长子段，直接 join 会在首尾多出空行
-   *  （Shift+点击跨段复制得到「\n段落二…\n段」），过滤掉空段只连接有内容的块。 */
-  const crossSelectionText = (): string => {
+  /** 跨段选区「数据层原子删除/替换」：直接在 blocks 数组上一次性重建，全程只 commit 一次。
+   *  与 deleteCrossSelection（逐块 DOM deleteContents + input 落盘）相比，解决三个痛点：
+   *   ① 全选后粘贴/剪切残留一堆空块——真正删除被完全覆盖的中间块；
+   *   ② 撤销碎片化——逐块 input 会产生多条历史，这里一次 commit = 一次撤销；
+   *   ③ 光标定位——返回块 id + 文本偏移，重渲染后精确落回起点。
+   *  crossRangeRef 的 from/to 已按文档序排好（applyCrossSelection 排序）。
+   *  insertText 非空时把多行粘贴合并进同一次提交（首行落起点块，其余为独立新块，末行接 tail）。 */
+  const crossEditAtomic = (insertText: string | null): { blockId: string; offset: number } | null => {
     const current = crossRangeRef.current
-    if (!current) return ''
-    return rangeSegments(current.from, current.to)
-      .map((range) => range.toString())
-      .filter((part) => part.length > 0)
-      .join('\n')
+    if (!current) return null
+    const all = blocksRef.current
+    const fromIdx = all.findIndex((b) => b.id === current.from.blockId)
+    const toIdx = all.findIndex((b) => b.id === current.to.blockId)
+    if (fromIdx < 0 || toIdx < 0) return null
+    const lo = Math.min(fromIdx, toIdx), hi = Math.max(fromIdx, toIdx)
+    const els = crossBlockEls()
+    const loEl = els.find((el) => el.dataset.blockId === all[lo].id)
+    const hiEl = els.find((el) => el.dataset.blockId === all[hi].id)
+    const loRoot = loEl ? blockEditRoot(loEl) : null
+    const hiRoot = hiEl ? blockEditRoot(hiEl) : null
+    if (!loRoot || !hiRoot) return null
+
+    /** 块根 [a,b) 区间的 html + text（cloneContents，不动原 DOM） */
+    const slice = (root: HTMLElement, a: number, b: number) => {
+      const pa = blockPointAt(root, a)
+      const pb = blockPointAt(root, b)
+      const range = document.createRange()
+      range.setStart(pa.node, pa.offset)
+      range.setEnd(pb.node, pb.offset)
+      const holder = document.createElement('div')
+      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
+      return { html: cleanDecoratedHtml(holder), text: range.toString() }
+    }
+    const loLen = blockTextLength(loRoot)
+    const hiLen = blockTextLength(hiRoot)
+    // 文档序：起点在 lo 块、终点在 hi 块（from/to 已排序，lo=from 块）
+    const head = slice(loRoot, 0, Math.min(current.from.offset, loLen))
+    const tail = lo === hi
+      ? slice(loRoot, Math.min(current.to.offset, loLen), loLen)
+      : slice(hiRoot, Math.min(current.to.offset, hiLen), hiLen)
+
+    const anchor = all[lo]
+    const endBlock = all[hi]
+    const same = lo === hi
+    const lines = insertText === null ? [] : pasteLines(insertText)
+    const hasInsert = insertText !== null
+    const rest = lines.slice(1)
+    const firstLine = lines[0] ?? ''
+
+    // 语义（与旧逐块删除一致，但真正删掉被覆盖的中间块、不留空块）：
+    //   head 留起点块、tail 留终点块，各自独立，绝不合并（保留原有段落结构）；
+    //   同块选区时 head+tail 合并回该块；
+    //   中间块（lo+1..hi-1）一律删除。
+    // 粘贴：首行接 head 块，其余行作为新块插在起点块之后；tail 始终留在终点块。
+    const headFinalHtml = head.html + (hasInsert ? escapeHtml(firstLine) : '')
+    const headFinalText = head.text + (hasInsert ? firstLine : '')
+    const endFinal = same ? { html: head.html + tail.html, text: head.text + tail.text } : tail
+    // 首尾都被完全覆盖（head、tail 均空，典型全选）→ 终点块无内容可留，删除它，只保留起点块一个落脚点。
+    // 注意粘贴时首行已进起点块，终点块更不该留空；纯删除时同理避免全选后残留两个空块。
+    const dropEndBlock = !same && head.text === '' && tail.text === ''
+
+    const next: DocBlock[] = []
+    for (let i = 0; i < all.length; i += 1) {
+      const b = all[i]
+      if (i > lo && i < hi) continue // 中间块删除
+      if (b.id === anchor.id) {
+        next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
+        if (hasInsert && rest.length) {
+          rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+        }
+        continue
+      }
+      if (!same && b.id === endBlock.id) {
+        if (!dropEndBlock) next.push({ ...endBlock, html: endFinal.html, text: endFinal.text })
+        continue
+      }
+      next.push(b)
+    }
+    if (!next.length) next.push({ ...anchor, html: '', text: '' })
+
+    let focusId = anchor.id
+    let focusOffset = headFinalText.length
+    if (hasInsert && rest.length) {
+      const lastAdded = next[next.findIndex((b) => b.id === anchor.id) + rest.length]
+      if (lastAdded) { focusId = lastAdded.id; focusOffset = rest[rest.length - 1].length }
+    }
+    commit(next)
+    clearCrossSelection()
+    return { blockId: focusId, offset: focusOffset }
+  }
+
+  /** 供复制/剪切使用的「有效段」：与 rangeSegments 一致，但只裁掉端点落在「非空块边界」
+   *  而产生的首尾零长段（Shift+点击块尾/块首会得到「\n段落二…\n段」那种首尾空行）。
+   *  关键：选区中间的真正空段落（块本身无文字）必须保留为空串，join 后形成空行，
+   *  否则「段落一 / 空段 / 段落三」复制会退化成「段落一\n段落三」，粘贴时空段落丢失。
+   *  判定依据：段文本为空 且 该块本身有内容 且 端点正落在块尾/块首 → 边界零长段，裁掉；
+   *  空段落块（blockTextLength===0）无论端点在哪都保留，因为是用户有意留白。 */
+  const crossCopySegments = (): Range[] => {
+    const current = crossRangeRef.current
+    if (!current) return []
+    const els = crossBlockEls()
+    const segments = rangeSegments(current.from, current.to)
+    if (segments.length <= 1) return segments
+    const fromEl = els.find((el) => el.dataset.blockId === current.from.blockId)
+    const toEl = els.find((el) => el.dataset.blockId === current.to.blockId)
+    const fromRoot = fromEl ? blockEditRoot(fromEl) : null
+    const toRoot = toEl ? blockEditRoot(toEl) : null
+    const fromLen = fromRoot ? blockTextLength(fromRoot) : 0
+    const toLen = toRoot ? blockTextLength(toRoot) : 0
+    const out = [...segments]
+    // 起点落在非空块尾 → 首段零长，裁掉
+    if (out[0].toString() === '' && fromLen > 0 && current.from.offset >= fromLen) out.shift()
+    // 终点落在非空块首 → 尾段零长，裁掉
+    if (out.length > 1 && out[out.length - 1].toString() === '' && toLen > 0 && current.to.offset <= 0) out.pop()
+    return out
   }
 
   /** 全文字符流：所有块的文本节点串联，供 Ctrl+A / Shift+方向键按字符推进 */
@@ -2588,6 +2693,17 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       applyCrossSelection(ordered[0], ordered[1])
     }
 
+    /** 原子删除/粘贴后 DOM 已按新 blocks 重渲染，下一帧按块 id + 文本偏移精确落光标 */
+    const focusCrossCaret = (caret: { blockId: string; offset: number }) => {
+      suppressSelectionChange()
+      requestAnimationFrame(() => {
+        const el = getBlockEl(containerRef.current, caret.blockId)
+        if (!el?.isContentEditable) return
+        el.focus({ preventScroll: true })
+        setCaretAtTextOffset(el, caret.offset)
+      })
+    }
+
     const onCopy = (event: ClipboardEvent) => {
       const current = crossRangeRef.current
       if (!current) return
@@ -2595,8 +2711,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       contextMenuHoldRef.current = false
       // 文本必须在 DOM 被改动前取：剪切时浏览器会先执行原生删除再派发 cut，
       // 此时 rangeSegments 可能已被改空（Chrome 实测：input 先到、cut 后到）。
-      const text = crossSelectionText()
-      const segmentsBefore = rangeSegments(current.from, current.to)
+      const segmentsBefore = crossCopySegments()
+      const text = segmentsBefore.map((range) => range.toString()).join('\n')
       event.preventDefault()
       event.clipboardData?.setData('text/plain', text)
       // 同时写入富文本：跨段选中的加粗/斜体/颜色/链接等格式复制到编辑器外（Word/网页）
@@ -2613,23 +2729,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         event.clipboardData?.setData('text/html', holder.innerHTML)
       } catch { /* 富文本写入失败不影响纯文本复制 */ }
       if (event.type === 'cut') {
-        // 原生已经删过一部分：只在选区仍有内容时才再删一次，避免把不该删的删掉
-        const stillHasContent = segmentsBefore.some((range) => range.toString().length > 0)
-        if (stillHasContent) {
-          const caret = deleteCrossSelection()
-          if (caret) { suppressSelectionChange(); syncNativeCaret(caret.node, caret.offset) }
-          return
-        }
-        // 原生已完成删除（常见路径）：守住当前状态，只把光标停在原起点块，再收回高亮
-        clearCrossSelection()
-        suppressSelectionChange()
-        const fromEl = crossBlockEls().find((el) => el.dataset.blockId === current.from.blockId)
-        const fromRoot = fromEl ? blockEditRoot(fromEl) : null
-        if (fromRoot) {
-          const point = blockPointAt(fromRoot, Math.min(current.from.offset, blockTextLength(fromRoot)))
-          syncNativeCaret(point.node, point.offset)
-          fromRoot.focus({ preventScroll: true })
-        }
+        // 数据层原子删除：整段一次 commit（撤销一步到位），真正删掉被覆盖的块、不留空块，
+        // 光标精确落回起点。event.preventDefault() 已在上方调用，浏览器不会重复删。
+        const caret = crossEditAtomic(null)
+        if (caret) focusCrossCaret(caret)
         return
       }
       // 复制完即收尾：与浏览器原生「复制后释放选区」的行为一致。
@@ -2662,10 +2765,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (!text) return
       event.preventDefault()
       event.stopPropagation()
-      const caret = deleteCrossSelection()
-      if (!caret) return
-      syncNativeCaret(caret.node, caret.offset)
-      pasteAtCaretRef.current?.(text)
+      // 删除选区 + 插入多行文本在同一次 commit 完成：不留空块、撤销一步到位、光标落末行末尾
+      const caret = crossEditAtomic(text)
+      if (caret) focusCrossCaret(caret)
     }
 
     /** 跨块选区存在时直接打字：中文/输入法/语音等只派发 beforeinput（没有 keydown），

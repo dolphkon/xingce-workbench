@@ -2241,3 +2241,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **兜底雷达三路径**：`onDocDown` 之外新增 `touchstart`（iPad 触摸）、`focusin`（键盘 Tab 聚焦控件）捕获阶段监听，统一走 `abandonSelection()`——且改为**无条件** `clearCrossSelection()`（即使 ref 已空也擦掉可能残留的覆盖层/CSS Highlight/工具栏），覆盖 WebView 事件补发缺失下的所有交互路径。
 3. **Tab 清理**：Tab/Shift+Tab 焦点可能仍落在编辑器内块（`editor.contains` 会让 focusin 放行），在 `onKeyDown` 里对 Tab 直接 `clearCrossSelection()`，不依赖 selectionchange。
 4. **防回归**：`e2e-selection-cancel.mjs` 扩为 9 项断言（新增「点击标题输入框取消」「Tab 聚焦取消」），模拟 WebView 下全通过；`npm run typecheck`/`test:blocks`/`build` 全过；13 个选区/剪贴板/工具栏 E2E 回归全 PASS（唯一 `e2e-editor-format-preserve` 的 caretWidth 12px vs 10px 断言经 HEAD 基线验证为历史债务，非本轮引入）。
+
+**本轮（2026-12-22 22:3x · 跨段复制/粘贴/剪切/全选边界场景优化）**：用户要求优化跨段选区的复制、粘贴、全选、剪切，重点多段选区边界、段落分隔、空段落、光标定位、批量粘贴，且保持单段编辑/快捷键/撤销重做不受影响。用真实浏览器探针逐场景复现，定位并修复 3 个根因：
+1. **复制丢失选区中间的真正空段落**：`crossSelectionText` 用 `.filter(part => part.length > 0)` 把所有空段都丢了（此过滤本为修 Shift+点击端点落在块边界产生的首尾空行）。新增 `crossCopySegments()`：只裁「段文本为空 且 该块有内容 且 端点在块尾/块首」的边界零长段；空段落块（blockTextLength===0）无论端点在哪都保留为空串，join 后形成空行。onCopy 的 text/plain 与 text/html 共用这份段列表，分隔一致。「段落一/空段/段落三」复制由退化为「段落一\n段落三」恢复为「段落一\n\n段落三」。
+2. **全选粘贴残留空块 + 撤销碎片化**：旧 `deleteCrossSelection` 逐块 `deleteContents` + `input` 事件落盘——中间块被清空但块结构保留（全选粘贴后残留 N 个空块），且每块一次 commit 把撤销切成多步（全选剪切撤销只恢复一块）。新增 `crossEditAtomic(insertText)` 数据层原子操作，一次 commit：head 留起点块、tail 留终点块、中间块真正删除、首尾都空（典型全选）时丢终点块只留一个落脚点；粘贴的多行合并进同一次提交。onCopy 的 cut 分支与 onPaste 改用它（打字/退格/Enter 仍走原 DOM 路径不动，零回归），配合 `focusCrossCaret` 在重渲染后按块 id + 文本偏移精确落光标。全选剪切撤销现在一步完整恢复原文。
+3. **避免误合并**：原子操作保持 head/tail 各自在原块、不强行合并（保留部分选区的段落结构），沿用旧语义，仅删除纯中间块；`e2e-cross-block-realops` 断言由固定索引改为语义检查以适配「少一个空块」的改进。
+4. **防回归与验证**：新增 `e2e-cross-ops-boundaries.mjs`（7 组断言：含空段复制/全选复制/粘回还原空段/批量粘贴拆块+光标/全选粘贴无残留+光标/全选剪切一步撤销/跨段剪切 head-tail 不误合并）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板全套 14 个 E2E 全 PASS。全量 56 用例中 13 个 FAIL 经 HEAD 基线逐项验证为历史债务（题库/材料/排版/斜杠/有序列表/图片大纲等），非本轮引入，新增用例与全部选区用例均 PASS。

@@ -31,6 +31,7 @@ const SCRIPTS = [
   'e2e-cross-block-no-highlight.mjs',
   'e2e-cross-block-highlight-lifecycle.mjs',
   'e2e-cross-block-realops.mjs',
+  'e2e-cross-ops-boundaries.mjs',
   'e2e-clipboard-selection.mjs',
   'e2e-contextmenu-selection.mjs',
   'e2e-multiselect-residual.mjs',
