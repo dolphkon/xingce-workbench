@@ -890,7 +890,10 @@ function BlockItem({
       // 带真实标签的富文本（Word / 网页 / 编辑器内部复制）保留浏览器默认行为；
       // 纯文本多行则拆成独立段落块——否则 n 行文字挤在一个 contenteditable 里，
       // 后续无法单独删除/排序某一行，看起来像「粘贴失灵」。
-      const hasRichHtml = /<\s*[a-z][\s\S]*>/i.test(html)
+      // 内部跨段复制带 data-kb-cross 标记：内容是「每段一个 <div>」，走纯文本拆块
+      // 才能还原为逐块段落；当作外部富文本交给浏览器会把整段塞进一个块，破坏段距。
+      const internalCross = /data-kb-cross/.test(html)
+      const hasRichHtml = !internalCross && /<\s*[a-z][\s\S]*>/i.test(html)
       // 图片说明 / 附件说明是单行元数据，多行粘贴不该把正文拆出新的段落块
       const canSplit = block.type !== 'image' && block.type !== 'attachment'
       if (canSplit && !hasRichHtml && pasteLines(plain).length > 1) {
@@ -1438,8 +1441,29 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   /** 无 CSS Custom Highlight API 的 WebView（如 WorkBuddy 内嵌）用覆盖层画跨块高亮，不依赖原生选区 */
   const crossOverlayRef = useRef<HTMLDivElement | null>(null)
   /** 自绘选区会主动折叠原生选区，浏览器随后补发的 selectionchange 必须被吞掉，
-   *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。 */
+   *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。
+   *  旧实现是纯计数器：+1 后依赖浏览器补发一次 selectionchange 来 -1；但 WorkBuddy WebView
+   *  等环境经常不补发，计数永久残留，之后用户点空白处产生的真实 selectionchange 被吞，
+   *  高亮/工具栏就再也不消失（用户截图现象）。改为带时间戳、短窗口自动过期的抑制：
+   *  一次抑制只在 SUPPRESS_TTL 内有效，超时自动作废，绝不跨交互残留。 */
   const suppressSelectionChangeRef = useRef(0)
+  const suppressUntilRef = useRef(0)
+  const SUPPRESS_TTL = 120
+  const suppressSelectionChange = () => {
+    suppressSelectionChangeRef.current += 1
+    // 每次抑制都把有效期重置；窗口内没等到补发事件也会在下次读取时自动清零
+    suppressUntilRef.current = performance.now() + SUPPRESS_TTL
+  }
+  /** 读取一次抑制额度：过期则整批作废，避免陈旧计数吞掉真实用户操作 */
+  const takeSelectionChangeSuppression = (): boolean => {
+    if (suppressSelectionChangeRef.current <= 0) return false
+    if (performance.now() > suppressUntilRef.current) {
+      suppressSelectionChangeRef.current = 0
+      return false
+    }
+    suppressSelectionChangeRef.current -= 1
+    return true
+  }
   /** 右键弹出系统菜单期间，浏览器会重建/折叠原生选区并触发 selectionchange、window.blur，
    *  若照常清理会把跨段选区擦掉，导致菜单里的「剪切/复制/粘贴」作用在错误的光标上。
    *  这段期间暂时锁住 crossRangeRef，让 onCopy/onPaste 仍能按整段选区处理。 */
@@ -1838,7 +1862,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
    *  resetAnchor=false 用于「内部迁移重新落锚点」的场景，保留新锚点不被清空。 */
   const clearCrossSelection = (resetAnchor = true) => {
     crossRangeRef.current = null
-    if (resetAnchor) crossAnchorRef.current = null
+    if (resetAnchor) {
+      crossAnchorRef.current = null
+      // 用户放弃选区（点空白/Esc/失焦/剪贴板收尾）：高亮和工具栏必须一起收。
+      // 过去只清高亮，工具栏靠 selectionchange 间接关，WebView 下补发事件缺失时
+      // 就残留成「高亮没了、工具条还悬着」（用户截图现象）。resetAnchor=false 用于
+      // 内部迁移重新落锚点，那类名下一拍会重新定位工具栏，不能在这里清。
+      setToolbar(null)
+    }
     if (highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
     const overlay = crossOverlayRef.current
     if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
@@ -2116,7 +2147,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     // 原生选区折叠到焦点端：输入、撤销、输入法都有正确基线；视觉仍由高亮呈现。
     // 这次折叠会补发 selectionchange，跳过它，否则刚画好的高亮会被当成「用户放弃选区」清掉。
     const tail = segments[segments.length - 1]
-    suppressSelectionChangeRef.current += 1
+    suppressSelectionChange()
     syncNativeCaret(tail.endContainer, tail.endOffset)
     if (keepToolbar) {
       // 自绘选区不开原生选区，工具栏那条 selectionchange 监听不会触发，这里直接定位：
@@ -2361,7 +2392,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
 
       // 普通按下：清掉上一段跨块选区并重设锚点；块内拖选先让浏览器原生处理
-      if (crossRangeRef.current) suppressSelectionChangeRef.current += 1
+      if (crossRangeRef.current) suppressSelectionChange()
       clearCrossSelection()
       crossAnchorRef.current = point
       anchorFromClick = true
@@ -2410,7 +2441,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       // Ctrl/Cmd+C：保留高亮直到 onCopy 的收尾逻辑处理（部分浏览器会先派发 mousedown 类焦点变更）
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
         && event.key.toLowerCase() === 'c' && crossRangeRef.current) {
-        suppressSelectionChangeRef.current += 1
+        suppressSelectionChange()
       }
       // Ctrl/Cmd+A：编辑器内全选（跨块）。原生只能选中当前 editing host 中的一块。
       // 只看按键落点不够：点击标题后按键目标是标题 input，但仍应全选整篇正文。
@@ -2477,7 +2508,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (isTypingKey && current.from.blockId !== current.to.blockId) {
         const caret = deleteCrossSelection()
         if (caret) {
-          suppressSelectionChangeRef.current += 1
+          suppressSelectionChange()
           syncNativeCaret(caret.node, caret.offset)
           const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
           focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
@@ -2500,7 +2531,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         event.stopPropagation()
         const caret = deleteCrossSelection()
         // 与剪切保持一致：删完整段后光标留在原起点，接着打字不会跑到别处
-        if (caret) { suppressSelectionChangeRef.current += 1; syncNativeCaret(caret.node, caret.offset) }
+        if (caret) { suppressSelectionChange(); syncNativeCaret(caret.node, caret.offset) }
         return
       }
       if (!event.shiftKey) return
@@ -2561,17 +2592,30 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       const segmentsBefore = rangeSegments(current.from, current.to)
       event.preventDefault()
       event.clipboardData?.setData('text/plain', text)
+      // 同时写入富文本：跨段选中的加粗/斜体/颜色/链接等格式复制到编辑器外（Word/网页）
+      // 不应丢失。每段用 <div> 包裹对应一个段落块；打上 data-kb-cross 标记，
+      // 粘贴回本编辑器时识别为「内部跨段复制」，仍走纯文本拆块，避免整段挤进一个块。
+      try {
+        const holder = document.createElement('div')
+        segmentsBefore.forEach((segment) => {
+          const part = document.createElement('div')
+          part.setAttribute('data-kb-cross', '1')
+          part.appendChild(segment.cloneContents())
+          holder.appendChild(part)
+        })
+        event.clipboardData?.setData('text/html', holder.innerHTML)
+      } catch { /* 富文本写入失败不影响纯文本复制 */ }
       if (event.type === 'cut') {
         // 原生已经删过一部分：只在选区仍有内容时才再删一次，避免把不该删的删掉
         const stillHasContent = segmentsBefore.some((range) => range.toString().length > 0)
         if (stillHasContent) {
           const caret = deleteCrossSelection()
-          if (caret) { suppressSelectionChangeRef.current += 1; syncNativeCaret(caret.node, caret.offset) }
+          if (caret) { suppressSelectionChange(); syncNativeCaret(caret.node, caret.offset) }
           return
         }
         // 原生已完成删除（常见路径）：守住当前状态，只把光标停在原起点块，再收回高亮
         clearCrossSelection()
-        suppressSelectionChangeRef.current += 1
+        suppressSelectionChange()
         const fromEl = crossBlockEls().find((el) => el.dataset.blockId === current.from.blockId)
         const fromRoot = fromEl ? blockEditRoot(fromEl) : null
         if (fromRoot) {
@@ -2584,7 +2628,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       // 复制完即收尾：与浏览器原生「复制后释放选区」的行为一致。
       // 自绘高亮不随剪贴板操作消失，用户会看到鼠标早已松开却还蓝着一片。
       clearCrossSelection()
-      suppressSelectionChangeRef.current += 1
+      suppressSelectionChange()
       const tail = segmentsBefore[segmentsBefore.length - 1]
       if (tail) syncNativeCaret(tail.endContainer, tail.endOffset)
     }
@@ -2629,7 +2673,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         || event.inputType === 'insertLineBreak') return
       const caret = deleteCrossSelection()
       if (caret) {
-        suppressSelectionChangeRef.current += 1
+        suppressSelectionChange()
         syncNativeCaret(caret.node, caret.offset)
         const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
         focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
@@ -2662,7 +2706,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
      *  变成非折叠」只可能是用户自己在块内重新选了字 —— 此时旧高亮必须让位。
      *  拖拽/Shift 点击则会先把原生选区折叠，不会触发这条。 */
     const onSelectionChange = () => {
-      if (suppressSelectionChangeRef.current > 0) { suppressSelectionChangeRef.current -= 1; nativeCollapsed = true; return }
+      if (takeSelectionChangeSuppression()) { nativeCollapsed = true; return }
       const sel = window.getSelection()
       if (!sel) return
       const collapsed = sel.isCollapsed || sel.rangeCount === 0
@@ -2685,11 +2729,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
     /** 右键：若已有跨段选区，临时锁住它，让随后菜单触发的 copy/cut/paste 命中整段选区。
      *  捕获阶段先于浏览器重建原生选区，且只在选区有效时加锁；普通块内右键不受影响。 */
+    let contextMenuToken = 0
     const onContextMenu = () => {
       if (!crossRangeRef.current) return
       contextMenuHoldRef.current = true
-      // 菜单被 Esc 取消（没有 copy/cut/paste 也没左键）时也要解锁，避免高亮永久锁住
-      window.setTimeout(() => { if (crossRangeRef.current) contextMenuHoldRef.current = false }, 1500)
+      const token = ++contextMenuToken
+      // 菜单被 Esc 取消（没有 copy/cut/paste 也没左键）时，锁会一直留着。
+      // 过去只把锁置 false、保留选区，于是高亮永久残留（用户截图现象）。
+      // 这次右键之后若 1.5s 内没有任何解锁动作（copy/paste/左键），说明菜单被取消，
+      // 主动收回选区与工具栏。token 保证多次右键时旧超时不会误清新选区。
+      window.setTimeout(() => {
+        if (token !== contextMenuToken) return
+        if (!contextMenuHoldRef.current) return // 期间已有 copy/paste/左键，交由它们收尾
+        contextMenuHoldRef.current = false
+        if (crossRangeRef.current) clearCrossSelection()
+      }, 1500)
     }
 
     editor.addEventListener('mousedown', onDown, true)
@@ -3190,7 +3244,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     }
     const from = clampPoint(current.from)
     const to = clampPoint(current.to)
-    suppressSelectionChangeRef.current += 1
+    suppressSelectionChange()
     applyCrossSelection(from, to, true)
     return true
   }
@@ -3273,7 +3327,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       const el = crossBlockEls().find((node) => node.dataset.blockId === current.from.blockId)
       const root = el ? blockEditRoot(el) : null
       const from = root ? { blockId: current.from.blockId, offset: Math.min(current.from.offset, blockTextLength(root)) } : current.from
-      suppressSelectionChangeRef.current += 1
+      suppressSelectionChange()
       applyCrossSelection(from, current.to, true)
       rememberSelection()
       return
@@ -3382,7 +3436,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         touched.push(blockId)
       })
       if (touched.length) {
-        suppressSelectionChangeRef.current += 1
+        suppressSelectionChange()
         applyCrossSelection(current.from, current.to, true)
       }
       rememberSelection()

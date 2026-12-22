@@ -33,6 +33,7 @@ const SCRIPTS = [
   'e2e-cross-block-realops.mjs',
   'e2e-clipboard-selection.mjs',
   'e2e-contextmenu-selection.mjs',
+  'e2e-multiselect-residual.mjs',
   'e2e-slash-menu.mjs',
   'e2e-editing-keys.mjs',
   'e2e-heading-hint-formula.mjs',

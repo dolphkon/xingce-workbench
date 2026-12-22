@@ -896,6 +896,11 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 /* 块操作控件已移除：排序/删除走快捷键，正文区域保持纯输入，不再出现悬浮手柄或 ×。 */
 .kb-be-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
 .kb-be-content { flex: 1; min-width: 0; outline: 0; min-height: 1.8em; line-height: 1.9; white-space: pre-wrap; word-break: break-word; -webkit-touch-callout: none; }
+/* 换行/粘贴稳定性：块内可能残留富文本粘贴带来的 p/div/section，
+   它们自带 margin 会让段距忽大忽小、行高不一致。统一归零由块级 margin 控制段距，
+   行高继承块内容，使每个段落的换行与间距表现一致。 */
+.kb-be-content p, .kb-be-content div, .kb-be-content section { margin: 0; line-height: inherit; font-size: inherit; }
+.kb-be-content > br:first-child, .kb-be-content > br:last-child { display: none; }
 /* 空块只保留一行光标，不显示任何占位提示；回车留白时不会再出现满屏灰字干扰。 */
 .kb-be-content:empty::before { content: ''; pointer-events: none; }
 .kb-be-content:focus:empty::before { content: ''; pointer-events: none; }

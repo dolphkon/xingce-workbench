@@ -2222,3 +2222,11 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **选区深浅不一**：块内拖选走原生 `::selection`（浏览器默认深蓝），跨块部分走自定义高亮 `::highlight(kb-cross-selection)`（浅蓝），同一段选区两种颜色叠加。修复：给 `.kb-be-editor` 内所有元素统一 `::selection` 为浅蓝 `#2f7cf61f`（暗色主题 `#6aa9ff33`），与自定义高亮同色。
 3. **页边距/大纲排版**：`.fw-doc-scroll` 左右 padding 40→30px、`.fw-doc-canvas` max-width 860→940px（正文更宽、留白更合理）；`.fw-doc-outline` 236→288px、字号 12.5→11px，各级缩进与 caret 同步收敛，长标题由 3 行降为 1~2 行。
 4. **防回归**：新增 `e2e-contextmenu-selection.mjs`（右键跨段复制/剪切/粘贴 + 选区颜色一致 + 页边距/大纲行数断言）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板相关 11 个 E2E 全 PASS、0 JS 报错。
+
+**本轮（2026-12-22 20:5x · 跨段选区残留/工具栏不消失 + 剪贴板格式一致 + 换行段距稳定）**：用户截图反馈跨段选区高亮/背景一直不取消、多选与剪贴板异常、换行段距不稳。用真实浏览器探针（含模拟 WorkBuddy WebView 无 CSS Highlight API）定位并修复 5 个根因：
+1. **高亮/工具栏永久残留（核心）**：`suppressSelectionChangeRef` 是纯计数器，自绘选区重绘时 +1、依赖浏览器补发 selectionchange 来 -1；WebView 常不补发，计数永久残留，之后用户点空白处的真实 selectionchange 被吞，高亮清不掉。改为带时间戳的抑制（`suppressSelectionChange()` + `takeSelectionChangeSuppression()`，120ms 窗口自动过期），陈旧计数绝不再跨交互残留。
+2. **工具栏残留**：`clearCrossSelection` 过去只清高亮，工具栏靠 selectionchange 间接关，WebView 补发缺失时高亮没了工具条还悬着（截图现象）。修复：`resetAnchor=true`（用户放弃选区）路径同步 `setToolbar(null)`；`resetAnchor=false`（内部迁移重落锚点）保留，由下一拍重新定位，避免误清。
+3. **右键菜单 Esc 取消后残留**：`onContextMenu` 的 1.5s 超时过去只把锁置 false、保留选区。改为 token 机制：这次右键后 1.5s 内无任何解锁动作（copy/paste/左键）就主动 `clearCrossSelection()` 收回选区与工具栏；token 保证多次右键时旧超时不误清新选区。
+4. **跨段复制格式丢失**：`onCopy` 过去只写 `text/plain`，加粗/斜体/颜色/链接复制到编辑器外全丢。修复：同时写 `text/html`（每段一个 `<div data-kb-cross="1">` 包裹，保留富文本标签）；块内 `handlePaste` 识别 `data-kb-cross` 标记走纯文本拆块，避免整段挤进一个块而破坏段距。
+5. **换行/段距不稳**：外部富文本粘贴带来的 `<p>/<div>/<section>` 自带 margin 使段距忽大忽小。修复：`.kb-be-content p/div/section { margin:0; line-height:inherit; font-size:inherit }`，并隐藏块首尾孤立 `<br>`，段距统一由块级 margin 控制。
+6. **防回归**：新增 `e2e-multiselect-residual.mjs`（模拟 WebView 覆盖层路径，5 项断言：点空白/全选点空白/Esc 取消后高亮+工具栏清除、跨段复制 HTML 格式与标记、嵌套块级元素段距行高）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板相关 12 个 E2E 全 PASS、0 JS 报错。
