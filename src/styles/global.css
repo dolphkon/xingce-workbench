@@ -875,21 +875,22 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 
 /* ---------- FlowUs 式块编辑器（作用域隔离） ---------- */
 /* 跨块 Shift 选区：独立 editing host 无法原生跨块，用 CSS Custom Highlight 呈现完整视觉。
-   颜色取系统选中色，确保暗色/浅色主题下都与原生选区一致。 */
-::highlight(kb-cross-selection) { background: #2f7cf61f; box-shadow: inset 0 -1px 0 #2f7cf6; }
+   选中色统一加深到 30% 蓝：与原文本色（白/深灰底）和 hover 浅灰（#efefed）明显区分，
+   一眼可辨「正在选中」，取消后随 CSS.highlights/覆盖层一起移除，背景恢复默认。 */
+::highlight(kb-cross-selection) { background: #2f7cf64d; box-shadow: inset 0 -1px 0 #2f7cf6; }
 @media (prefers-color-scheme: dark) {
-  ::highlight(kb-cross-selection) { background: #6aa9ff33; box-shadow: inset 0 -1px 0 #6aa9ff; }
+  ::highlight(kb-cross-selection) { background: #6aa9ff66; box-shadow: inset 0 -1px 0 #6aa9ff; }
 }
-/* 跨行选区深浅不一：块内拖选走原生 ::selection（浏览器默认深蓝），跨块部分走自定义高亮（浅蓝），
-   同一段选区里两种颜色叠加。统一为同一浅蓝，让原生与自绘视觉完全一致。 */
-.kb-be-editor ::selection, .kb-be-editor *::selection { background: #2f7cf61f; color: inherit; }
-html[data-theme='dark'] .kb-be-editor ::selection, html[data-theme='dark'] .kb-be-editor *::selection { background: #6aa9ff33; color: inherit; }
+/* 跨行选区深浅不一：块内拖选走原生 ::selection、跨块部分走自定义高亮，过去一种深一种浅。
+   三处选中态（原生 selection / 自定义 highlight / 覆盖层 mark）统一同色，视觉完全一致。 */
+.kb-be-editor ::selection, .kb-be-editor *::selection { background: #2f7cf64d; color: inherit; }
+html[data-theme='dark'] .kb-be-editor ::selection, html[data-theme='dark'] .kb-be-editor *::selection { background: #6aa9ff66; color: inherit; }
 /* 无 CSS Custom Highlight API 的 WebView 兜底：按 Range.getClientRects() 画绝对定位高亮块。
    容器需 relative 才能让坐标以滚动区为基准；pointer-events:none 不影响选区与点击。 */
 .fw-doc-scroll, .kb-immersive-scroll { position: relative; }
 .kb-cross-overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
-.kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .13); border-bottom: 1px solid #2f7cf6; }
-html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); border-bottom-color: #6aa9ff; }
+.kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .30); border-bottom: 1px solid #2f7cf6; }
+html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .4); border-bottom-color: #6aa9ff; }
 .kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
 .kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 4px 0; }
 .kb-be-block + .kb-be-block { margin-top: 3px; }

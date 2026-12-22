@@ -2746,7 +2746,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }, 1500)
     }
 
+    /** 兜底③：点击编辑器外的非控件区域（页面空白、大纲、顶栏、侧栏）时取消选中。
+     *  onDown 只挂在编辑器内，点外面根本不触发；而自绘选区建立时原生选区已被折叠，
+     *  WebView 下点击外面不会再补发 selectionchange，于是高亮/选中态永久残留（用户截图现象）。
+     *  这里在 document 捕获阶段统一收回：控件/浮层/工具栏内点击保留选区供格式操作，
+     *  编辑器内点击交给 onDown 处理，其余一律取消。 */
+    const onDocDown = (event: MouseEvent) => {
+      if (event.button !== 0) return
+      const target = event.target as HTMLElement | null
+      if (crossIgnored(target)) return
+      if (target && editor.contains(target)) return
+      if (crossRangeRef.current || crossAnchorRef.current) clearCrossSelection()
+    }
+
     editor.addEventListener('mousedown', onDown, true)
+    document.addEventListener('mousedown', onDocDown, true)
     editor.addEventListener('contextmenu', onContextMenu, true)
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
@@ -2760,6 +2774,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     scrollHost?.addEventListener('scroll', onScroll, true)
     return () => {
       editor.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('mousedown', onDocDown, true)
       document.removeEventListener('mousemove', onMove, true)
       document.removeEventListener('mouseup', onUp, true)
       document.removeEventListener('keydown', onKeyDown, true)

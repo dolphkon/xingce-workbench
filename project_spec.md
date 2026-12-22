@@ -2230,3 +2230,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 4. **跨段复制格式丢失**：`onCopy` 过去只写 `text/plain`，加粗/斜体/颜色/链接复制到编辑器外全丢。修复：同时写 `text/html`（每段一个 `<div data-kb-cross="1">` 包裹，保留富文本标签）；块内 `handlePaste` 识别 `data-kb-cross` 标记走纯文本拆块，避免整段挤进一个块而破坏段距。
 5. **换行/段距不稳**：外部富文本粘贴带来的 `<p>/<div>/<section>` 自带 margin 使段距忽大忽小。修复：`.kb-be-content p/div/section { margin:0; line-height:inherit; font-size:inherit }`，并隐藏块首尾孤立 `<br>`，段距统一由块级 margin 控制。
 6. **防回归**：新增 `e2e-multiselect-residual.mjs`（模拟 WebView 覆盖层路径，5 项断言：点空白/全选点空白/Esc 取消后高亮+工具栏清除、跨段复制 HTML 格式与标记、嵌套块级元素段距行高）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板相关 12 个 E2E 全 PASS、0 JS 报错。
+
+**本轮（2026-12-22 21:4x · 选中后无法取消 + 选中背景色加深）**：用户截图反馈「选中后无法取消选中，应取消的操作下需清除选中态、恢复默认背景，并加深选中色使其与未选中/hover 明显区分」。用真实浏览器探针（屏蔽 selectionchange 模拟 WebView）定位并修复 2 个根因：
+1. **选中态无法取消（核心）**：自绘跨段选区建立时 `applyCrossSelection` 把原生选区折叠到焦点端，此后点击编辑器「外部」非控件区域（页面空白/大纲/顶栏/侧栏）不会再触发 selectionchange（选区状态没变），而 `onDown` 只监听编辑器内部 → WebView 下高亮与选中态永久残留。修复：新增 document 捕获阶段 `onDocDown` 兜底——点击目标在 `.kb-be-toolbar/浮层/输入控件` 内则保留（供格式操作），在编辑器内交给 `onDown`，其余一律 `clearCrossSelection()`，状态（crossRangeRef/crossAnchorRef）与样式（CSS.highlights/覆盖层 mark/工具栏）同步清除。
+2. **选中色太浅**：三处选中态过去仅 12%~13% 蓝（#2f7cf61f），与 hover 浅灰、默认背景区分度低。统一加深到 30% 蓝：`::highlight(kb-cross-selection)`、`.kb-be-editor ::selection`、`.kb-cross-mark` 均 `rgba(47,124,246,.30)`（暗色主题 `.4` 蓝），选中态一眼可辨。
+3. **防回归**：新增 `e2e-selection-cancel.mjs`（7 项断言：拖选产生高亮 + 点空白/大纲/顶部/Esc/点其它块均清除 + 选中色 alpha≥0.28）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板相关 13 个 E2E 回归全部通过、0 JS 报错。
