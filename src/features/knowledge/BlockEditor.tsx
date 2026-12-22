@@ -259,12 +259,19 @@ function isFormatKeepNode(el: HTMLElement): boolean {
  *    富文本粘贴常见的 `<div style="font-size:24px">` 若只清样式不拆标签，字号仍残留且产生 \n\n 异常换行。
  *  - 语义节点保留结构与 class/data（href、docId、公式内容不丢），但清掉行内 style 覆盖，
  *    让字号/字体/颜色统一到默认；带 class 的 span 此前只被跳过，样式残留即源于此。
+ *  - @提及/公式节点自带 CSS 字号（13px / 1.14em），只清 style 仍会与正文大小不一致，
+ *    额外打上 kb-be-size-inherit 标记，由 CSS 让它们继承正文统一字号，功能与内容不变。
  *  - 快照遍历：拆掉父节点后子节点被提升，仍在快照里会被继续处理。 */
 function stripInlineFormat(root: HTMLElement) {
   Array.from(root.querySelectorAll<HTMLElement>('*')).forEach((el) => {
     if (!root.contains(el)) return
     if (isFormatKeepNode(el)) {
       el.removeAttribute('style')
+      // 富文本常带 size/face/color/align 等表现属性，一并清掉（链接 href、数据属性不动）
+      ;['size', 'face', 'color', 'align', 'valign', 'bgcolor'].forEach((name) => el.removeAttribute(name))
+      if (el.classList.contains('kb-be-mention') || el.classList.contains('kb-be-formula')) {
+        el.classList.add('kb-be-size-inherit')
+      }
       return
     }
     const parent = el.parentNode
@@ -272,6 +279,19 @@ function stripInlineFormat(root: HTMLElement) {
     while (el.firstChild) parent.insertBefore(el.firstChild, el)
     el.remove()
   })
+}
+
+/** 清除格式后把块内容根的表现样式归零：字号/字体/行距/字距/缩进全部继承编辑器默认值，
+ *  仅保留 React 按块状态设置的 textAlign（对齐由 clearFormat 统一重置）。 */
+function resetBlockTypography(root: HTMLElement) {
+  root.style.removeProperty('font-size')
+  root.style.removeProperty('font-family')
+  root.style.removeProperty('font-weight')
+  root.style.removeProperty('line-height')
+  root.style.removeProperty('letter-spacing')
+  root.style.removeProperty('text-indent')
+  root.style.removeProperty('color')
+  root.style.removeProperty('background-color')
 }
 
 /** 清除格式时一并还原为正文段落的块级类型：标题 / 有序列表 / 无序列表 / 引用 */
@@ -2204,11 +2224,16 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return safeCaret
   }
 
-  /** 跨块选中文本：按块拼接，块间补换行（与原生复制多段的行为一致） */
+  /** 跨块选中文本：按块拼接，块间补换行（与原生复制多段的行为一致）。
+   *  端点恰好落在块首/块尾时会生成零长子段，直接 join 会在首尾多出空行
+   *  （Shift+点击跨段复制得到「\n段落二…\n段」），过滤掉空段只连接有内容的块。 */
   const crossSelectionText = (): string => {
     const current = crossRangeRef.current
     if (!current) return ''
-    return rangeSegments(current.from, current.to).map((range) => range.toString()).join('\n')
+    return rangeSegments(current.from, current.to)
+      .map((range) => range.toString())
+      .filter((part) => part.length > 0)
+      .join('\n')
   }
 
   /** 全文字符流：所有块的文本节点串联，供 Ctrl+A / Shift+方向键按字符推进 */
@@ -2435,6 +2460,24 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       }
       if (!current) return
       if (event.key === 'Escape') { clearCrossSelection(); return }
+      // 跨块选区存在时直接打字：自绘选区下原生选区被折叠到焦点端，
+      // 若不接管，字符会插到末尾块而选区内容原样保留（「全选后打字没反应/内容没被替换」）。
+      // 这里先删选区并把光标落到起点，再让浏览器在正确位置插入字符。
+      // 只拦「会写入字符」的按键：排除修饰键组合（复制/粘贴/撤销/切块等）、功能键、
+      // 导航键与输入法组合态（isComposing 时浏览器用 beforeinput 插入，不在此列）。
+      const isTypingKey = !event.metaKey && !event.ctrlKey && !event.altKey
+        && !event.isComposing && event.key.length === 1
+        && !/[\x00-\x1f]/.test(event.key)
+      if (isTypingKey && current.from.blockId !== current.to.blockId) {
+        const caret = deleteCrossSelection()
+        if (caret) {
+          suppressSelectionChangeRef.current += 1
+          syncNativeCaret(caret.node, caret.offset)
+          const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
+          focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
+        }
+        return
+      }
       // 无 Shift 的方向键 / Home / End：用户明确要「把光标挪走」，跨块高亮必须让位，
       // 否则会出现「鼠标早松手了，文字还蓝着」。放行原生移动光标，只撤画。
       // 注意 ⌘/Ctrl + 方向键（跳到段首/段尾/文首/文末）同样是移动光标，也必须撤画，
@@ -2542,13 +2585,46 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
      *  不接管的话浏览器会把文本插到折叠的原生光标处，旧内容和旧高亮都还在。 */
     const onPaste = (event: ClipboardEvent) => {
       if (!crossRangeRef.current) return
+      // 先取到可落地内容再删选区：过去先 deleteCrossSelection() 再判 text，
+      // 当剪贴板只有 text/html（无 text/plain）时选区被删、内容却没粘上，造成内容丢失。
+      const clipboard = event.clipboardData
+      let text = clipboard?.getData('text/plain') ?? ''
+      // 富文本兜底：从 text/html 提取纯文本，保证「复制富文本→跨段粘贴」也有内容可落地
+      if (!text) {
+        const html = clipboard?.getData('text/html') ?? ''
+        if (html) {
+          const holder = document.createElement('div')
+          holder.innerHTML = html
+          text = holder.innerText ?? holder.textContent ?? ''
+        }
+      }
+      // 只有图片等无可粘贴文本：不拦、不删选区，交回浏览器/块内 onPaste 处理
+      if (!text) return
       event.preventDefault()
       event.stopPropagation()
-      const text = event.clipboardData?.getData('text/plain') ?? ''
       const caret = deleteCrossSelection()
       if (!caret) return
       syncNativeCaret(caret.node, caret.offset)
-      if (text) pasteAtCaretRef.current?.(text)
+      pasteAtCaretRef.current?.(text)
+    }
+
+    /** 跨块选区存在时直接打字：中文/输入法/语音等只派发 beforeinput（没有 keydown），
+     *  原生选区被折叠到焦点端会把字符插到末尾块而选区内容原样保留。
+     *  在捕获阶段先删选区、把光标落到起点，再放行浏览器在正确位置插入。
+     *  只处理字符插入类；删除/换行/粘贴分别由 keydown 与 onPaste 接管，避免重复。 */
+    const onBeforeInput = (event: InputEvent) => {
+      const current = crossRangeRef.current
+      if (!current || current.from.blockId === current.to.blockId) return
+      if (!event.inputType.startsWith('insert')) return
+      if (event.inputType === 'insertFromPaste' || event.inputType === 'insertParagraph'
+        || event.inputType === 'insertLineBreak') return
+      const caret = deleteCrossSelection()
+      if (caret) {
+        suppressSelectionChangeRef.current += 1
+        syncNativeCaret(caret.node, caret.offset)
+        const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
+        focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
+      }
     }
 
     // 覆盖层随滚动容器同步：Range 的屏幕坐标会变，容器坐标需重新换算。
@@ -2599,6 +2675,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     document.addEventListener('mousemove', onMove, true)
     document.addEventListener('mouseup', onUp, true)
     document.addEventListener('keydown', onKeyDown, true)
+    document.addEventListener('beforeinput', onBeforeInput, true)
     document.addEventListener('copy', onCopy, true)
     document.addEventListener('cut', onCopy, true)
     document.addEventListener('paste', onPaste, true)
@@ -2610,6 +2687,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       document.removeEventListener('mousemove', onMove, true)
       document.removeEventListener('mouseup', onUp, true)
       document.removeEventListener('keydown', onKeyDown, true)
+      document.removeEventListener('beforeinput', onBeforeInput, true)
       document.removeEventListener('copy', onCopy, true)
       document.removeEventListener('cut', onCopy, true)
       document.removeEventListener('paste', onPaste, true)
@@ -3118,6 +3196,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!selection) return
     const target = range ?? (() => { const whole = document.createRange(); whole.selectNodeContents(el); return whole })()
     if (!el.contains(target.commonAncestorContainer)) return
+    // 块根自身可能带粘贴注入的字号/字体/行距/缩进，先归零再处理选区内容
+    resetBlockTypography(el)
     try {
       const holder = document.createElement('div')
       holder.append(target.extractContents())
@@ -3164,8 +3244,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const typePatch = block && CLEARABLE_BLOCK_TYPES.has(block.type)
           ? { type: 'text' as const, numberLabel: undefined }
           : {}
+        // 对齐统一回正文左对齐，避免清除格式后一段居中、一段两端对齐
         clearFormatInBlock(root, segment, null)
-        updateBlock(blockId, { ...typePatch, html: cleanDecoratedHtml(root), text: root.innerText })
+        updateBlock(blockId, { ...typePatch, align: undefined, html: cleanDecoratedHtml(root), text: root.innerText })
       })
       const el = crossBlockEls().find((node) => node.dataset.blockId === current.from.blockId)
       const root = el ? blockEditRoot(el) : null
@@ -3191,7 +3272,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       : {}
     clearFormatInBlock(el, range, snapshot)
     selectionRef.current = snapshot
-    updateBlock(blockId, { ...typePatch, html: cleanDecoratedHtml(el), text: el.innerText })
+    updateBlock(blockId, { ...typePatch, align: undefined, html: cleanDecoratedHtml(el), text: el.innerText })
     rememberSelection()
   }
 

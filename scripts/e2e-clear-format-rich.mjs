@@ -23,8 +23,8 @@ await page.addInitScript(({ id }) => {
   localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([{
     id, title: '富文本清除格式 E2E', content: '', category: '', tags: [], kind: 'page', createdAt: now, updatedAt: now,
     blocks: [
-      { id: 'rich', type: 'text', html: '<div style="font-size:24px;font-family:楷体;color:#e06c75">大字楷体</div><p style="font-size:22px">段落大字</p><span class="kb-be-mention" data-doc-id="x" style="font-size:28px">@提及</span><b style="font-size:26px">粗体大字</b>普通', text: '大字楷体段落大字@提及粗体大字普通' },
-      { id: 'second', type: 'text', html: '第二段文字', text: '第二段文字' },
+      { id: 'rich', type: 'text', html: '<div style="font-size:24px;font-family:楷体;color:#e06c75">大字楷体</div><p style="font-size:22px">段落大字</p><span class="kb-be-mention" data-doc-id="x" style="font-size:28px">@提及</span><b style="font-size:26px">粗体大字</b><span class="kb-be-formula" style="font-size:30px">x²</span>普通', text: '大字楷体段落大字@提及粗体大字x²普通' },
+      { id: 'second', type: 'h2', align: 'center', html: '第二段文字', text: '第二段文字' },
       { id: 'third', type: 'text', html: '第三段文字', text: '第三段文字' },
     ],
   }]))
@@ -48,23 +48,57 @@ await clear()
 r.rich = await content('rich').evaluate((node) => {
   const cs = getComputedStyle(node)
   const mention = node.querySelector('.kb-be-mention')
+  const formula = node.querySelector('.kb-be-formula')
+  const semanticSizes = [mention, formula].filter(Boolean).map((n) => getComputedStyle(n).fontSize)
   return {
     html: node.innerHTML,
     text: node.innerText,
     rootFontSize: cs.fontSize,
     rootFontFamily: cs.fontFamily,
+    semanticSizes,
+    // 正文与语义节点字号必须一致
+    uniformSize: semanticSizes.length > 0 && semanticSizes.every((size) => size === cs.fontSize),
     // 所有残留行内 style 属性
     inlineStyles: Array.from(node.querySelectorAll('*')).map((n) => n.getAttribute('style')).filter(Boolean),
     leftoverLayout: /<(div|p|section|h[1-6]|font)\b/i.test(node.innerHTML),
-    leftoverFormat: /<(b|i|u|strong|em)\b|style=|font-size|color:/i.test(node.innerHTML.replace(/<span class="kb-be-mention"[^>]*>@提及<\/span>/, '')),
+    leftoverFormat: /<(b|i|u|strong|em)\b|style=|font-size|color:/i.test(node.innerHTML.replace(/<span class="kb-be-mention[^>]*>@提及<\/span>/, '').replace(/<span class="kb-be-formula[^>]*>x²<\/span>/, '')),
     mentionKept: Boolean(mention) && !mention.getAttribute('style'),
+    formulaKept: Boolean(formula) && !formula.getAttribute('style'),
     doubleNewline: /\n\s*\n/.test(node.innerText),
   }
 })
-r.richOk = r.rich.text === '大字楷体段落大字@提及粗体大字普通'
+r.richOk = r.rich.text === '大字楷体段落大字@提及粗体大字x²普通'
   && !r.rich.leftoverLayout && !r.rich.leftoverFormat
   && r.rich.inlineStyles.length === 0
-  && r.rich.mentionKept && !r.rich.doubleNewline
+  && r.rich.mentionKept && r.rich.formulaKept && r.rich.uniformSize && !r.rich.doubleNewline
+
+// 1b) 标题+居中对齐的块在清除后应还原正文、左对齐，字号/行距与正文一致
+await content('second').click()
+await page.keyboard.press('ControlOrMeta+A')
+await page.waitForTimeout(150)
+await clear()
+r.typography = await page.evaluate(() => {
+  const blocks = Array.from(document.querySelectorAll('.kb-be-editor .kb-be-block'))
+  const pick = (id) => blocks.find((b) => b.dataset.blockId === id)
+  const second = pick('second')
+  const rich = pick('rich')
+  const cs = (b) => getComputedStyle(b.querySelector('.kb-be-content'))
+  return {
+    secondType: second?.className,
+    secondAlign: cs(second).textAlign,
+    richAlign: cs(rich).textAlign,
+    secondSize: cs(second).fontSize,
+    richSize: cs(rich).fontSize,
+    secondLineHeight: cs(second).lineHeight,
+    richLineHeight: cs(rich).lineHeight,
+    secondText: second?.querySelector('.kb-be-content')?.innerText,
+  }
+})
+r.typographyOk = /kb-be-text\b/.test(r.typography.secondType)
+  && r.typography.secondAlign === r.typography.richAlign
+  && r.typography.secondSize === r.typography.richSize
+  && r.typography.secondLineHeight === r.typography.richLineHeight
+  && r.typography.secondText === '第二段文字'
 
 // 2) Ctrl/Cmd+A 全选跨块复制：内容应含三段文字，块间恰好一个换行
 await content('third').click()
@@ -74,7 +108,7 @@ r.crossHighlight = await page.evaluate(() => CSS.highlights?.get('kb-cross-selec
 await page.keyboard.press('ControlOrMeta+C')
 await page.waitForTimeout(180)
 r.clipboard = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
-r.clipOk = r.clipboard.includes('大字楷体段落大字@提及粗体大字普通')
+r.clipOk = r.clipboard.includes('大字楷体段落大字@提及粗体大字x²普通')
   && r.clipboard.includes('第二段文字') && r.clipboard.includes('第三段文字')
   && !/\n\s*\n/.test(r.clipboard)
 
@@ -106,10 +140,10 @@ await page.waitForSelector('.kb-be-editor')
 await page.waitForTimeout(200)
 r.persisted = await content('rich').evaluate((node) => ({ html: node.innerHTML, text: node.innerText }))
 r.persistOk = !/<(div|p|font|b|i|u|strong|em)\b|style=|font-size|color:/i.test(r.persisted.html)
-  && r.persisted.text === '大字楷体段落大字@提及粗体大字普通'
+  && r.persisted.text === '大字楷体段落大字@提及粗体大字x²普通'
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()
-const ok = errors.length === 0 && r.richOk && r.crossHighlight > 0 && r.clipOk && r.contextOk && r.pasteOk && r.persistOk
+const ok = errors.length === 0 && r.richOk && r.typographyOk && r.crossHighlight > 0 && r.clipOk && r.contextOk && r.pasteOk && r.persistOk
 console.log(ok ? '\nE2E PASS: 富文本清除格式统一默认字体字号 + 全选复制/右键/粘贴健壮' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

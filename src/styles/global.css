@@ -1029,6 +1029,8 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .2); bo
 /* @ 提及：内联文档 chip + 候选菜单 */
 .kb-be-mention { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 4px; background: var(--primary-light); color: var(--primary); font-size: calc(13px * var(--font-scale)); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
 .kb-be-mention:hover { filter: brightness(.96); }
+/* 清除格式后：@提及/公式保留语义与交互，但字号/行距继承正文，保证整段文字大小一致 */
+.kb-be-content .kb-be-size-inherit { font-size: inherit; line-height: inherit; }
 .kb-be-mention-menu { position: fixed; z-index: 1400; width: 300px; max-height: 380px; overflow-y: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 36px rgba(15, 23, 42, .18); }
 .kb-be-mention-icon { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 5px; font-size: calc(11px * var(--font-scale)); font-weight: 700; color: #fff; }
 .kb-be-mention-icon.file { background: transparent; font-size: calc(13px * var(--font-scale)); }
