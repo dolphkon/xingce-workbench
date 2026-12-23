@@ -1,0 +1,1069 @@
+/**
+ * 统一选区引擎：以「整篇文档线性字符流」为唯一坐标基准，替代逐块 contenteditable 的补丁逻辑。
+ *
+ * 设计要点：
+ *  1. 唯一状态 DocSelection = { anchor, focus }，块内与跨块共用；方向由 anchor→focus 表达，
+ *     不再维护 from/to + 方向标志 + 抑制计数器等并行状态。
+ *  2. 坐标命中优先用浏览器原生 caretRangeFromPoint / caretPositionFromPoint（精确到任意字符，
+ *     含加粗、链接、行内代码等混合节点），仅在 WebView 缺失该 API 时退回块内行盒二分。
+ *  3. 线性字符流把每个块（含空块）视为 len 个字符 + 1 个段落分隔符，Shift+方向键与全选
+ *     因此能自然穿过空段落和段落边界，不再依赖「只收集有文字的节点」。
+ *  4. 块内选区由浏览器原生 Range 表达（保留输入法、双击选词、富文本命令），跨块选区
+ *     由 CSS Highlight / 覆盖层表达；两者都只是同一份 DocSelection 的渲染结果。
+ *  5. 复制、剪切、粘贴、直接输入、删除、回车全部走同一份数据层原子编辑，一次 commit，
+ *     光标按 blockId + 字符偏移精确回落。
+ */
+import type { DocBlock } from '../../types'
+import { escapeHtml, makeBlock } from '../../lib/blocks'
+import { pasteLines } from './blockEditing'
+
+export type DocPoint = { blockId: string; offset: number }
+export type DocSelection = { anchor: DocPoint; focus: DocPoint }
+export type OrderedSpan = { from: DocPoint; to: DocPoint }
+export type ToolbarInfo = { blockId: string; left: number; top: number }
+export type SelectionSnapshot = { blockId: string; start: number; end: number; range: Range | null }
+export type CaretTarget = { blockId: string; offset: number }
+
+export interface SelectionEngineCallbacks {
+  getContainer: () => HTMLElement | null
+  getBlocks: () => DocBlock[]
+  commit: (next: DocBlock[], mergeKey?: string) => void
+  cleanHtml: (root: HTMLElement) => string
+  onToolbar: (toolbar: ToolbarInfo | null) => void
+  onSelectionSnapshot: (snapshot: SelectionSnapshot | null) => void
+  onLevelHint: (blockId: string | null) => void
+  /** 点击正文下方留白时补空块并落光标（由编辑器提供） */
+  onBlankAreaClick: () => void
+}
+
+const CROSS_HIGHLIGHT = 'kb-cross-selection'
+const DRAG_THRESHOLD = 3
+
+/** 可编辑内容根：正文块 / 图片说明 */
+export function blockEditRoot(el: HTMLElement): HTMLElement | null {
+  return el.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? (el.isContentEditable ? el : null)
+}
+
+/** 文档顺序的块根元素（排除浮层与工具条） */
+export function crossBlockEls(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return []
+  return Array.from(container.querySelectorAll<HTMLElement>('.kb-be-block'))
+    .filter((el) => Boolean(el.dataset.blockId) && !el.closest('.kb-be-slash, .kb-be-popover, .kb-be-toolbar'))
+}
+
+/** 块内可见文本节点（与 Range.toString() 字符流一致） */
+export function blockTextNodes(root: Node): Text[] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  let node = walker.nextNode()
+  while (node) {
+    const parent = node.parentElement
+    if (!parent || !parent.closest('button, select, textarea, .kb-be-popover, .kb-be-toolbar')) nodes.push(node as Text)
+    node = walker.nextNode()
+  }
+  return nodes
+}
+
+export const blockTextLength = (root: Node): number =>
+  blockTextNodes(root).reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0)
+
+/** 块内字符偏移 → DOM point */
+export function blockPointAt(root: Node, offset: number): { node: Node; offset: number } {
+  const nodes = blockTextNodes(root)
+  if (!nodes.length) return { node: root, offset: 0 }
+  let remaining = Math.max(0, offset)
+  for (const textNode of nodes) {
+    const length = textNode.textContent?.length ?? 0
+    if (remaining <= length) return { node: textNode, offset: remaining }
+    remaining -= length
+  }
+  const last = nodes[nodes.length - 1]
+  return { node: last, offset: last.textContent?.length ?? 0 }
+}
+
+/** DOM point → 块内字符偏移 */
+export function offsetOfDomPoint(root: HTMLElement, node: Node, offset: number): number {
+  let total = 0
+  const nodes = blockTextNodes(root)
+  for (const textNode of nodes) {
+    if (textNode === node) return total + Math.min(offset, textNode.textContent?.length ?? 0)
+    if (textNode.contains(node)) return total
+    total += textNode.textContent?.length ?? 0
+  }
+  return node === root ? Math.min(offset, total) : total
+}
+
+/** 文档序比较（不存在于当前 DOM 时按 -1 处理） */
+export function comparePoints(a: DocPoint, b: DocPoint, container: HTMLElement | null): number {
+  if (a.blockId === b.blockId) return a.offset - b.offset
+  const els = crossBlockEls(container)
+  return els.findIndex((el) => el.dataset.blockId === a.blockId)
+    - els.findIndex((el) => el.dataset.blockId === b.blockId)
+}
+
+export function orderedSpan(a: DocPoint, b: DocPoint, container: HTMLElement | null): OrderedSpan {
+  return comparePoints(a, b, container) <= 0 ? { from: a, to: b } : { from: b, to: a }
+}
+
+/** 端点区间 → 每块一段 Range（视觉、复制、删除共用）。段间只以块边界为分隔，不插入空格。 */
+export function rangeSegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+  const els = crossBlockEls(container)
+  const fromIndex = els.findIndex((el) => el.dataset.blockId === from.blockId)
+  const toIndex = els.findIndex((el) => el.dataset.blockId === to.blockId)
+  if (fromIndex < 0 || toIndex < 0) return []
+  const segments: Range[] = []
+  for (let i = fromIndex; i <= toIndex; i += 1) {
+    const root = blockEditRoot(els[i])
+    if (!root) continue
+    const startOffset = Math.min(i === fromIndex ? from.offset : 0, blockTextLength(root))
+    const endOffset = Math.min(i === toIndex ? to.offset : blockTextLength(root), blockTextLength(root))
+    if (startOffset > endOffset) continue
+    const start = blockPointAt(root, startOffset)
+    const end = blockPointAt(root, endOffset)
+    try {
+      const range = document.createRange()
+      range.setStart(start.node, start.offset)
+      range.setEnd(end.node, end.offset)
+      segments.push(range)
+    } catch { /* 跳过异常块 */ }
+  }
+  return segments
+}
+
+/** 供复制使用的有效段：只裁掉端点落在「非空块边界」产生的首尾零长段，保留中间空段落。 */
+export function copySegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+  const els = crossBlockEls(container)
+  const segments = rangeSegments(container, from, to)
+  if (segments.length <= 1) return segments
+  const fromEl = els.find((el) => el.dataset.blockId === from.blockId)
+  const toEl = els.find((el) => el.dataset.blockId === to.blockId)
+  const fromLen = fromEl ? blockTextLength(blockEditRoot(fromEl) ?? fromEl) : 0
+  const toLen = toEl ? blockTextLength(blockEditRoot(toEl) ?? toEl) : 0
+  const out = [...segments]
+  if (out[0].toString().trim() === '' && fromLen > 0 && from.offset >= fromLen) out.shift()
+  if (out.length > 1 && out[out.length - 1].toString().trim() === '' && toLen > 0 && to.offset <= 0) out.pop()
+  return out
+}
+
+/** 字符中心二分：原生 caret API 不可用时的 WebView 兜底 */
+function offsetAtClientX(node: Text, x: number): number {
+  const length = node.textContent?.length ?? 0
+  if (!length) return 0
+  let low = 0, high = length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    const probe = document.createRange()
+    probe.setStart(node, mid)
+    probe.setEnd(node, Math.min(length, mid + 1))
+    const rect = probe.getBoundingClientRect()
+    if (!rect.width) { low = mid + 1; continue }
+    if (x > rect.left + rect.width / 2) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
+/** 无原生 caret API 时，按块内最近文本行盒 + 字符二分定位 */
+function fallbackOffsetInRoot(root: HTMLElement, x: number, y: number): number {
+  const nodes = blockTextNodes(root)
+  const total = nodes.reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0)
+  if (!nodes.length) return 0
+  let best: { node: Text; from: number; rect: DOMRect } | null = null
+  let running = 0
+  for (const node of nodes) {
+    const from = running
+    const probe = document.createRange()
+    probe.selectNodeContents(node)
+    for (const rect of Array.from(probe.getClientRects())) {
+      if (rect.height < 2) continue
+      const cy = rect.top + rect.height / 2
+      if (!best || Math.abs(cy - y) < Math.abs(best.rect.top + best.rect.height / 2 - y)
+        || (Math.abs(cy - y) < 2 && x >= rect.left && x <= rect.right)) {
+        best = { node, from, rect }
+      }
+    }
+    running += node.textContent?.length ?? 0
+  }
+  if (!best) return x < root.getBoundingClientRect().left ? 0 : total
+  const { node, from, rect } = best
+  if (x < rect.left - 2) return from
+  if (x > rect.right + 2) return from + (node.textContent?.length ?? 0)
+  return from + offsetAtClientX(node, x)
+}
+
+/** 任意屏幕坐标 → 精确文档点。原生 caret API 优先，空块/行盒空隙由块边界兜底。 */
+export function pointFromClient(container: HTMLElement | null, x: number, y: number): DocPoint | null {
+  const els = crossBlockEls(container)
+  if (!els.length) return null
+  const nativeCaret = (cx: number, cy: number): Range | null => {
+    const doc = document as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    }
+    try {
+      if (typeof doc.caretRangeFromPoint === 'function') return doc.caretRangeFromPoint(cx, cy)
+      if (typeof doc.caretPositionFromPoint === 'function') {
+        const pos = doc.caretPositionFromPoint(cx, cy)
+        if (!pos) return null
+        const range = document.createRange()
+        range.setStart(pos.offsetNode, pos.offset)
+        range.collapse(true)
+        return range
+      }
+    } catch { /* 坐标超出文档范围时忽略 */ }
+    return null
+  }
+  const adoptRange = (range: Range | null): DocPoint | null => {
+    if (!range) return null
+    const holder = range.startContainer.nodeType === 1
+      ? range.startContainer as HTMLElement
+      : range.startContainer.parentElement
+    const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+    if (!blockEl?.dataset.blockId || !container?.contains(blockEl)) return null
+    const root = blockEditRoot(blockEl)
+    if (!root) return null
+    // 落在块内控件（编号按钮/勾选项/装饰）而非可编辑内容：映射到内容首/尾
+    if (!holder) return null
+    if (holder !== root && !root.contains(holder)) {
+      const rect = root.getBoundingClientRect()
+      return { blockId: blockEl.dataset.blockId, offset: x <= rect.left ? 0 : blockTextLength(root) }
+    }
+    if (holder.closest('button, select, textarea, .kb-be-popover, .kb-be-toolbar')) return null
+    return { blockId: blockEl.dataset.blockId, offset: Math.min(offsetOfDomPoint(root, range.startContainer, range.startOffset), blockTextLength(root)) }
+  }
+  const direct = adoptRange(nativeCaret(x, y))
+  if (direct) return direct
+
+  // 落在块间空隙 / 空白内边距：按块纵向范围取最近块，再把坐标夹进内容盒重试
+  let bestEl = els[0]
+  let bestDist = Infinity
+  for (const el of els) {
+    const root = blockEditRoot(el)
+    const rect = (root ?? el).getBoundingClientRect()
+    const dist = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0
+    if (dist < bestDist) { bestDist = dist; bestEl = el }
+  }
+  const root = blockEditRoot(bestEl)
+  if (!root) return { blockId: bestEl.dataset.blockId ?? '', offset: 0 }
+  const rect = root.getBoundingClientRect()
+  const cx = Math.min(Math.max(x, rect.left + 1), Math.max(rect.left + 1, rect.right - 1))
+  const cy = Math.min(Math.max(y, rect.top + 2), Math.max(rect.top + 2, rect.bottom - 2))
+  const clamped = adoptRange(nativeCaret(cx, cy))
+  if (clamped && clamped.blockId === bestEl.dataset.blockId) return clamped
+  return { blockId: bestEl.dataset.blockId ?? '', offset: fallbackOffsetInRoot(root, cx, cy) }
+}
+
+/** 当前折叠光标对应的文档点（无选区时作为 Shift+点击的锚点） */
+export function caretPoint(container: HTMLElement | null): DocPoint | null {
+  const sel = window.getSelection()
+  if (!sel?.rangeCount) return null
+  const range = sel.getRangeAt(0)
+  const holder = range.startContainer.nodeType === 1
+    ? range.startContainer as HTMLElement : range.startContainer.parentElement
+  const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+  if (!blockEl?.dataset.blockId || !container?.contains(blockEl)) return null
+  const root = blockEditRoot(blockEl)
+  if (!root) return null
+  return { blockId: blockEl.dataset.blockId, offset: offsetOfDomPoint(root, range.startContainer, range.startOffset) }
+}
+
+/** 整篇文档线性字符流：每块 len 个字符 + 1 个段落分隔符（空块也占一个位置） */
+type LinearLayout = { bases: number[]; lengths: number[]; ids: string[]; total: number }
+
+function linearLayout(container: HTMLElement | null): LinearLayout {
+  const els = crossBlockEls(container)
+  const bases: number[] = []
+  const lengths: number[] = []
+  const ids: string[] = []
+  let cursor = 0
+  for (const el of els) {
+    const root = blockEditRoot(el)
+    const length = root ? blockTextLength(root) : 0
+    bases.push(cursor)
+    lengths.push(length)
+    ids.push(el.dataset.blockId ?? '')
+    cursor += length + 1
+  }
+  return { bases, lengths, ids, total: Math.max(0, cursor - (els.length ? 1 : 0)) }
+}
+
+function globalIndexOf(layout: LinearLayout, point: DocPoint): number {
+  const i = layout.ids.indexOf(point.blockId)
+  if (i < 0) return 0
+  return layout.bases[i] + Math.min(point.offset, layout.lengths[i])
+}
+
+function pointFromGlobalIndex(layout: LinearLayout, index: number): DocPoint | null {
+  if (!layout.ids.length) return null
+  const target = Math.max(0, Math.min(index, layout.total))
+  for (let i = 0; i < layout.ids.length; i += 1) {
+    if (target <= layout.bases[i] + layout.lengths[i]) {
+      return { blockId: layout.ids[i], offset: target - layout.bases[i] }
+    }
+  }
+  const last = layout.ids.length - 1
+  return { blockId: layout.ids[last], offset: layout.lengths[last] }
+}
+
+/** 把光标/选区精确落到 blockId + 字符偏移（React 重渲染后下一帧执行） */
+export function focusAtTextOffset(container: HTMLElement | null, target: CaretTarget, suppress?: () => void) {
+  suppress?.()
+  requestAnimationFrame(() => {
+    const blockEl = container?.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`)
+    const root = blockEl ? blockEditRoot(blockEl) : null
+    if (!root || !root.isContentEditable) return
+    root.focus({ preventScroll: true })
+    const point = blockPointAt(root, target.offset)
+    const range = document.createRange()
+    range.setStart(point.node, point.offset)
+    range.collapse(true)
+    const sel = window.getSelection()
+    if (!sel) return
+    sel.removeAllRanges()
+    sel.addRange(range)
+  })
+}
+
+export class SelectionEngine {
+  private cb: SelectionEngineCallbacks
+  private state: DocSelection | null = null
+  private highlightSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
+  private overlay: HTMLDivElement | null = null
+  /** 程序折叠原生选区后的回声文档点：按块 id + 字符偏移比对，兼容浏览器对 DOM 节点的归一化 */
+  private expectedDocPoint: DocPoint | null = null
+  private expectedUntil = 0
+  private echoUntil = 0
+  private contextMenuHold = false
+  private dragMode: 'idle' | 'pending' | 'dragging' = 'idle'
+  private dragAnchor: DocPoint | null = null
+  private downX = 0
+  private downY = 0
+  private selectLock: { prev: string; prevTouch: string } | null = null
+  private cleanups: Array<() => void> = []
+
+  constructor(cb: SelectionEngineCallbacks) {
+    this.cb = cb
+  }
+
+  get selection(): DocSelection | null { return this.state }
+  get isCross(): boolean {
+    if (!this.state) return false
+    return this.state.anchor.blockId !== this.state.focus.blockId
+  }
+  hasSelection(): boolean {
+    if (!this.state) return false
+    const { anchor, focus } = this.state
+    return anchor.blockId !== focus.blockId || anchor.offset !== focus.offset
+  }
+  span(): OrderedSpan | null {
+    if (!this.state) return null
+    return orderedSpan(this.state.anchor, this.state.focus, this.cb.getContainer())
+  }
+  rangeSegments(from: DocPoint, to: DocPoint): Range[] {
+    return rangeSegments(this.cb.getContainer(), from, to)
+  }
+  copySegments(): Range[] {
+    const span = this.span()
+    return span ? copySegments(this.cb.getContainer(), span.from, span.to) : []
+  }
+  suppressEcho(ttl = 120) { this.echoUntil = Math.max(this.echoUntil, performance.now() + ttl) }
+
+  mount(): () => void {
+    const editor = this.cb.getContainer()
+    if (!editor) return () => {}
+    const scrollHost = editor.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
+    const on = <K extends keyof DocumentEventMap>(target: EventTarget, type: K, fn: (e: DocumentEventMap[K]) => void, capture?: boolean) => {
+      target.addEventListener(type, fn as EventListener, capture)
+      this.cleanups.push(() => target.removeEventListener(type, fn as EventListener, capture))
+    }
+    const onWin = (type: string, fn: EventListener, capture?: boolean) => {
+      window.addEventListener(type, fn, capture)
+      this.cleanups.push(() => window.removeEventListener(type, fn, capture))
+    }
+    on(editor, 'mousedown', (e) => this.onMouseDown(e), true)
+    on(document, 'mousedown', (e) => this.onDocMouseDown(e), true)
+    on(document, 'touchstart', (e) => this.onDocTouch(e), true)
+    on(document, 'focusin', (e) => this.onDocFocus(e), true)
+    on(document, 'mousemove', (e) => this.onMouseMove(e), true)
+    on(document, 'mouseup', () => this.onMouseUp(), true)
+    on(document, 'keydown', (e) => this.onKeyDown(e), true)
+    on(document, 'beforeinput', (e) => this.onBeforeInput(e as InputEvent), true)
+    on(document, 'copy', (e) => this.onCopy(e), true)
+    on(document, 'cut', (e) => this.onCopy(e), true)
+    on(document, 'paste', (e) => this.onPaste(e), true)
+    on(document, 'selectionchange', () => this.onSelectionChange())
+    onWin('blur', () => { if (this.state && !this.contextMenuHold) this.clear() })
+    on(editor, 'contextmenu', () => this.onContextMenu(), true)
+    if (scrollHost) {
+      on(scrollHost, 'scroll', () => this.onScroll(scrollHost), true)
+      // 点击正文下方留白：由编辑器补空块并落光标，必须先清掉旧选区
+      let clipboardActive = false
+      const markClipboard = () => {
+        clipboardActive = true
+        window.setTimeout(() => { clipboardActive = false }, 0)
+      }
+      const onDown = (event: MouseEvent) => {
+        if (event.button !== 0 || clipboardActive) return
+        const target = event.target as HTMLElement | null
+        if (!target) return
+        if (target.closest('.kb-be-block')) return
+        if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
+        if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
+        if (this.hasSelection() || !window.getSelection()?.isCollapsed) { this.clear(); return }
+        event.preventDefault()
+        this.cb.onBlankAreaClick()
+      }
+      on(document, 'copy', markClipboard, true)
+      on(document, 'cut', markClipboard, true)
+      on(document, 'paste', markClipboard, true)
+      on(scrollHost, 'mousedown', onDown, true)
+    }
+    return () => {
+      this.cleanups.forEach((fn) => fn())
+      this.cleanups = []
+      this.unlockNativeSelection()
+      this.clear()
+    }
+  }
+
+  private crossKeepSelection(target: HTMLElement | null): boolean {
+    return Boolean(target?.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-color-panel, .kb-be-style-menu, .kb-be-slash, .kb-be-mention-menu, .kb-be-attach-modal, .be-lightbox, .kb-be-image-grip, .kb-inline-img-grip'))
+  }
+  private scrollHost(): HTMLElement | null {
+    return this.cb.getContainer()?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll') ?? null
+  }
+  private lockNativeSelection() {
+    if (this.selectLock) return
+    const root = document.documentElement
+    this.selectLock = { prev: root.style.userSelect, prevTouch: root.style.webkitUserSelect }
+    root.style.userSelect = 'none'
+    root.style.webkitUserSelect = 'none'
+  }
+  private unlockNativeSelection() {
+    if (!this.selectLock) return
+    const root = document.documentElement
+    root.style.userSelect = this.selectLock.prev
+    root.style.webkitUserSelect = this.selectLock.prevTouch
+    this.selectLock = null
+  }
+  private collapseNative(point: DocPoint): { node: Node; offset: number } | null {
+    const els = crossBlockEls(this.cb.getContainer())
+    const el = els.find((node) => node.dataset.blockId === point.blockId)
+    const root = el ? blockEditRoot(el) : null
+    if (!root) return null
+    const dom = blockPointAt(root, Math.min(point.offset, blockTextLength(root)))
+    try {
+      const sel = window.getSelection()
+      if (!sel) return null
+      const range = document.createRange()
+      range.setStart(dom.node, dom.offset)
+      range.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      this.expectedDocPoint = { blockId: point.blockId, offset: Math.min(point.offset, blockTextLength(root)) }
+      this.expectedUntil = performance.now() + 200
+      this.suppressEcho()
+      return dom
+    } catch { return null }
+  }
+  private setNativeRange(anchor: DocPoint, focus: DocPoint) {
+    const container = this.cb.getContainer()
+    const el = crossBlockEls(container).find((node) => node.dataset.blockId === anchor.blockId)
+    const root = el ? blockEditRoot(el) : null
+    if (!root) return
+    const a = blockPointAt(root, Math.min(anchor.offset, blockTextLength(root)))
+    const f = blockPointAt(root, Math.min(focus.offset, blockTextLength(root)))
+    const sel = window.getSelection()
+    if (!sel) return
+    this.expectedDocPoint = null
+    try {
+      if (typeof sel.collapse === 'function' && typeof sel.extend === 'function') {
+        sel.collapse(a.node, a.offset)
+        sel.extend(f.node, f.offset)
+      } else {
+        const range = document.createRange()
+        range.setStart(a.node, a.offset)
+        range.setEnd(f.node, f.offset)
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+    } catch { /* 节点失效时忽略 */ }
+    this.syncSnapshotFromNative()
+  }
+  private syncSnapshotFromNative() {
+    const sel = window.getSelection()
+    if (!sel?.rangeCount || sel.isCollapsed) { this.cb.onSelectionSnapshot(null); return }
+    const range = sel.getRangeAt(0)
+    const holder = range.startContainer.nodeType === 1
+      ? range.startContainer as HTMLElement : range.startContainer.parentElement
+    const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+    const root = blockEl ? blockEditRoot(blockEl) : null
+    if (!blockEl?.dataset.blockId || !root) { this.cb.onSelectionSnapshot(null); return }
+    this.cb.onSelectionSnapshot({
+      blockId: blockEl.dataset.blockId,
+      start: offsetOfDomPoint(root, range.startContainer, range.startOffset),
+      end: offsetOfDomPoint(root, range.endContainer, range.endOffset),
+      range: range.cloneRange(),
+    })
+    this.positionToolbar(range.getBoundingClientRect(), blockEl.dataset.blockId)
+  }
+  private positionToolbar(rect: DOMRect, blockId: string) {
+    this.cb.onToolbar({
+      blockId,
+      left: Math.max(240, Math.min(rect.left + rect.width / 2, window.innerWidth - 240)),
+      top: Math.max(48, rect.top - 6),
+    })
+  }
+  private syncLevelHint() {
+    const native = window.getSelection()
+    const cross = Boolean(this.state && this.state.anchor.blockId !== this.state.focus.blockId)
+    let next: string | null = null
+    if (native?.rangeCount && !cross) {
+      const range = native.getRangeAt(0)
+      const holder = range.startContainer.nodeType === 1
+        ? range.startContainer as HTMLElement : range.startContainer.parentElement
+      const host = holder?.closest<HTMLElement>('[contenteditable]')
+      const blockId = host?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+      const block = blockId ? this.cb.getBlocks().find((item) => item.id === blockId) : null
+      if (host && block && /^h[1-6]$/.test(block.type)) {
+        next = !native.isCollapsed || offsetOfDomPoint(host, range.startContainer, range.startOffset) === 0 ? block.id : null
+      }
+    }
+    this.cb.onLevelHint(next)
+  }
+
+  /** 覆盖层绘制（WebView 无 CSS.highlights 时） */
+  private paintOverlay(segments: Range[]) {
+    const host = this.scrollHost()
+    if (!host) return
+    let overlay = this.overlay
+    if (!overlay || overlay.parentElement !== host) {
+      overlay = document.createElement('div')
+      overlay.className = 'kb-cross-overlay'
+      host.appendChild(overlay)
+      this.overlay = overlay
+    }
+    overlay.textContent = ''
+    const base = host.getBoundingClientRect()
+    for (const segment of segments) {
+      const holder = segment.startContainer.nodeType === 1
+        ? segment.startContainer as HTMLElement : segment.startContainer.parentElement
+      const root = holder?.closest<HTMLElement>('.kb-be-block')
+      const editRoot = root ? blockEditRoot(root) : null
+      const local = document.createRange()
+      if (editRoot) {
+        local.selectNodeContents(editRoot)
+        try {
+          local.setStart(segment.startContainer, segment.startOffset)
+          local.setEnd(segment.endContainer, segment.endOffset)
+        } catch { continue }
+      }
+      const source = editRoot ? local : segment
+      for (const rect of Array.from(source.getClientRects())) {
+        if (rect.width < 0.5 || rect.height < 0.5) continue
+        const mark = document.createElement('span')
+        mark.className = 'kb-cross-mark'
+        mark.style.left = `${rect.left - base.left + host.scrollLeft}px`
+        mark.style.top = `${rect.top - base.top + host.scrollTop}px`
+        mark.style.width = `${rect.width}px`
+        mark.style.height = `${rect.height}px`
+        overlay.appendChild(mark)
+      }
+    }
+  }
+  private clearOverlay() {
+    if (this.highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
+    if (this.overlay) {
+      this.overlay.textContent = ''
+      this.overlay.remove()
+      this.overlay = null
+    }
+  }
+
+  /** 统一呈现一份 DocSelection；块内用原生 Range、跨块用 Highlight/覆盖层 */
+  setSelection(anchor: DocPoint, focus: DocPoint, opts: { keepToolbar?: boolean; adopt?: boolean } = {}) {
+    const container = this.cb.getContainer()
+    const els = crossBlockEls(container)
+    if (!els.some((el) => el.dataset.blockId === anchor.blockId) || !els.some((el) => el.dataset.blockId === focus.blockId)) {
+      this.clear()
+      return
+    }
+    const clamp = (p: DocPoint): DocPoint => {
+      const el = els.find((node) => node.dataset.blockId === p.blockId)
+      const root = el ? blockEditRoot(el) : null
+      return { blockId: p.blockId, offset: Math.max(0, Math.min(p.offset, root ? blockTextLength(root) : 0)) }
+    }
+    const a = clamp(anchor), f = clamp(focus)
+    this.state = { anchor: a, focus: f }
+    const span = orderedSpan(a, f, container)
+    const sameBlock = span.from.blockId === span.to.blockId
+    const collapsed = sameBlock && span.from.offset === span.to.offset
+
+    if (collapsed) {
+      this.clearOverlay()
+      this.cb.onToolbar(null)
+      this.cb.onSelectionSnapshot(null)
+      if (!opts.adopt) this.collapseNative(f)
+      this.syncLevelHint()
+      return
+    }
+    if (sameBlock) {
+      this.clearOverlay()
+      if (!opts.adopt) this.setNativeRange(a, f)
+      else this.syncSnapshotFromNative()
+      this.syncLevelHint()
+      return
+    }
+
+    // 跨块：渲染高亮 + 原生光标收在焦点端
+    const segments = rangeSegments(container, span.from, span.to)
+    const painted = segments.filter((segment) => segment.toString().length > 0)
+    if (this.highlightSupported) {
+      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...painted))
+      if (this.overlay) { this.overlay.remove(); this.overlay = null }
+    } else {
+      this.paintOverlay(painted)
+    }
+    this.cb.onSelectionSnapshot(null)
+    if (!opts.adopt) this.collapseNative(f)
+    if (opts.keepToolbar) {
+      const first = painted[0] ?? segments[0]
+      const rect = first?.getBoundingClientRect()
+      if (rect) this.positionToolbar(rect, span.from.blockId)
+    } else {
+      this.cb.onToolbar(null)
+    }
+    this.syncLevelHint()
+  }
+
+  /** 兼容旧调用：按文档序设置跨块选区 */
+  setSpan(from: DocPoint, to: DocPoint, keepToolbar = false) {
+    this.setSelection(from, to, { keepToolbar })
+  }
+
+  clear(opts: { caretAt?: DocPoint } = {}) {
+    const focus = opts.caretAt ?? this.state?.focus
+    this.state = null
+    this.expectedDocPoint = null
+    this.echoUntil = 0
+    this.clearOverlay()
+    this.cb.onToolbar(null)
+    this.cb.onSelectionSnapshot(null)
+    if (opts.caretAt) this.collapseNative(opts.caretAt)
+    else if (focus) this.expectedDocPoint = null // 原生光标已由浏览器/折叠逻辑落在焦点端，不强行挪动
+    this.syncLevelHint()
+  }
+
+  /** 数据层原子编辑：复制/剪切/粘贴/输入/删除统一经此入口，一次 commit */
+  applyEdit(insertText: string | null, opts: { collapseEmptyBlocks?: boolean; mergeKey?: string } = {}): CaretTarget | null {
+    const span = this.span()
+    if (!span) return null
+    const container = this.cb.getContainer()
+    const all = this.cb.getBlocks()
+    const fromIdx = all.findIndex((b) => b.id === span.from.blockId)
+    const toIdx = all.findIndex((b) => b.id === span.to.blockId)
+    if (fromIdx < 0 || toIdx < 0) return null
+    const lo = Math.min(fromIdx, toIdx), hi = Math.max(fromIdx, toIdx)
+    const els = crossBlockEls(container)
+    const loRoot = els.find((el) => el.dataset.blockId === all[lo].id) ? blockEditRoot(els.find((el) => el.dataset.blockId === all[lo].id)!) : null
+    const hiRoot = els.find((el) => el.dataset.blockId === all[hi].id) ? blockEditRoot(els.find((el) => el.dataset.blockId === all[hi].id)!) : null
+    if (!loRoot || !hiRoot) return null
+    const slice = (root: HTMLElement, a: number, b: number) => {
+      const pa = blockPointAt(root, a), pb = blockPointAt(root, b)
+      const range = document.createRange()
+      range.setStart(pa.node, pa.offset)
+      range.setEnd(pb.node, pb.offset)
+      const holder = document.createElement('div')
+      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
+      return { html: this.cb.cleanHtml(holder), text: range.toString() }
+    }
+    const loLen = blockTextLength(loRoot), hiLen = blockTextLength(hiRoot)
+    const head = slice(loRoot, 0, Math.min(span.from.offset, loLen))
+    const tail = lo === hi
+      ? slice(loRoot, Math.min(span.to.offset, loLen), loLen)
+      : slice(hiRoot, Math.min(span.to.offset, hiLen), hiLen)
+
+    const anchor = all[lo], endBlock = all[hi]
+    const same = lo === hi
+    const hasInsert = insertText !== null
+    const lines = hasInsert ? pasteLines(insertText) : []
+    const firstLine = lines[0] ?? ''
+    const rest = lines.slice(1)
+    const isBlank = (s: string) => s.trim().length === 0
+    const collapse = opts.collapseEmptyBlocks !== false
+    const headFinalHtml = head.html + (hasInsert ? escapeHtml(firstLine) : '')
+    const headFinalText = head.text + (hasInsert ? firstLine : '')
+    // 剪切/粘贴清理空白端点块；键入/删除保留起点空段（Word 行为），中段始终整块移除
+    const headKept = collapse ? (hasInsert || same || !isBlank(head.text)) : true
+    const keepTail = collapse ? (same || !isBlank(tail.text)) : !same
+
+    const next: DocBlock[] = []
+    for (let i = 0; i < all.length; i += 1) {
+      const b = all[i]
+      if (i > lo && i < hi) continue
+      if (b.id === anchor.id) {
+        if (headKept) {
+          next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
+          if (hasInsert && rest.length) rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+        }
+        continue
+      }
+      if (!same && b.id === endBlock.id) {
+        if (keepTail) next.push({ ...endBlock, html: tail.html, text: tail.text })
+        continue
+      }
+      next.push(b)
+    }
+    let focusId = anchor.id
+    let focusOffset = headFinalText.length
+    if (!headKept) {
+      const anchorIndex = next.findIndex((b) => b.id === anchor.id)
+      const after = next[anchorIndex >= 0 ? anchorIndex : Math.max(0, Math.min(lo, next.length - 1))]
+      if (after) { focusId = after.id; focusOffset = 0 }
+      else { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
+    }
+    if (!next.length) { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
+    if (hasInsert && rest.length) {
+      const anchorIndex = next.findIndex((b) => b.id === anchor.id)
+      const lastAdded = next[anchorIndex + rest.length]
+      if (lastAdded) { focusId = lastAdded.id; focusOffset = rest[rest.length - 1].length }
+    }
+    this.cb.commit(next, opts.mergeKey)
+    this.clear()
+    return { blockId: focusId, offset: focusOffset }
+  }
+  focusCaret(target: CaretTarget) { focusAtTextOffset(this.cb.getContainer(), target, () => this.suppressEcho()) }
+
+  // ===== 指针交互 =====
+  private onMouseDown(event: MouseEvent) {
+    if (event.button !== 0) return
+    this.contextMenuHold = false
+    const target = event.target as HTMLElement | null
+    if (this.crossKeepSelection(target)) { this.endDrag(); return }
+    const hit = target?.closest('.kb-be-block') as HTMLElement | null
+    const point = hit?.dataset.blockId && this.cb.getContainer()?.contains(hit)
+      ? pointFromClient(this.cb.getContainer(), event.clientX, event.clientY)
+        ?? { blockId: hit.dataset.blockId, offset: 0 }
+      : null
+    if (!point) { this.clear(); this.endDrag(); return }
+
+    if (event.shiftKey) {
+      const anchor = this.state?.anchor ?? caretPoint(this.cb.getContainer()) ?? point
+      event.preventDefault()
+      event.stopPropagation()
+      this.setSelection(anchor, point)
+      this.endDrag()
+      return
+    }
+    // 普通按下：清掉旧高亮，光标交给浏览器原生落点（保留双击选词、链接点击等默认行为）
+    this.clear()
+    this.dragAnchor = point
+    this.downX = event.clientX
+    this.downY = event.clientY
+    this.dragMode = 'pending'
+  }
+  private onMouseMove(event: MouseEvent) {
+    if (this.dragMode === 'idle' || !this.dragAnchor) return
+    if (!(event.buttons & 1)) { this.endDrag(); return }
+    if (this.dragMode === 'pending') {
+      if (Math.abs(event.clientX - this.downX) < DRAG_THRESHOLD && Math.abs(event.clientY - this.downY) < DRAG_THRESHOLD) return
+      this.dragMode = 'dragging'
+      this.lockNativeSelection()
+    }
+    const point = pointFromClient(this.cb.getContainer(), event.clientX, event.clientY)
+    if (!point) return
+    event.preventDefault()
+    this.setSelection(this.dragAnchor, point)
+  }
+  private onMouseUp() {
+    if (this.dragMode === 'dragging') this.endDrag()
+    else this.dragMode = 'idle'
+    if (this.state && !this.hasSelection()) this.clear()
+  }
+  private endDrag() {
+    if (this.dragMode === 'dragging') this.unlockNativeSelection()
+    this.dragMode = 'idle'
+    this.dragAnchor = null
+  }
+
+  // ===== 键盘交互 =====
+  private adoptNativeForKeyboard(): DocSelection | null {
+    const native = window.getSelection()
+    if (!native?.rangeCount) return this.state
+    const pointOf = (node: Node | null, offset: number): DocPoint | null => {
+      if (!node) return null
+      const holder = node.nodeType === 1 ? node as HTMLElement : node.parentElement
+      const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+      if (!blockEl?.dataset.blockId || !this.cb.getContainer()?.contains(blockEl)) return null
+      const root = blockEditRoot(blockEl)
+      return root ? { blockId: blockEl.dataset.blockId, offset: offsetOfDomPoint(root, node, offset) } : null
+    }
+    if (native.isCollapsed) {
+      if (this.state) return this.state
+      const caret = caretPoint(this.cb.getContainer())
+      return caret ? { anchor: caret, focus: caret } : null
+    }
+    const anchor = pointOf(native.anchorNode, native.anchorOffset)
+    const focus = pointOf(native.focusNode, native.focusOffset)
+    return anchor && focus ? { anchor, focus } : this.state
+  }
+  private onKeyDown(event: KeyboardEvent) {
+    const editor = this.cb.getContainer()
+    if (!editor) return
+    const inEditor = Boolean(event.target && editor.contains(event.target as Node))
+    const mod = event.metaKey || event.ctrlKey
+    const key = event.key.toLowerCase()
+
+    if (key === 'escape') { if (this.state) this.clear(); return }
+    if (key === 'tab') { if (this.state) this.clear(); return }
+    if (mod && (key === 'c' || key === 'x') && this.hasSelection()) { this.suppressEcho(); return }
+
+    // 全选：整篇文档（起点块首 → 最后一个有文字的块尾，保留末尾固有空块语义）
+    const canvas = editor.closest<HTMLElement>('.fw-doc-canvas, .kb-immersive-page') ?? editor
+    const active = document.activeElement as HTMLElement | null
+    const focusInDoc = Boolean(active && (canvas.contains(active) || editor.contains(active)))
+    const native = window.getSelection()
+    const nativeInEditor = Boolean(native?.rangeCount && editor.contains(native.getRangeAt(0).commonAncestorContainer))
+    if (mod && key === 'a' && !event.shiftKey && (inEditor || focusInDoc || this.hasSelection() || nativeInEditor)) {
+      const els = crossBlockEls(editor)
+      const first = els.find((el) => { const root = blockEditRoot(el); return root && blockTextNodes(root).length > 0 })
+      const last = els.slice().reverse().find((el) => { const root = blockEditRoot(el); return root && blockTextNodes(root).length > 0 })
+      const from = first?.dataset.blockId ?? els[0]?.dataset.blockId
+      if (!from || !last?.dataset.blockId) return
+      event.preventDefault()
+      const lastRoot = blockEditRoot(last)!
+      this.setSelection({ blockId: from, offset: 0 }, { blockId: last.dataset.blockId, offset: blockTextLength(lastRoot) }, { keepToolbar: true })
+      return
+    }
+
+    // 无 Shift 的光标移动键：撤掉高亮后放行浏览器原生移动，保证取消后输入落点准确
+    const movesCaret = !event.shiftKey && !event.altKey
+      && (/^Arrow(Left|Right|Up|Down)$/.test(event.key) || event.key === 'Home' || event.key === 'End'
+        || event.key === 'PageUp' || event.key === 'PageDown')
+    if (movesCaret) { if (this.state) this.clear(); return }
+
+    if (event.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
+      const sel = this.adoptNativeForKeyboard()
+      if (!sel) return
+      event.preventDefault()
+      event.stopPropagation()
+      const container = this.cb.getContainer()
+      const layout = linearLayout(container)
+      const { anchor, focus } = sel
+      let next: DocPoint | null = null
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const step = event.key === 'ArrowRight' ? 1 : -1
+        next = pointFromGlobalIndex(layout, globalIndexOf(layout, focus) + step)
+      } else {
+        next = this.verticalPoint(focus, event.key === 'ArrowDown' ? 1 : -1)
+      }
+      if (!next) return
+      this.setSelection(anchor, next)
+      return
+    }
+    if (event.shiftKey && (event.key === 'Home' || event.key === 'End')) {
+      const sel = this.adoptNativeForKeyboard()
+      if (!sel) return
+      const el = crossBlockEls(this.cb.getContainer()).find((node) => node.dataset.blockId === sel.focus.blockId)
+      const root = el ? blockEditRoot(el) : null
+      if (!root || !el?.dataset.blockId) return
+      event.preventDefault()
+      event.stopPropagation()
+      this.setSelection(sel.anchor, { blockId: el.dataset.blockId, offset: event.key === 'Home' ? 0 : blockTextLength(root) })
+      return
+    }
+
+    if (!this.hasSelection()) return
+    const span = this.span()!
+    const spansBlocks = span.from.blockId !== span.to.blockId
+    if (spansBlocks) {
+      // 跨块选区上的直接输入 / 删除 / 回车：数据层原子替换，一次提交，不产生碎片化历史
+      if (event.key === 'Backspace' || event.key === 'Delete' || event.key === 'Enter') {
+        event.preventDefault()
+        event.stopPropagation()
+        const caret = this.applyEdit(null, { collapseEmptyBlocks: false })
+        if (caret) this.focusCaret(caret)
+        return
+      }
+      const isTyping = !mod && !event.altKey && !event.isComposing && event.key.length === 1 && !/[\x00-\x1f]/.test(event.key)
+      if (isTyping) {
+        event.preventDefault()
+        event.stopPropagation()
+        const caret = this.applyEdit(event.key, { collapseEmptyBlocks: false, mergeKey: `text:${span.from.blockId}` })
+        if (caret) this.focusCaret(caret)
+      }
+    }
+  }
+  /** Shift+↑/↓：按当前焦点 x 坐标用原生 caret API 落到上/下一行的对应列 */
+  private verticalPoint(focus: DocPoint, dir: -1 | 1): DocPoint | null {
+    const container = this.cb.getContainer()
+    const els = crossBlockEls(container)
+    const el = els.find((node) => node.dataset.blockId === focus.blockId)
+    const root = el ? blockEditRoot(el) : null
+    if (!root) return null
+    const dom = blockPointAt(root, focus.offset)
+    const probe = document.createRange()
+    probe.setStart(dom.node, dom.offset)
+    probe.collapse(true)
+    let rect = probe.getBoundingClientRect()
+    if (!rect.height) rect = root.getBoundingClientRect()
+    const lineHeight = Math.max(16, parseFloat(getComputedStyle(root).lineHeight) || rect.height || 20)
+    const targetY = dir > 0 ? rect.bottom + lineHeight * 0.45 : rect.top - lineHeight * 0.45
+    const candidate = pointFromClient(container, rect.left || root.getBoundingClientRect().left, targetY)
+    if (candidate && (candidate.blockId !== focus.blockId || candidate.offset !== focus.offset)) return candidate
+    const idx = els.findIndex((node) => node.dataset.blockId === focus.blockId)
+    const neighbor = els[idx + dir]
+    if (!neighbor?.dataset.blockId) return null
+    const neighborRoot = blockEditRoot(neighbor)
+    return { blockId: neighbor.dataset.blockId, offset: neighborRoot ? blockTextLength(neighborRoot) : 0 }
+  }
+  /** 输入法 / 语音 / 粘贴以外的字符插入（keydown 可能缺失） */
+  private onBeforeInput(event: InputEvent) {
+    if (!this.isCross || !event.inputType.startsWith('insert')) return
+    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') return
+    if (!event.data) return
+    event.preventDefault()
+    const caret = this.applyEdit(event.data, { collapseEmptyBlocks: false, mergeKey: `text:${this.span()?.from.blockId ?? ''}` })
+    if (caret) this.focusCaret(caret)
+  }
+
+  // ===== 剪贴板 =====
+  private onCopy(event: ClipboardEvent) {
+    // 块内原生选区完全交回浏览器：保留富文本复制、双击选词、系统菜单等默认行为
+    if (!this.isCross) return
+    this.contextMenuHold = false
+    const segments = this.copySegments()
+    const text = segments.map((range) => range.toString()).join('\n')
+    event.preventDefault()
+    event.clipboardData?.setData('text/plain', text)
+    try {
+      const holder = document.createElement('div')
+      segments.forEach((segment) => {
+        const part = document.createElement('div')
+        part.setAttribute('data-kb-cross', '1')
+        part.appendChild(segment.cloneContents())
+        holder.appendChild(part)
+      })
+      event.clipboardData?.setData('text/html', holder.innerHTML)
+    } catch { /* 富文本写入失败不影响纯文本复制 */ }
+    if (event.type === 'cut') {
+      const caret = this.applyEdit(null)
+      if (caret) this.focusCaret(caret)
+      return
+    }
+    this.clear()
+    this.suppressEcho()
+    const tail = segments[segments.length - 1]
+    if (tail) {
+      try {
+        const sel = window.getSelection()
+        const range = document.createRange()
+        range.setStart(tail.endContainer, tail.endOffset)
+        range.collapse(true)
+        sel?.removeAllRanges()
+        sel?.addRange(range)
+        this.expectedDocPoint = null
+        this.expectedUntil = performance.now() + 200
+      } catch { /* 节点失效时忽略 */ }
+    }
+  }
+  private onPaste(event: ClipboardEvent) {
+    if (!this.isCross) return
+    this.contextMenuHold = false
+    const clipboard = event.clipboardData
+    let text = clipboard?.getData('text/plain') ?? ''
+    if (!text) {
+      const html = clipboard?.getData('text/html') ?? ''
+      if (html) {
+        const holder = document.createElement('div')
+        holder.innerHTML = html
+        text = holder.innerText ?? holder.textContent ?? ''
+      }
+    }
+    if (!text) return
+    event.preventDefault()
+    event.stopPropagation()
+    const caret = this.applyEdit(text)
+    if (caret) this.focusCaret(caret)
+  }
+
+  // ===== 状态维护 =====
+  private onSelectionChange() {
+    this.syncLevelHint()
+    if (performance.now() < this.echoUntil) return
+    const sel = window.getSelection()
+    if (!sel) { if (this.state) this.clear(); return }
+    if (this.expectedDocPoint && sel.isCollapsed && performance.now() < this.expectedUntil) {
+      const actual = caretPoint(this.cb.getContainer())
+      if (actual && actual.blockId === this.expectedDocPoint.blockId && actual.offset === this.expectedDocPoint.offset) {
+        this.expectedDocPoint = null
+        return
+      }
+    }
+    if (this.contextMenuHold || this.dragMode !== 'idle') return
+    if (sel.isCollapsed || !sel.rangeCount) { if (this.state) this.clear(); return }
+    const range = sel.getRangeAt(0)
+    if (!this.cb.getContainer()?.contains(range.commonAncestorContainer)) { if (this.state) this.clear(); return }
+    const pointOf = (node: Node | null, offset: number): DocPoint | null => {
+      if (!node) return null
+      const holder = node.nodeType === 1 ? node as HTMLElement : node.parentElement
+      const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+      if (!blockEl?.dataset.blockId || !this.cb.getContainer()?.contains(blockEl)) return null
+      const root = blockEditRoot(blockEl)
+      return root ? { blockId: blockEl.dataset.blockId, offset: offsetOfDomPoint(root, node, offset) } : null
+    }
+    const anchor = pointOf(sel.anchorNode, sel.anchorOffset)
+    const focus = pointOf(sel.focusNode, sel.focusOffset)
+    if (anchor && focus && (anchor.blockId !== focus.blockId || anchor.offset !== focus.offset)) {
+      this.setSelection(anchor, focus, { adopt: true })
+    } else if (this.state) {
+      this.clear()
+    }
+  }
+  private onScroll(scrollHost: HTMLElement) {
+    const span = this.span()
+    if (!span) return
+    const segments = rangeSegments(this.cb.getContainer(), span.from, span.to)
+    if (!segments.length) { this.clear(); return }
+    const viewport = scrollHost.getBoundingClientRect()
+    const visible = segments.some((segment) => {
+      const rect = segment.getBoundingClientRect()
+      return rect.bottom > viewport.top + 2 && rect.top < viewport.bottom - 2
+    })
+    if (!visible) { this.clear(); return }
+    if (this.highlightSupported) return
+    const overlay = this.overlay
+    if (overlay) overlay.textContent = ''
+    this.paintOverlay(segments.filter((segment) => segment.toString().length > 0))
+  }
+  private onContextMenu() {
+    if (!this.state) return
+    this.contextMenuHold = true
+    const token = ++this.contextMenuToken
+    window.setTimeout(() => {
+      if (token !== this.contextMenuToken || !this.contextMenuHold) return
+      this.contextMenuHold = false
+      if (this.state) this.clear()
+    }, 1500)
+  }
+  private contextMenuToken = 0
+  private onDocMouseDown(event: MouseEvent) {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement | null
+    if (this.crossKeepSelection(target)) return
+    if (target && this.cb.getContainer()?.contains(target)) return
+    this.clear()
+  }
+  private onDocTouch(event: TouchEvent) {
+    const target = event.target as HTMLElement | null
+    if (this.crossKeepSelection(target)) return
+    if (target && this.cb.getContainer()?.contains(target)) return
+    this.clear()
+  }
+  private onDocFocus(event: FocusEvent) {
+    const target = event.target as HTMLElement | null
+    if (this.crossKeepSelection(target)) return
+    if (target && this.cb.getContainer()?.contains(target)) return
+    this.clear()
+  }
+}

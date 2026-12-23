@@ -2,6 +2,11 @@ import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as Reac
 import type { DocAttachment, DocBlock, BlockType, KnowledgeDoc } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { pasteLines, sliceAtCaret } from './blockEditing'
+import {
+  SelectionEngine,
+  blockEditRoot, blockTextLength, crossBlockEls, rangeSegments,
+  type DocPoint, type SelectionSnapshot,
+} from './selectionEngine'
 import { normalizeFormulaText } from './formulaText'
 import { recognizeImage } from '../../lib/ocr'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
@@ -148,11 +153,8 @@ const BG_COLOR_SWATCHES: Array<string | null> = [
   '#495a49', '#235c5c', '#254e70', '#4a346a', '#6b3636',
 ]
 
-/** 选区快照：存块 id + 块内纯文本偏移，而非裸 Range。
- *  弹层输入框聚焦会让原 Range 的 DOM 节点失效；按偏移重建 Range 才能稳定恢复选区。 */
-type SelectionSnapshot = { blockId: string; start: number; end: number; range: Range | null }
-/** 跨块选区端点：块 id + 块内可见字符偏移，不依赖原生 caret 的跨 host 能力 */
-type CrossPoint = { blockId: string; offset: number }
+/** 选区端点统一使用引擎的 DocPoint（块 id + 块内可见字符偏移） */
+type CrossPoint = DocPoint
 
 function getBlockEl(container: HTMLElement | null, id: string): HTMLElement | null {
   const host = container?.querySelector<HTMLElement>(`[data-block-id="${id}"]`)
@@ -1432,48 +1434,21 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null)
   /** 选区快照：工具栏/弹层点击后浏览器可能丢失选区，执行格式命令前按偏移重建 */
   const selectionRef = useRef<SelectionSnapshot | null>(null)
-  /** 跨块选区：每块是独立 editing host，浏览器原生选区无法跨块。
-   *  Shift 点击/方向键跨块时改用 Range + CSS Highlight 呈现，并接管复制/删除；
-   *  块内选区仍走浏览器原生，不影响输入、工具栏与所有既有功能。 */
-  const crossRangeRef = useRef<{ from: CrossPoint; to: CrossPoint } | null>(null)
-  const crossAnchorRef = useRef<CrossPoint | null>(null)
-  const crossForwardRef = useRef(true)
-  /** 无 CSS Custom Highlight API 的 WebView（如 WorkBuddy 内嵌）用覆盖层画跨块高亮，不依赖原生选区 */
-  const crossOverlayRef = useRef<HTMLDivElement | null>(null)
-  /** 自绘选区会主动折叠原生选区，浏览器随后补发的 selectionchange 必须被吞掉，
-   *  否则刚画好的高亮会被自己的兜底清空逻辑误判为「用户放弃选区」而立即擦掉。
-   *  旧实现是纯计数器：+1 后依赖浏览器补发一次 selectionchange 来 -1；但 WorkBuddy WebView
-   *  等环境经常不补发，计数永久残留，之后用户点空白处产生的真实 selectionchange 被吞，
-   *  高亮/工具栏就再也不消失（用户截图现象）。改为带时间戳、短窗口自动过期的抑制：
-   *  一次抑制只在 SUPPRESS_TTL 内有效，超时自动作废，绝不跨交互残留。 */
-  const suppressSelectionChangeRef = useRef(0)
-  const suppressUntilRef = useRef(0)
-  const SUPPRESS_TTL = 120
-  const suppressSelectionChange = () => {
-    suppressSelectionChangeRef.current += 1
-    // 每次抑制都把有效期重置；窗口内没等到补发事件也会在下次读取时自动清零
-    suppressUntilRef.current = performance.now() + SUPPRESS_TTL
-  }
-  /** 读取一次抑制额度：过期则整批作废，避免陈旧计数吞掉真实用户操作 */
-  const takeSelectionChangeSuppression = (): boolean => {
-    if (suppressSelectionChangeRef.current <= 0) return false
-    if (performance.now() > suppressUntilRef.current) {
-      suppressSelectionChangeRef.current = 0
-      return false
-    }
-    suppressSelectionChangeRef.current -= 1
-    return true
-  }
-  /** 右键弹出系统菜单期间，浏览器会重建/折叠原生选区并触发 selectionchange、window.blur，
-   *  若照常清理会把跨段选区擦掉，导致菜单里的「剪切/复制/粘贴」作用在错误的光标上。
-   *  这段期间暂时锁住 crossRangeRef，让 onCopy/onPaste 仍能按整段选区处理。 */
-  const contextMenuHoldRef = useRef(false)
+  /** 统一选区引擎：全文线性字符坐标 + 单一选区状态；块内与跨块只是同一状态的两种渲染 */
+  const engineRef = useRef<SelectionEngine | null>(null)
+  const crossSelection = () => engineRef.current?.span() ?? null
+  const clearCrossSelection = (resetAnchor = true) => { void resetAnchor; engineRef.current?.clear() }
+  const applyCrossSelection = (from: CrossPoint, to: CrossPoint, keepToolbar = false) =>
+    engineRef.current?.setSpan(from, to, keepToolbar)
+  const suppressSelectionChange = () => engineRef.current?.suppressEcho()
+  const rangeSegmentsOf = (from: CrossPoint, to: CrossPoint): Range[] =>
+    engineRef.current?.rangeSegments(from, to) ?? rangeSegments(containerRef.current, from, to)
   /** 用户已主动关掉斜杠菜单（Esc / 点空白）→ 记录关闭位置；光标仍在原处且查询词未被删除前不再自动弹回，
    *  否则「Esc 收起了却一打字又冒出来」会让人觉得关不掉。回到行首重新输入 / 时立即解除。 */
   const slashDismissRef = useRef<{ blockId: string; query: string } | null>(null)
   /** 打开链接弹层那一刻的选区快照，输入 URL 期间不被弹层输入框的 selectionchange 覆盖 */
   const linkTargetRef = useRef<SelectionSnapshot | null>(null)
-  /** 跨块选区同理：弹层输入框聚焦会让原生选区折叠，onSelectionChange 随即清掉 crossRangeRef。
+  /** 跨块选区同理：弹层输入框聚焦会让原生选区折叠，引擎随之收起选区。
    *  打开弹层时先复制端点，提交时按这份快照替换各块文字。 */
   const linkCrossRef = useRef<{ from: CrossPoint; to: CrossPoint } | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
@@ -1618,40 +1593,13 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   })
 
   useEffect(() => {
-    /** 标题级别注释：只在「光标位于段首」或「有选中文字」时出现。
-     *  挂在父级唯一监听上，逐块组件不各自响应 selectionchange。 */
-    const updateLevelHint = () => {
-      let next: string | null = null
-      const selection = window.getSelection()
-      if (selection?.rangeCount && !crossRangeRef.current) {
-        const range = selection.getRangeAt(0)
-        const node = range.startContainer.nodeType === Node.ELEMENT_NODE
-          ? range.startContainer as HTMLElement
-          : range.startContainer.parentElement
-        const host = node?.closest<HTMLElement>('[contenteditable]')
-        const blockId = host?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
-        const block = blockId ? blocksRef.current.find((item) => item.id === blockId) : null
-        if (host && block && /^h[1-6]$/.test(block.type)) {
-          const atStart = textOffsetIn(host, range.startContainer, range.startOffset) === 0
-          next = !selection.isCollapsed || atStart ? block.id : null
-        }
-      }
-      // selectionchange 在拖拽/全选期间高频触发：值不变就不 setState，避免无谓重渲染打断原生选区
-      if (levelHintRef.current !== next) {
-        levelHintRef.current = next
-        setLevelHintBlockId(next)
-      }
-    }
+    /** 选区状态、工具栏定位与标题级别注释由统一选区引擎单点维护；
+     *  这里只兜底「弹层输入框聚焦导致原生选区折叠时关闭无关浮层」。 */
     const handler = () => {
-      updateLevelHint()
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-        // 弹层输入框聚焦会让编辑器选区折叠，此时不能关闭弹层
         const inPopover = document.activeElement?.closest?.('.kb-be-popover')
-        // 自绘跨块选区（尤其 Cmd+A 全选）期间原生选区一直是折叠的，这时的 selectionchange
-        // 只是我们自己折叠造成的回声，不能把工具栏连带关掉，否则「全选 → 加粗/改样式」用不了。
-        if (crossRangeRef.current) return
-        setToolbar(null)
+        if (crossSelection()) return
         if (!inPopover) {
           setLinkPopover(null)
           setFormulaPopover(null)
@@ -1660,20 +1608,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         return
       }
       const range = selection.getRangeAt(0)
-      if (!containerRef.current?.contains(range.commonAncestorContainer)) { setToolbar(null); return }
-      let node: Node | null = range.startContainer
-      while (node && !(node instanceof HTMLElement && node.dataset.blockId)) node = node.parentNode
-      const blockId = node instanceof HTMLElement ? node.dataset.blockId : undefined
-      if (!blockId) return
-      const snapshot = readSelectionSnapshot()
-      if (snapshot) selectionRef.current = snapshot
-      // 跨块原生选区：起点块 id 仍可用，选区文本取 range 本身（跨块时 readSelectionSnapshot 会折叠）
-      const rect = range.getBoundingClientRect()
-      setToolbar({
-        blockId,
-        left: Math.max(240, Math.min(rect.left + rect.width / 2, window.innerWidth - 240)),
-        top: Math.max(48, rect.top - 6),
-      })
+      if (!containerRef.current?.contains(range.commonAncestorContainer)) setToolbar(null)
     }
     document.addEventListener('selectionchange', handler)
     return () => document.removeEventListener('selectionchange', handler)
@@ -1747,1209 +1682,28 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     focusBlock(blank.id)
   }
 
+  /** 统一选区引擎挂载：光标定位、选区状态、指针/键盘/剪贴板交互全部由 SelectionEngine 接管。
+   *  块内原生 Range 与跨块 Highlight 只是同一份 DocSelection 的两种渲染，不再并行维护状态。 */
   useEffect(() => {
-    // 挂到正文滚动容器而非编辑器本身：点击编辑器下方的留白区也要能落光标。
-    const scroll = containerRef.current?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
-    if (!scroll) return
-    // 关键：只在 mousedown 当日处理，不再监听 click。
-    // 浏览器把拖选/拖拽/复制粘贴/右键菜单产生的 click 派发到 mousedown 与 mouseup 的
-    // 共同祖先（.kb-be-editor / .fw-doc-canvas），任何基于 click 的启发式判断都可能漏网。
-    // 这里只认用户真实按下的那一下，合成 click 无论目标是谁都不会再触碰焦点。
-    let clipboardActive = false
-    const markClipboard = () => {
-      clipboardActive = true
-      window.setTimeout(() => { clipboardActive = false }, 0)
-    }
-    const onDown = (event: MouseEvent) => {
-      if (event.button !== 0) return
-      // 剪贴板事件处理期间 WebView 可能补发鼠标事件，直接忽略
-      if (clipboardActive) return
-      const target = event.target as HTMLElement | null
-      if (!target) return
-      // 已有非折叠选区（含标题里的选区）时，用户意图是选中文字而不是落光标
-      if (!window.getSelection()?.isCollapsed) return
-      // 块内部、可交互控件与各类浮层交给各自 handler，不在这里抢焦点
-      if (target.closest('.kb-be-block')) return
-      if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
-      if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
-      // 阻止浏览器把焦点挪到滚动容器等区块，避免后续焦点/滚动抖动
-      event.preventDefault()
-      focusTrailingBlock()
-    }
-    document.addEventListener('copy', markClipboard, true)
-    document.addEventListener('cut', markClipboard, true)
-    document.addEventListener('paste', markClipboard, true)
-    scroll.addEventListener('mousedown', onDown, true)
-    return () => {
-      document.removeEventListener('copy', markClipboard, true)
-      document.removeEventListener('cut', markClipboard, true)
-      document.removeEventListener('paste', markClipboard, true)
-      scroll.removeEventListener('mousedown', onDown, true)
-    }
+    const engine = new SelectionEngine({
+      getContainer: () => containerRef.current,
+      getBlocks: () => blocksRef.current,
+      commit,
+      cleanHtml: cleanDecoratedHtml,
+      onToolbar: setToolbar,
+      onSelectionSnapshot: (snapshot) => { selectionRef.current = snapshot },
+      onLevelHint: (id) => {
+        if (levelHintRef.current !== id) {
+          levelHintRef.current = id
+          setLevelHintBlockId(id)
+        }
+      },
+      onBlankAreaClick: focusTrailingBlock,
+    })
+    engineRef.current = engine
+    return engine.mount()
   }, [])
 
-  // ===== 跨块自由选区 =====
-  // 每个正文块是独立的 editing host，浏览器原生选区无法跨块：指针一旦移出锚点块，浏览器就把选区
-  // 折叠到块边界，于是出现「拖到第二段只选中第一段开头几个字」「Shift+点击没反应」「标题选不到正文」。
-  // 这里不依赖浏览器拖拽行为，改为「元素级」自建选区：
-  //   1. 端点只记 blockId + 块内字符偏移（由行盒几何算出，不依赖跨 host 的 caret API）；
-  //   2. 按住超过阈值后立刻接管选区（临时 user-select:none，每次重算），指针抬起立即还原；
-  //   3. 高亮优先 CSS Custom Highlight，不可用时退回绝对定位覆盖层（只负责视觉）；
-  //   4. 复制/剪切/删除/Shift+方向键按块内区间精确执行。
-  // 未达阈值前完全放行原生行为，块内选区、输入、工具栏、图片拖拽等既有功能不变。
-  const CROSS_HIGHLIGHT = 'kb-cross-selection'
-  const highlightSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
-
-  /** 覆盖层画高亮：Range.getClientRects() 在跨 editing host 时仍返回全部行矩形，
-   *  不写原生 selection、不依赖 CSS.highlights，Webview/老浏览器同样可见。 */
-  const paintCrossOverlay = (range: Range) => {
-    const host = containerRef.current?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
-    if (!host) return
-    let overlay = crossOverlayRef.current
-    if (!overlay || overlay.parentElement !== host) {
-      overlay = document.createElement('div')
-      overlay.className = 'kb-cross-overlay'
-      host.appendChild(overlay)
-      crossOverlayRef.current = overlay
-    }
-    const base = host.getBoundingClientRect()
-    for (const rect of Array.from(range.getClientRects())) {
-      if (rect.width < 0.5 || rect.height < 0.5) continue
-      const mark = document.createElement('span')
-      mark.className = 'kb-cross-mark'
-      mark.style.left = `${rect.left - base.left + host.scrollLeft}px`
-      mark.style.top = `${rect.top - base.top + host.scrollTop}px`
-      mark.style.width = `${rect.width}px`
-      mark.style.height = `${rect.height}px`
-      overlay.appendChild(mark)
-    }
-  }
-
-  /** 拖拽期临时锁 user-select：阻止浏览器继续按自己的规则改写选区；抬起立即还原，块内拖选不受影响 */
-  const selectLockRef = useRef<{ prev: string; prevTouch: string } | null>(null)
-  const lockNativeSelection = () => {
-    if (selectLockRef.current) return
-    const rootEl = document.documentElement
-    selectLockRef.current = { prev: rootEl.style.userSelect, prevTouch: rootEl.style.webkitUserSelect }
-    rootEl.style.userSelect = 'none'
-    rootEl.style.webkitUserSelect = 'none'
-  }
-  const unlockNativeSelection = () => {
-    const lock = selectLockRef.current
-    if (!lock) return
-    const rootEl = document.documentElement
-    rootEl.style.userSelect = lock.prev
-    rootEl.style.webkitUserSelect = lock.prevTouch
-    selectLockRef.current = null
-  }
-
-  /** 原生选区同步到某个 DOM point（折叠），拖拽结束后光标留在正确位置，不会跳到文末 */
-  const syncNativeCaret = (node: Node | null, offset: number) => {
-    if (!node) return
-    try {
-      const sel = window.getSelection()
-      if (!sel) return
-      const caret = document.createRange()
-      caret.setStart(node, offset)
-      caret.collapse(true)
-      sel.removeAllRanges()
-      sel.addRange(caret)
-    } catch { /* 节点已失效时忽略 */ }
-  }
-
-  /** 高亮属于「自绘选区」，必须有人负责收回：任何重新落光标、原生选区变化、
-   *  文档失焦都必须清掉，否则会出现「鼠标已松手、文字还是蓝底」的残留。
-   *  resetAnchor=false 用于「内部迁移重新落锚点」的场景，保留新锚点不被清空。 */
-  const clearCrossSelection = (resetAnchor = true) => {
-    crossRangeRef.current = null
-    if (resetAnchor) {
-      crossAnchorRef.current = null
-      // 用户放弃选区（点空白/Esc/失焦/剪贴板收尾）：高亮和工具栏必须一起收。
-      // 过去只清高亮，工具栏靠 selectionchange 间接关，WebView 下补发事件缺失时
-      // 就残留成「高亮没了、工具条还悬着」（用户截图现象）。resetAnchor=false 用于
-      // 内部迁移重新落锚点，那类名下一拍会重新定位工具栏，不能在这里清。
-      setToolbar(null)
-    }
-    if (highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
-    const overlay = crossOverlayRef.current
-    if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
-  }
-
-  /** 可编辑内容根（正文 / 图片说明）：聚焦与字符偏移都以它为单位 */
-  const blockEditRoot = (el: HTMLElement): HTMLElement | null =>
-    el.querySelector<HTMLElement>('.kb-be-content, .kb-be-caption') ?? (el.isContentEditable ? el : null)
-
-  /** 参与跨块选区的块根元素（文档顺序，排除浮层与工具条） */
-  const crossBlockEls = (): HTMLElement[] => {
-    const editor = containerRef.current
-    if (!editor) return []
-    return Array.from(editor.querySelectorAll<HTMLElement>('.kb-be-block'))
-      .filter((el) => Boolean(el.dataset.blockId) && !el.closest('.kb-be-slash, .kb-be-popover, .kb-be-toolbar'))
-  }
-
-  /** 块内可见文本节点（顺序与 Range.toString() 的字符流一致） */
-  const blockTextNodes = (root: Node): Text[] => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    const nodes: Text[] = []
-    let node = walker.nextNode()
-    while (node) {
-      const parent = node.parentElement
-      if (!parent || !parent.closest('button, select, textarea, .kb-be-popover, .kb-be-toolbar')) nodes.push(node as Text)
-      node = walker.nextNode()
-    }
-    return nodes
-  }
-
-  const blockTextLength = (root: Node): number => blockTextNodes(root).reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0)
-
-  /** 块内字符偏移 → DOM point */
-  const blockPointAt = (root: Node, offset: number): { node: Node; offset: number } => {
-    const nodes = blockTextNodes(root)
-    if (!nodes.length) return { node: root, offset: 0 }
-    let remaining = Math.max(0, offset)
-    for (const textNode of nodes) {
-      const length = textNode.textContent?.length ?? 0
-      if (remaining <= length) return { node: textNode, offset: remaining }
-      remaining -= length
-    }
-    const last = nodes[nodes.length - 1]
-    return { node: last, offset: last.textContent?.length ?? 0 }
-  }
-
-  /** 文本节点内按 x 二分字符偏移（字符宽度不等也能精确命中，不依赖 caretRangeFromPoint） */
-  const offsetAtClientX = (node: Text, x: number): number => {
-    const length = node.textContent?.length ?? 0
-    if (!length) return 0
-    let low = 0
-    let high = length
-    while (low < high) {
-      const mid = (low + high) >> 1
-      const probe = document.createRange()
-      probe.setStart(node, mid)
-      probe.setEnd(node, Math.min(length, mid + 1))
-      const rect = probe.getBoundingClientRect()
-      if (!rect.width) { low = mid + 1; continue }
-      if (x > rect.left + rect.width / 2) low = mid + 1
-      else high = mid
-    }
-    return low
-  }
-
-  /** 元素内文本按视觉行合并后的行矩形 */
-  const lineRectsOf = (root: Node): DOMRect[] => {
-    const probe = document.createRange()
-    probe.selectNodeContents(root)
-    const lines: DOMRect[] = []
-    for (const rect of Array.from(probe.getClientRects())) {
-      if (rect.height < 2) continue
-      const last = lines[lines.length - 1]
-      if (last && Math.abs(last.top - rect.top) < Math.max(3, rect.height * 0.4)) {
-        const top = Math.min(last.top, rect.top)
-        const left = Math.min(last.left, rect.left)
-        const right = Math.max(last.right, rect.right)
-        const bottom = Math.max(last.bottom, rect.bottom)
-        lines[lines.length - 1] = new DOMRect(left, top, right - left, bottom - top)
-      } else {
-        lines.push(rect)
-      }
-    }
-    return lines
-  }
-
-  /** 块的纵向可点范围：空块用 padding 撑出，保证空白行也能落点 */
-  const blockBand = (el: HTMLElement): { top: number; bottom: number } => {
-    const root = blockEditRoot(el)
-    const lines = root ? lineRectsOf(root) : []
-    if (lines.length) return { top: lines[0].top, bottom: Math.max(lines[lines.length - 1].bottom, lines[0].top + 4) }
-    const rect = el.getBoundingClientRect()
-    return { top: rect.top, bottom: Math.max(rect.bottom, rect.top + 8) }
-  }
-
-  /** 块内「行 + 列」几何 → 字符偏移。
-   *  行顺序用文本行判定（上一行末尾 / 下一行开头稳定），列定位再看该行内全部行盒
-   *  （含链接、行内码、公式等原子元素），避免落在它们缝隙时误判为行首。 */
-  const offsetInBlock = (el: HTMLElement, x: number, y: number): number => {
-    const root = blockEditRoot(el)
-    if (!root) return 0
-    const lines = lineRectsOf(root)
-    const nodes = blockTextNodes(root)
-    const total = nodes.reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0)
-    if (!lines.length || !nodes.length) return 0
-    const first = lines[0]
-    const last = lines[lines.length - 1]
-
-    let target = first
-    if (y <= first.top + first.height * 0.5) target = first
-    else if (y >= last.top + last.height * 0.5) target = last
-    else target = lines.find((line) => y >= line.top && y <= line.bottom + 1)
-      ?? lines.reduce((best, line) => Math.abs((line.top + line.bottom) / 2 - y) < Math.abs((best.top + best.bottom) / 2 - y) ? line : best, first)
-
-    // 行内所有行盒（文本 + 原子行内元素），列升序；每项带上「该盒之前的字符数」
-    type LineBox = { left: number; right: number; from: number; node?: Text }
-    const boxes: LineBox[] = []
-    let running = 0
-    for (const node of nodes) {
-      const from = running
-      const probe = document.createRange()
-      probe.selectNodeContents(node)
-      for (const rect of Array.from(probe.getClientRects())) {
-        if (rect.height < 2 || Math.abs(rect.top - target.top) >= Math.max(3, target.height * 0.6)) continue
-        boxes.push({ left: rect.left, right: rect.right, from, node })
-      }
-      running += node.textContent?.length ?? 0
-    }
-    // 原子行内元素（无文本后代的元素）补齐缝隙位置的落点
-    const atomWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
-    for (let atom = atomWalker.nextNode(); atom; atom = atomWalker.nextNode()) {
-      const element = atom as HTMLElement
-      if (element === root || element.querySelector('*') || element.closest('button, select, textarea')) continue
-      const rect = element.getBoundingClientRect()
-      if (rect.width < 1 || rect.height < 2 || Math.abs(rect.top - target.top) >= Math.max(3, target.height * 0.6)) continue
-      const probe = document.createRange()
-      probe.selectNodeContents(root)
-      probe.setEnd(element, 0)
-      boxes.push({ left: rect.left, right: rect.right, from: probe.toString().length })
-    }
-    const lineBoxes = boxes.filter((box) => Math.abs((box.left + box.right) / 2 - x) < 4 || box.left - 4 <= x)
-    if (!lineBoxes.length && x < Math.min(...boxes.map((box) => box.left), first.left)) {
-      // 第 0 行左侧空白处 → 块首
-      if (target === first) return 0
-    }
-    if (target === last && x > Math.max(...boxes.map((box) => box.right), last.right)) return total
-    if (target === first && x < Math.min(...boxes.map((box) => box.left), first.left)) return 0
-
-    boxes.sort((a, b) => a.left - b.left)
-    for (let i = 0; i < boxes.length; i += 1) {
-      const box = boxes[i]
-      if (x < box.left) return box.from
-      if (x <= box.right) {
-        if (box.node) return box.from + offsetAtClientX(box.node, x)
-        // 原子元素：前半 → 元素前，后半 → 元素后（该元素无文本节点，直接按块总长收尾）
-        return x < (box.left + box.right) / 2 ? box.from : total
-      }
-    }
-    return total
-  }
-
-  /** 坐标 → 选区端点 */
-  const pointAtCoords = (x: number, y: number): CrossPoint | null => {
-    const els = crossBlockEls()
-    if (!els.length) return null
-    const bands = els.map((el) => ({ el, ...blockBand(el), id: el.dataset.blockId ?? '' }))
-    if (y <= bands[0].top) return { blockId: bands[0].id, offset: 0 }
-    const lastBand = bands[bands.length - 1]
-    if (y >= lastBand.bottom) {
-      const root = blockEditRoot(lastBand.el)
-      return { blockId: lastBand.id, offset: root ? blockTextLength(root) : 0 }
-    }
-    let band = bands.find((item) => y >= item.top && y <= item.bottom)
-    if (!band) {
-      // 落在块间空隙：靠近下一块 → 下一块开头，否则上一块末尾
-      for (let i = 0; i < bands.length - 1; i += 1) {
-        if (y > bands[i].bottom && y < bands[i + 1].top) {
-          const nextRoot = blockEditRoot(bands[i + 1].el)
-          const nextLines = nextRoot ? lineRectsOf(nextRoot) : []
-          const nearNext = nextLines.length ? y > (bands[i].bottom + nextLines[0].top) / 2 : false
-          if (nearNext) return { blockId: bands[i + 1].id, offset: 0 }
-          const prevRoot = blockEditRoot(bands[i].el)
-          return { blockId: bands[i].id, offset: prevRoot ? blockTextLength(prevRoot) : 0 }
-        }
-      }
-      band = bands.reduce((best, item) => Math.abs((item.top + item.bottom) / 2 - y) < Math.abs((best.top + best.bottom) / 2 - y) ? item : best, bands[0])
-    }
-    const root = blockEditRoot(band.el)
-    if (!root) return { blockId: band.id, offset: 0 }
-    return { blockId: band.id, offset: offsetInBlock(band.el, x, y) }
-  }
-
-  /** 文档序比较 */
-  const comparePoints = (a: CrossPoint, b: CrossPoint): number => {
-    if (a.blockId === b.blockId) return a.offset - b.offset
-    const els = crossBlockEls()
-    const ia = els.findIndex((el) => el.dataset.blockId === a.blockId)
-    const ib = els.findIndex((el) => el.dataset.blockId === b.blockId)
-    return ia - ib
-  }
-
-  /** 端点区间 → 每块一段 Range（视觉、复制、删除共用同一份分段结果）。
-   *  段间只以「块边界」为分隔：起点段取 [from.offset, 段尾]、中间段取整段、终点段取 [段首, to.offset]，
-   *  绝不插入空格或其他字符来连接选区，也不改动原块的换行与排版。 */
-  const rangeSegments = (from: CrossPoint, to: CrossPoint): Range[] => {
-    const els = crossBlockEls()
-    const fromIndex = els.findIndex((el) => el.dataset.blockId === from.blockId)
-    const toIndex = els.findIndex((el) => el.dataset.blockId === to.blockId)
-    if (fromIndex < 0 || toIndex < 0) return []
-    const segments: Range[] = []
-    for (let i = fromIndex; i <= toIndex; i += 1) {
-      const el = els[i]
-      const root = blockEditRoot(el)
-      if (!root) continue
-      const startOffset = i === fromIndex ? from.offset : 0
-      const endOffset = i === toIndex ? to.offset : blockTextLength(root)
-      if (startOffset > endOffset) continue
-      const start = blockPointAt(root, startOffset)
-      const end = blockPointAt(root, endOffset)
-      try {
-        const range = document.createRange()
-        range.setStart(start.node, start.offset)
-        range.setEnd(end.node, end.offset)
-        segments.push(range)
-      } catch { /* 跳过异常块 */ }
-    }
-    return segments
-  }
-
-  /** 覆盖层绘制：必须按「块内子 Range」画。
-   *  跨 editing host 的 Range 会多返回一个覆盖整段的外框矩形（跨块包围盒），
-   *  直接用它画高亮会在块间多出一条色带，所以每段先在所在块内重新收窄。 */
-  const paintSegmentsOverlay = (segments: Range[]) => {
-    segments.forEach((segment) => {
-      const startEl = (segment.startContainer.nodeType === 1 ? segment.startContainer as HTMLElement : segment.startContainer.parentElement)
-      const blockEl = startEl?.closest<HTMLElement>('.kb-be-block')
-      const root = blockEl ? blockEditRoot(blockEl) : null
-      if (!root) { paintCrossOverlay(segment); return }
-      const local = document.createRange()
-      local.selectNodeContents(root)
-      try {
-        local.setStart(segment.startContainer, segment.startOffset)
-        local.setEnd(segment.endContainer, segment.endOffset)
-      } catch {
-        paintCrossOverlay(segment)
-        return
-      }
-      paintCrossOverlay(local)
-    })
-  }
-
-  /** 呈现选区：高亮（Highlight / 覆盖层）+ 原生 caret 同步到焦点端；撤销拖拽后光标不跳文末。
-   *  keepToolbar=true 用于 Cmd+A 这类「仅靠键盘就能出工具栏」的路径（原生全选本来会弹工具栏），
-   *  拖拽过程中则必须关掉，否则鼠标一路拖一路重算工具栏。 */
-  const applyCrossSelection = (from: CrossPoint, to: CrossPoint, keepToolbar = false) => {
-    const segments = rangeSegments(from, to)
-    if (!segments.length) { clearCrossSelection(); return }
-    // 只有真正包含字符的段才画高亮：空段落块 / 端点落在块边界产生的零长段不应被涂色，
-    // 否则会出现「靠空白/空格把几段连起来」的视觉误导。复制仍用完整 segments 保留空行语义。
-    const paintSegments = segments.filter((segment) => segment.toString().length > 0)
-    crossRangeRef.current = { from, to }
-    if (highlightSupported) {
-      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...paintSegments))
-      const overlay = crossOverlayRef.current
-      if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
-    } else {
-      const host = containerRef.current?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
-      if (host) {
-        let overlay = crossOverlayRef.current
-        if (!overlay || overlay.parentElement !== host) {
-          overlay = document.createElement('div')
-          overlay.className = 'kb-cross-overlay'
-          host.appendChild(overlay)
-          crossOverlayRef.current = overlay
-        }
-        overlay.textContent = ''
-        paintSegmentsOverlay(paintSegments)
-      }
-    }
-    // 原生选区折叠到焦点端：输入、撤销、输入法都有正确基线；视觉仍由高亮呈现。
-    // 这次折叠会补发 selectionchange，跳过它，否则刚画好的高亮会被当成「用户放弃选区」清掉。
-    const tail = segments[segments.length - 1]
-    suppressSelectionChange()
-    syncNativeCaret(tail.endContainer, tail.endOffset)
-    if (keepToolbar) {
-      // 自绘选区不开原生选区，工具栏那条 selectionchange 监听不会触发，这里直接定位：
-      // 取首个有字段的首行做定位基准，效果与原生全选一致。
-      // 必须延到下一拍：紧跟着的折叠会补发 selectionchange，那个监听会把 toolbar 置空。
-      const first = paintSegments[0] ?? segments[0]
-      const firstRect = first.getBoundingClientRect()
-      const anchorBlockId = from.blockId
-      window.setTimeout(() => {
-        if (!crossRangeRef.current) return
-        setToolbar({
-          blockId: anchorBlockId,
-          left: Math.max(240, Math.min(firstRect.left + firstRect.width / 2, window.innerWidth - 240)),
-          top: Math.max(48, firstRect.top - 6),
-        })
-      }, 0)
-    } else {
-      setToolbar(null)
-    }
-  }
-
-  /** 跨块选区是否真的覆盖了字符（逐块字符串不都为空） */
-  const crossHasContent = (from: CrossPoint, to: CrossPoint): boolean =>
-    rangeSegments(from, to).some((range) => range.toString().length > 0)
-
-  /** 块内 Shift+方向键是否即将越出当前块（越界后原生就选不动了，必须提前接管） */
-  const willLeaveBlock = (snap: { from: CrossPoint; to: CrossPoint }, key: string): boolean => {
-    const els = crossBlockEls()
-    const index = els.findIndex((el) => el.dataset.blockId === snap.to.blockId)
-    if (index < 0) return false
-    const root = blockEditRoot(els[index])
-    if (!root) return false
-    const total = blockTextLength(root)
-    // 永远看「焦点端」：正向选区焦点在 to，反向在 from（adoptNativeSelection 已归一化为正向，
-    // 但用户可能用 Shift+Left 反向选中，故两端都判）
-    if (key === 'ArrowRight') return Math.max(snap.from.offset, snap.to.offset) >= total
-    if (key === 'ArrowLeft') return Math.max(snap.from.offset, snap.to.offset) <= 0
-    return key === 'ArrowDown' ? index < els.length - 1 : index > 0
-  }
-
-  /** DOM point（某块内）→ 块内字符偏移 */
-  const nativeOffsetIn = (root: HTMLElement, node: Node, offset: number): number => {
-    let total = 0
-    const nodes = blockTextNodes(root)
-    for (const textNode of nodes) {
-      if (textNode === node) return total + Math.min(offset, textNode.textContent?.length ?? 0)
-      if (textNode.contains(node)) {
-        // 落点在节点边界（元素节点）时，按该节点之前的文本长度计
-        return total
-      }
-      total += textNode.textContent?.length ?? 0
-    }
-    return node === root ? Math.min(offset, total) : total
-  }
-
-  /** 原生选区（可能在单块内）→ 跨块选区端点；取不到时返回 null */
-  const adoptNativeSelection = (): { from: CrossPoint; to: CrossPoint } | null => {
-    const native = window.getSelection()
-    if (!native || !native.rangeCount || native.isCollapsed) return null
-    const range = native.getRangeAt(0)
-    const blockOf = (node: Node): HTMLElement | null => {
-      const el = node.nodeType === 1 ? (node as HTMLElement) : node.parentElement
-      return el?.closest<HTMLElement>('.kb-be-block') ?? null
-    }
-    const startBlock = blockOf(range.startContainer)
-    const endBlock = blockOf(range.endContainer)
-    const startRoot = startBlock ? blockEditRoot(startBlock) : null
-    const endRoot = endBlock ? blockEditRoot(endBlock) : null
-    if (!startBlock?.dataset.blockId || !endBlock?.dataset.blockId || !startRoot || !endRoot) return null
-    const from: CrossPoint = { blockId: startBlock.dataset.blockId, offset: nativeOffsetIn(startRoot, range.startContainer, range.startOffset) }
-    const to: CrossPoint = { blockId: endBlock.dataset.blockId, offset: nativeOffsetIn(endRoot, range.endContainer, range.endOffset) }
-    const ordered = comparePoints(from, to) <= 0 ? { from, to } : { from: to, to: from }
-    crossRangeRef.current = ordered
-    crossAnchorRef.current = ordered.from
-    crossForwardRef.current = true
-    return ordered
-  }
-
-  /** 跨块删除：逐块 deleteContents 后对受影响块派发 input 走既有落盘链路。
-   *  返回删除后光标应停的位置（原选区起点对应的 DOM point），供调用方落光标。 */
-  const deleteCrossSelection = (): { node: Node; offset: number } | null => {
-    const current = crossRangeRef.current
-    if (!current) return null
-    const segments = rangeSegments(current.from, current.to)
-    if (!segments.length) { clearCrossSelection(); return null }
-    const roots = new Set<HTMLElement>()
-    segments.forEach((range) => {
-      const holder = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement
-      const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
-      const root = blockEl ? blockEditRoot(blockEl) : null
-      if (root) roots.add(root)
-    })
-    // 先记住起点（删除会让原节点失效），起点块在删除后是空的话要重新定位到块首位
-    const startRange = segments[0]
-    let caret: { node: Node; offset: number } | null = null
-    try { caret = { node: startRange.startContainer, offset: startRange.startOffset } } catch { caret = null }
-    // 从后往前删：前序删除不会让后续节点的偏移失效
-    ;[...segments].reverse().forEach((range) => {
-      try { range.deleteContents() } catch { /* 节点已失效，忽略 */ }
-    })
-    roots.forEach((root) => root.dispatchEvent(new Event('input', { bubbles: true })))
-    // 删除后原起点节点可能已脱离文档，改用端点重新取一次
-    const fromEl = crossBlockEls().find((el) => el.dataset.blockId === current.from.blockId)
-    const fromRoot = fromEl ? blockEditRoot(fromEl) : null
-    const safeCaret = caret && caret.node.isConnected && fromRoot?.contains(caret.node)
-      ? caret
-      : fromRoot ? blockPointAt(fromRoot, current.from.offset) : null
-    clearCrossSelection()
-    return safeCaret
-  }
-
-  /** 跨段选区「数据层原子删除/替换」：直接在 blocks 数组上一次性重建，全程只 commit 一次。
-   *  与 deleteCrossSelection（逐块 DOM deleteContents + input 落盘）相比，解决三个痛点：
-   *   ① 全选后粘贴/剪切残留一堆空块——真正删除被完全覆盖的中间块；
-   *   ② 撤销碎片化——逐块 input 会产生多条历史，这里一次 commit = 一次撤销；
-   *   ③ 光标定位——返回块 id + 文本偏移，重渲染后精确落回起点。
-   *  crossRangeRef 的 from/to 已按文档序排好（applyCrossSelection 排序）。
-   *  insertText 非空时把多行粘贴合并进同一次提交（首行落起点块，其余为独立新块，末行接 tail）。 */
-  const crossEditAtomic = (insertText: string | null): { blockId: string; offset: number } | null => {
-    const current = crossRangeRef.current
-    if (!current) return null
-    const all = blocksRef.current
-    const fromIdx = all.findIndex((b) => b.id === current.from.blockId)
-    const toIdx = all.findIndex((b) => b.id === current.to.blockId)
-    if (fromIdx < 0 || toIdx < 0) return null
-    const lo = Math.min(fromIdx, toIdx), hi = Math.max(fromIdx, toIdx)
-    const els = crossBlockEls()
-    const loEl = els.find((el) => el.dataset.blockId === all[lo].id)
-    const hiEl = els.find((el) => el.dataset.blockId === all[hi].id)
-    const loRoot = loEl ? blockEditRoot(loEl) : null
-    const hiRoot = hiEl ? blockEditRoot(hiEl) : null
-    if (!loRoot || !hiRoot) return null
-
-    /** 块根 [a,b) 区间的 html + text（cloneContents，不动原 DOM） */
-    const slice = (root: HTMLElement, a: number, b: number) => {
-      const pa = blockPointAt(root, a)
-      const pb = blockPointAt(root, b)
-      const range = document.createRange()
-      range.setStart(pa.node, pa.offset)
-      range.setEnd(pb.node, pb.offset)
-      const holder = document.createElement('div')
-      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
-      return { html: cleanDecoratedHtml(holder), text: range.toString() }
-    }
-    const loLen = blockTextLength(loRoot)
-    const hiLen = blockTextLength(hiRoot)
-    // 文档序：起点在 lo 块、终点在 hi 块（from/to 已排序，lo=from 块）
-    const head = slice(loRoot, 0, Math.min(current.from.offset, loLen))
-    const tail = lo === hi
-      ? slice(loRoot, Math.min(current.to.offset, loLen), loLen)
-      : slice(hiRoot, Math.min(current.to.offset, hiLen), hiLen)
-
-    const anchor = all[lo]
-    const endBlock = all[hi]
-    const same = lo === hi
-    const lines = insertText === null ? [] : pasteLines(insertText)
-    const hasInsert = insertText !== null
-    const rest = lines.slice(1)
-    const firstLine = lines[0] ?? ''
-    // 「视觉空白」判定：纯空格 / &nbsp; 段落也算空，避免截图中那种大片空白段落剪切后残留一整块空格。
-    const isBlank = (s: string) => s.trim().length === 0
-
-    // 语义（与旧逐块删除一致，但真正删掉被覆盖的中间块、不留空块）：
-    //   head 留起点块、tail 留终点块，各自独立，绝不合并（保留原有段落结构）；
-    //   同块选区时 head+tail 合并回该块；
-    //   中间块（lo+1..hi-1）一律删除。
-    // 粘贴：首行接 head 块，其余行作为新块插在起点块之后；tail 始终留在终点块。
-    const headFinalHtml = head.html + (hasInsert ? escapeHtml(firstLine) : '')
-    const headFinalText = head.text + (hasInsert ? firstLine : '')
-    // 纯删除时，被选区覆盖到边界的块只要「剩余内容为空」就整块删除（剪干净，不留空块/空格块）：
-    //   - 终点块：tail 为空（全选或从段中拖到段尾）→ 删除
-    //   - 起点块：head 为空（从段首拖到段中）→ 删除，光标落到删除区间之后紧邻的保留块
-    //   - 粘贴时起点块必留（首行落进去），终点块仅在 tail 非空时留
-    const headKept = hasInsert || same || !isBlank(head.text)
-    const keepTail = same || !isBlank(tail.text)
-
-    const next: DocBlock[] = []
-    for (let i = 0; i < all.length; i += 1) {
-      const b = all[i]
-      if (i > lo && i < hi) continue // 中间块删除
-      if (b.id === anchor.id) {
-        if (headKept) {
-          next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
-          if (hasInsert && rest.length) {
-            rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
-          }
-        }
-        continue
-      }
-      if (!same && b.id === endBlock.id) {
-        if (keepTail) next.push({ ...endBlock, html: tail.html, text: tail.text })
-        continue
-      }
-      next.push(b)
-    }
-    // 至少留一个块；若起点块被删，光标落到删除区间之后紧邻的保留块（否则新建空块）
-    let focusId = anchor.id
-    let focusOffset = headFinalText.length
-    if (!headKept) {
-      const anchorIndex = next.findIndex((b) => b.id === anchor.id)
-      const after = next[anchorIndex >= 0 ? anchorIndex : Math.max(0, Math.min(lo, next.length - 1))]
-      if (after) { focusId = after.id; focusOffset = 0 }
-      else { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
-    }
-    if (!next.length) { const empty = makeBlock('text', '', ''); next.push(empty); focusId = empty.id; focusOffset = 0 }
-    if (hasInsert && rest.length) {
-      const lastAdded = next[next.findIndex((b) => b.id === anchor.id) + rest.length]
-      if (lastAdded) { focusId = lastAdded.id; focusOffset = rest[rest.length - 1].length }
-    }
-    commit(next)
-    clearCrossSelection()
-    return { blockId: focusId, offset: focusOffset }
-  }
-
-  /** 供复制/剪切使用的「有效段」：与 rangeSegments 一致，但只裁掉端点落在「非空块边界」
-   *  而产生的首尾零长段（Shift+点击块尾/块首会得到「\n段落二…\n段」那种首尾空行）。
-   *  关键：选区中间的真正空段落（块本身无文字）必须保留为空串，join 后形成空行，
-   *  否则「段落一 / 空段 / 段落三」复制会退化成「段落一\n段落三」，粘贴时空段落丢失。
-   *  判定依据：段文本为空 且 该块本身有内容 且 端点正落在块尾/块首 → 边界零长段，裁掉；
-   *  空段落块（blockTextLength===0）无论端点在哪都保留，因为是用户有意留白。 */
-  const crossCopySegments = (): Range[] => {
-    const current = crossRangeRef.current
-    if (!current) return []
-    const els = crossBlockEls()
-    const segments = rangeSegments(current.from, current.to)
-    if (segments.length <= 1) return segments
-    const fromEl = els.find((el) => el.dataset.blockId === current.from.blockId)
-    const toEl = els.find((el) => el.dataset.blockId === current.to.blockId)
-    const fromRoot = fromEl ? blockEditRoot(fromEl) : null
-    const toRoot = toEl ? blockEditRoot(toEl) : null
-    const fromLen = fromRoot ? blockTextLength(fromRoot) : 0
-    const toLen = toRoot ? blockTextLength(toRoot) : 0
-    const out = [...segments]
-    // 起点落在非空块尾 → 首段零长，裁掉（纯空格/全角空格也按视觉空白处理）
-    if (out[0].toString().trim() === '' && fromLen > 0 && current.from.offset >= fromLen) out.shift()
-    // 终点落在非空块首 → 尾段零长，裁掉
-    if (out.length > 1 && out[out.length - 1].toString().trim() === '' && toLen > 0 && current.to.offset <= 0) out.pop()
-    return out
-  }
-
-  /** 全文字符流：所有块的文本节点串联，供 Ctrl+A / Shift+方向键按字符推进 */
-  const crossTextNodes = (): Text[] => {
-    const nodes: Text[] = []
-    crossBlockEls().forEach((el) => {
-      const root = blockEditRoot(el)
-      if (root) nodes.push(...blockTextNodes(root))
-    })
-    return nodes
-  }
-
-  const crossOffsetOf = (nodes: Text[], node: Node, offset: number): number => {
-    let total = 0
-    for (const textNode of nodes) {
-      if (textNode === node) return total + Math.min(offset, textNode.textContent?.length ?? 0)
-      total += textNode.textContent?.length ?? 0
-    }
-    return total
-  }
-
-  const crossPointAtOffset = (nodes: Text[], target: number): { node: Node; offset: number } => {
-    let remaining = target
-    for (const textNode of nodes) {
-      const length = textNode.textContent?.length ?? 0
-      if (remaining <= length) return { node: textNode, offset: Math.max(0, remaining) }
-      remaining -= length
-    }
-    const lastNode = nodes[nodes.length - 1]
-    return lastNode ? { node: lastNode, offset: lastNode.textContent?.length ?? 0 } : { node: containerRef.current!, offset: 0 }
-  }
-
-  /** 选区端点在全文中的字符偏移 */
-  const globalOffsetOf = (nodes: Text[], point: CrossPoint): number => {
-    const el = crossBlockEls().find((item) => item.dataset.blockId === point.blockId)
-    const root = el ? blockEditRoot(el) : null
-    if (!root) return 0
-    const domPoint = blockPointAt(root, point.offset)
-    return crossOffsetOf(nodes, domPoint.node, domPoint.offset)
-  }
-
-  /** 全文字符偏移 → 选区端点 */
-  const pointFromGlobal = (nodes: Text[], target: number): CrossPoint | null => {
-    const domPoint = crossPointAtOffset(nodes, target)
-    const holder = domPoint.node instanceof HTMLElement ? domPoint.node : domPoint.node.parentElement
-    const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
-    if (!blockEl?.dataset.blockId) return null
-    const root = blockEditRoot(blockEl)
-    if (!root) return null
-    return { blockId: blockEl.dataset.blockId, offset: crossOffsetOf(blockTextNodes(root), domPoint.node, domPoint.offset) }
-  }
-
-  useEffect(() => {
-    const editor = containerRef.current
-    if (!editor) return
-
-    /** 只有「格式化选区」的浮层/工具栏才允许点击后保留跨段选区。
-     *  过去把 button/input/textarea/a 全部豁免：点击标题输入框、大纲按钮、侧栏控件时
-     *  选区被错误保留；WorkBuddy WebView 又常常不补发 selectionchange，于是高亮永久残留
-     *  （用户截图现象）。普通控件点击一律视为「放弃选区」，交给下面的清除路径。 */
-    const crossKeepSelection = (target: HTMLElement | null) =>
-      Boolean(target?.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-color-panel, .kb-be-style-menu, .kb-be-slash, .kb-be-mention-menu, .kb-be-attach-modal, .be-lightbox, .kb-be-image-grip, .kb-inline-img-grip'))
-    /** pending = 已按下未超阈值（放行原生）；dragging = 已接管跨块选区 */
-    let dragState: 'idle' | 'pending' | 'dragging' = 'idle'
-    let downX = 0
-    let downY = 0
-    /** Shift+点击在 mousedown 里已定稿选区，后续 mouseup 不再做零宽清理 */
-    let shiftSettled = false
-    const DRAG_THRESHOLD = 3
-
-    /** 自绘选区存在时，原生选区被自己折叠后浏览器还会补发一次 selectionchange，
-     *  必须跳过这一次，否则 Shift+点击/拖拽刚定稿的高亮会被立刻误清。 */
-    let nativeCollapsed = true
-
-    const endDrag = () => {
-      if (dragState === 'dragging') unlockNativeSelection()
-      dragState = 'idle'
-    }
-
-    /** 上一次普通按下时点击点是否与当前锚点一致：一致才允许浏览器按原生方式重置选区，
-     *  否则（锚点来自上一次点击/Shift 点击）必须自己接管，不然 Shift+点击会退化成「块内全选」 */
-    let anchorFromClick = false
-
-    const onDown = (event: MouseEvent) => {
-      if (event.button !== 0) return
-      // 新的一次左键按下：右键菜单已结束，解除临时锁，恢复正常选区语义
-      contextMenuHoldRef.current = false
-      const target = event.target as HTMLElement | null
-      if (crossKeepSelection(target)) { endDrag(); return }
-      const hit = target?.closest('.kb-be-block') as HTMLElement | null
-      const point = hit?.dataset.blockId && editor.contains(hit)
-        ? pointAtCoords(event.clientX, event.clientY) ?? { blockId: hit.dataset.blockId, offset: 0 }
-        : null
-
-      // 点在任何块之外（段落间留白、编辑器下方空白、标题区、文档外）：浏览器会收走焦点与选区，
-      // 自绘高亮必须同步收回，否则会留下「鼠标已松手、文字还蓝着」的残留。
-      if (!point) {
-        if (crossRangeRef.current || crossAnchorRef.current) clearCrossSelection()
-        endDrag()
-        return
-      }
-
-      if (event.shiftKey) {
-        // Shift+点击：跨块由这里接管（原生无法跨 editing host）；块内仍放行浏览器原生扩展
-        const anchor = crossAnchorRef.current
-        if (!anchor || anchor.blockId === point.blockId) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (comparePoints(anchor, point) === 0) { clearCrossSelection(); return }
-        applyCrossSelection(comparePoints(anchor, point) < 0 ? anchor : point, comparePoints(anchor, point) < 0 ? point : anchor)
-        // 选区已由这里定稿，后续 mouseup 不要再判零宽
-        shiftSettled = true
-        endDrag()
-        return
-      }
-
-      const sameAsAnchor = Boolean(crossAnchorRef.current && comparePoints(crossAnchorRef.current, point) === 0)
-      if (anchorFromClick && sameAsAnchor && !crossRangeRef.current) {
-        // 连续两次点同一位置：让浏览器自行处理（只重置锚点）
-        downX = event.clientX
-        downY = event.clientY
-        dragState = 'pending'
-        return
-      }
-
-      // 普通按下：清掉上一段跨块选区并重设锚点；块内拖选先让浏览器原生处理
-      if (crossRangeRef.current) suppressSelectionChange()
-      clearCrossSelection()
-      crossAnchorRef.current = point
-      anchorFromClick = true
-      downX = event.clientX
-      downY = event.clientY
-      dragState = 'pending'
-    }
-
-    const onMove = (event: MouseEvent) => {
-      if (dragState === 'idle') return
-      if (!(event.buttons & 1)) { endDrag(); return }
-      const anchor = crossAnchorRef.current
-      if (!anchor) return
-      const point = pointAtCoords(event.clientX, event.clientY)
-      if (!point) return
-      if (dragState === 'pending') {
-        if (Math.abs(event.clientX - downX) < DRAG_THRESHOLD && Math.abs(event.clientY - downY) < DRAG_THRESHOLD) return
-        // 纯块内拖选继续交给浏览器，只有跨块才接管
-        if (point.blockId === anchor.blockId) return
-        dragState = 'dragging'
-        lockNativeSelection()
-      }
-      if (point.blockId === anchor.blockId) {
-        // 退回锚点块内：交给浏览器原生扩展，同时撤掉自定义高亮与锁，避免视觉重复
-        if (crossRangeRef.current) clearCrossSelection()
-        unlockNativeSelection()
-        dragState = 'pending'
-        return
-      }
-      if (comparePoints(anchor, point) === 0) { clearCrossSelection(); return }
-      event.preventDefault()
-      applyCrossSelection(comparePoints(anchor, point) < 0 ? anchor : point, comparePoints(anchor, point) < 0 ? point : anchor)
-    }
-
-    const onUp = () => {
-      // 拖拽/Shift 点击落在跨块零宽位置（相邻块缝隙）不算选区：清掉，避免空高亮残留
-      const current = crossRangeRef.current
-      if (!shiftSettled && current && !crossHasContent(current.from, current.to)) clearCrossSelection()
-      shiftSettled = false
-      endDrag()
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const inEditor = Boolean(target && editor.contains(target))
-      // Ctrl/Cmd+C：保留高亮直到 onCopy 的收尾逻辑处理（部分浏览器会先派发 mousedown 类焦点变更）
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
-        && event.key.toLowerCase() === 'c' && crossRangeRef.current) {
-        suppressSelectionChange()
-      }
-      // Ctrl/Cmd+A：编辑器内全选（跨块）。原生只能选中当前 editing host 中的一块。
-      // 只看按键落点不够：点击标题后按键目标是标题 input，但仍应全选整篇正文。
-      // 判定依据是「焦点是否还在文档画布内」（标题、正文、工具条同属一个画布）。
-      const canvas = editor.closest<HTMLElement>('.fw-doc-canvas, .kb-immersive-page') ?? editor
-      const active = document.activeElement as HTMLElement | null
-      const focusInDoc = Boolean(active && (canvas.contains(active) || editor.contains(active)))
-      const nativeInEditor = (() => {
-        const sel = window.getSelection()
-        if (!sel || !sel.rangeCount) return false
-        return editor.contains(sel.getRangeAt(0).commonAncestorContainer)
-      })()
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.shiftKey
-        && (inEditor || focusInDoc || Boolean(crossRangeRef.current) || nativeInEditor)) {
-        // 全选必须接管原生：否则 Cmd+A 只会选中聚焦块，且原生选区与自绘高亮会互相打架
-        event.preventDefault()
-        const nodes = crossTextNodes()
-        if (!nodes.length) return
-        const allBlocks = crossBlockEls()
-        const firstTextBlock = allBlocks.find((el) => {
-          const root = blockEditRoot(el)
-          return root ? blockTextNodes(root).length > 0 : false
-        })
-        // 末端必须落在最后一个「有文字」的块末尾：末尾的空行块没有文本节点，不能拿它当端点
-        const lastTextBlock = allBlocks.slice().reverse().find((el) => {
-          const root = blockEditRoot(el)
-          return root ? blockTextNodes(root).length > 0 : false
-        })
-        if (!firstTextBlock?.dataset.blockId || !lastTextBlock?.dataset.blockId) return
-        const fromPoint: CrossPoint = { blockId: firstTextBlock.dataset.blockId, offset: 0 }
-        const toRoot = blockEditRoot(lastTextBlock)!
-        const toPoint: CrossPoint = { blockId: lastTextBlock.dataset.blockId, offset: blockTextLength(toRoot) }
-        applyCrossSelection(fromPoint, toPoint, true)
-        return
-      }
-
-      // Shift+方向键：块内选区完全放行原生（更快、无重绘延迟）；只有选区真正跨块、
-      // 或下一步就会越界时才接管，且原生选区仍在时以它为准，避免用旧值把选区拽回上一次位置。
-      let current = crossRangeRef.current
-      const arrowKey = /^Arrow(Left|Right|Up|Down)$/.test(event.key)
-      if (inEditor && event.shiftKey && arrowKey) {
-        const native = window.getSelection()
-        const nativeSnap = native && native.rangeCount && !native.isCollapsed ? adoptNativeSelection() : null
-        if (nativeSnap) {
-          const sameBlock = nativeSnap.from.blockId === nativeSnap.to.blockId
-          if (sameBlock && !willLeaveBlock(nativeSnap, event.key)) {
-            // 块内：交还浏览器，同时撤掉上一次的自定义高亮
-            if (crossRangeRef.current) clearCrossSelection()
-            return
-          }
-          current = nativeSnap
-        } else if (native?.rangeCount && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-          // 折叠光标时按一次 Shift+↓/↑ 就该跨到下一段（Word 行为）：
-          // 过去要等原生先选中当前段、第二次按键才接管，用户感觉「跨段慢一拍」。
-          const range = native.getRangeAt(0)
-          const holder = range.startContainer.nodeType === 1 ? range.startContainer as HTMLElement : range.startContainer.parentElement
-          const blk = holder?.closest<HTMLElement>('.kb-be-block')
-          const root = blk ? blockEditRoot(blk) : null
-          if (blk?.dataset.blockId && root) {
-            const offset = nativeOffsetIn(root, range.startContainer, range.startOffset)
-            const snap: { from: CrossPoint; to: CrossPoint } = {
-              from: { blockId: blk.dataset.blockId, offset },
-              to: { blockId: blk.dataset.blockId, offset },
-            }
-            if (willLeaveBlock(snap, event.key)) {
-              // 已有跨段选区时沿用原锚点继续扩展，不能把折叠的焦点 caret 当成新锚点，
-              // 否则连续 Shift+↓ 会退化成「一次只选一段」。
-              if (!crossRangeRef.current) {
-                crossAnchorRef.current = snap.from
-                crossForwardRef.current = true
-              }
-              current = crossRangeRef.current ?? snap
-            }
-          }
-        }
-      }
-      if (!current) return
-      if (event.key === 'Escape') { clearCrossSelection(); return }
-      // Tab / Shift+Tab：焦点导航键，用户明确要移开当前选区。焦点可能仍落在编辑器内
-      // （下一块/工具条），focusin 兜底会因 editor.contains 放行，必须在 keydown 直接清，
-      // 不依赖 WebView 常常缺失的 selectionchange 补发。
-      if (event.key === 'Tab') { clearCrossSelection(); return }
-      // 跨块选区存在时直接打字：自绘选区下原生选区被折叠到焦点端，
-      // 若不接管，字符会插到末尾块而选区内容原样保留（「全选后打字没反应/内容没被替换」）。
-      // 这里先删选区并把光标落到起点，再让浏览器在正确位置插入字符。
-      // 只拦「会写入字符」的按键：排除修饰键组合（复制/粘贴/撤销/切块等）、功能键、
-      // 导航键与输入法组合态（isComposing 时浏览器用 beforeinput 插入，不在此列）。
-      const isTypingKey = !event.metaKey && !event.ctrlKey && !event.altKey
-        && !event.isComposing && event.key.length === 1
-        && !/[\x00-\x1f]/.test(event.key)
-      if (isTypingKey && current.from.blockId !== current.to.blockId) {
-        const caret = deleteCrossSelection()
-        if (caret) {
-          suppressSelectionChange()
-          syncNativeCaret(caret.node, caret.offset)
-          const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
-          focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
-        }
-        return
-      }
-      // 无 Shift 的方向键 / Home / End：用户明确要「把光标挪走」，跨块高亮必须让位，
-      // 否则会出现「鼠标早松手了，文字还蓝着」。放行原生移动光标，只撤画。
-      // 注意 ⌘/Ctrl + 方向键（跳到段首/段尾/文首/文末）同样是移动光标，也必须撤画，
-      // 否则选区被原生折叠掉、自绘高亮却留在原地 —— 这正是「取消不掉」的根源之一。
-      const movesCaret = !event.shiftKey && !event.altKey
-        && (/^Arrow(Left|Right|Up|Down)$/.test(event.key) || event.key === 'Home' || event.key === 'End'
-          || event.key === 'PageUp' || event.key === 'PageDown')
-      if (movesCaret) { clearCrossSelection(); return }
-      // 跨块选区内的回车/退格/删除：整体删除，避免只在焦点块生效。
-      // 块内选区不在此列——否则图片/代码/文档引用等特殊块的删除快捷键会被这里吞掉。
-      const spansBlocks = current.from.blockId !== current.to.blockId
-      if ((event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Delete') && spansBlocks) {
-        event.preventDefault()
-        event.stopPropagation()
-        const caret = deleteCrossSelection()
-        // 与剪切保持一致：删完整段后光标留在原起点，接着打字不会跑到别处
-        if (caret) { suppressSelectionChange(); syncNativeCaret(caret.node, caret.offset) }
-        return
-      }
-      if (!event.shiftKey) return
-      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-      const vertical = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-      if (!step && !vertical) return
-      const nodes = crossTextNodes()
-      if (!nodes.length) return
-      event.preventDefault()
-      event.stopPropagation()
-      const anchorPoint = crossAnchorRef.current ?? (crossForwardRef.current ? current.from : current.to)
-      const focusPoint = crossForwardRef.current ? current.to : current.from
-
-      if (vertical) {
-        // 上下移动：按当前焦点行的左边界落到相邻块对应位置
-        const fromEl = crossBlockEls().find((item) => item.dataset.blockId === focusPoint.blockId)
-        const root = fromEl ? blockEditRoot(fromEl) : null
-        const nextEl = (vertical > 0 ? fromEl?.nextElementSibling : fromEl?.previousElementSibling) as HTMLElement | null
-        const nextRoot = nextEl ? blockEditRoot(nextEl) : null
-        if (root && nextEl?.dataset.blockId && nextRoot) {
-          const domPoint = blockPointAt(root, focusPoint.offset)
-          const probe = document.createRange()
-          probe.setStart(domPoint.node, domPoint.offset)
-          const caret = probe.getBoundingClientRect()
-          const nextLines = lineRectsOf(nextRoot)
-          const targetY = nextLines.length
-            ? (vertical > 0 ? nextLines[0].top + nextLines[0].height / 2 : nextLines[nextLines.length - 1].top + nextLines[nextLines.length - 1].height / 2)
-            : nextRoot.getBoundingClientRect().top + 8
-          const nextPoint: CrossPoint = {
-            blockId: nextEl.dataset.blockId,
-            offset: offsetInBlock(nextEl, caret.left || nextRoot.getBoundingClientRect().left, targetY),
-          }
-          crossForwardRef.current = true
-          const ordered = comparePoints(anchorPoint, nextPoint) < 0 ? [anchorPoint, nextPoint] as const : [nextPoint, anchorPoint] as const
-          applyCrossSelection(ordered[0], ordered[1])
-          return
-        }
-      }
-
-      const total = nodes.reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0)
-      const focusOffset = Math.max(0, Math.min(total, globalOffsetOf(nodes, focusPoint) + (step || vertical)))
-      const nextPoint = pointFromGlobal(nodes, focusOffset)
-      if (!nextPoint) return
-      crossForwardRef.current = true
-      const ordered = comparePoints(anchorPoint, nextPoint) < 0 ? [anchorPoint, nextPoint] as const : [nextPoint, anchorPoint] as const
-      if (ordered[0].blockId === ordered[1].blockId && ordered[0].offset === ordered[1].offset) { clearCrossSelection(); return }
-      applyCrossSelection(ordered[0], ordered[1])
-    }
-
-    /** 原子删除/粘贴后 DOM 已按新 blocks 重渲染，下一帧按块 id + 文本偏移精确落光标 */
-    const focusCrossCaret = (caret: { blockId: string; offset: number }) => {
-      suppressSelectionChange()
-      requestAnimationFrame(() => {
-        const el = getBlockEl(containerRef.current, caret.blockId)
-        if (!el?.isContentEditable) return
-        el.focus({ preventScroll: true })
-        setCaretAtTextOffset(el, caret.offset)
-      })
-    }
-
-    const onCopy = (event: ClipboardEvent) => {
-      const current = crossRangeRef.current
-      if (!current) return
-      // 菜单动作已触发，解除右键临时锁；后续 selectionchange 恢复正常语义
-      contextMenuHoldRef.current = false
-      // 文本必须在 DOM 被改动前取：剪切时浏览器会先执行原生删除再派发 cut，
-      // 此时 rangeSegments 可能已被改空（Chrome 实测：input 先到、cut 后到）。
-      const segmentsBefore = crossCopySegments()
-      const text = segmentsBefore.map((range) => range.toString()).join('\n')
-      event.preventDefault()
-      event.clipboardData?.setData('text/plain', text)
-      // 同时写入富文本：跨段选中的加粗/斜体/颜色/链接等格式复制到编辑器外（Word/网页）
-      // 不应丢失。每段用 <div> 包裹对应一个段落块；打上 data-kb-cross 标记，
-      // 粘贴回本编辑器时识别为「内部跨段复制」，仍走纯文本拆块，避免整段挤进一个块。
-      try {
-        const holder = document.createElement('div')
-        segmentsBefore.forEach((segment) => {
-          const part = document.createElement('div')
-          part.setAttribute('data-kb-cross', '1')
-          part.appendChild(segment.cloneContents())
-          holder.appendChild(part)
-        })
-        event.clipboardData?.setData('text/html', holder.innerHTML)
-      } catch { /* 富文本写入失败不影响纯文本复制 */ }
-      if (event.type === 'cut') {
-        // 数据层原子删除：整段一次 commit（撤销一步到位），真正删掉被覆盖的块、不留空块，
-        // 光标精确落回起点。event.preventDefault() 已在上方调用，浏览器不会重复删。
-        const caret = crossEditAtomic(null)
-        if (caret) focusCrossCaret(caret)
-        return
-      }
-      // 复制完即收尾：与浏览器原生「复制后释放选区」的行为一致。
-      // 自绘高亮不随剪贴板操作消失，用户会看到鼠标早已松开却还蓝着一片。
-      clearCrossSelection()
-      suppressSelectionChange()
-      const tail = segmentsBefore[segmentsBefore.length - 1]
-      if (tail) syncNativeCaret(tail.endContainer, tail.endOffset)
-    }
-
-    /** 跨块选区存在时粘贴：先整体删除选区，再把光标留在起点，走统一的纯文本粘贴路径。
-     *  不接管的话浏览器会把文本插到折叠的原生光标处，旧内容和旧高亮都还在。 */
-    const onPaste = (event: ClipboardEvent) => {
-      if (!crossRangeRef.current) return
-      contextMenuHoldRef.current = false
-      // 先取到可落地内容再删选区：过去先 deleteCrossSelection() 再判 text，
-      // 当剪贴板只有 text/html（无 text/plain）时选区被删、内容却没粘上，造成内容丢失。
-      const clipboard = event.clipboardData
-      let text = clipboard?.getData('text/plain') ?? ''
-      // 富文本兜底：从 text/html 提取纯文本，保证「复制富文本→跨段粘贴」也有内容可落地
-      if (!text) {
-        const html = clipboard?.getData('text/html') ?? ''
-        if (html) {
-          const holder = document.createElement('div')
-          holder.innerHTML = html
-          text = holder.innerText ?? holder.textContent ?? ''
-        }
-      }
-      // 只有图片等无可粘贴文本：不拦、不删选区，交回浏览器/块内 onPaste 处理
-      if (!text) return
-      event.preventDefault()
-      event.stopPropagation()
-      // 删除选区 + 插入多行文本在同一次 commit 完成：不留空块、撤销一步到位、光标落末行末尾
-      const caret = crossEditAtomic(text)
-      if (caret) focusCrossCaret(caret)
-    }
-
-    /** 跨块选区存在时直接打字：中文/输入法/语音等只派发 beforeinput（没有 keydown），
-     *  原生选区被折叠到焦点端会把字符插到末尾块而选区内容原样保留。
-     *  在捕获阶段先删选区、把光标落到起点，再放行浏览器在正确位置插入。
-     *  只处理字符插入类；删除/换行/粘贴分别由 keydown 与 onPaste 接管，避免重复。 */
-    const onBeforeInput = (event: InputEvent) => {
-      const current = crossRangeRef.current
-      if (!current || current.from.blockId === current.to.blockId) return
-      if (!event.inputType.startsWith('insert')) return
-      if (event.inputType === 'insertFromPaste' || event.inputType === 'insertParagraph'
-        || event.inputType === 'insertLineBreak') return
-      const caret = deleteCrossSelection()
-      if (caret) {
-        suppressSelectionChange()
-        syncNativeCaret(caret.node, caret.offset)
-        const focusEl = caret.node.nodeType === 1 ? caret.node as HTMLElement : caret.node.parentElement
-        focusEl?.closest<HTMLElement>('.kb-be-content, .kb-be-caption')?.focus({ preventScroll: true })
-      }
-    }
-
-    // 覆盖层随滚动容器同步：Range 的屏幕坐标会变，容器坐标需重新换算。
-    // 判定规则：滚动后选区若完全移出可视区，说明用户已经在翻别的内容，高亮收回；
-    // 选区仍在视口内（哪怕只露一部分）则保留并重绘——纯滚动不该取消用户的选择。
-    // 不用 sel.isCollapsed 作判据：自绘跨块选区时原生选区本来就是折叠的（caret 被 syncNativeCaret 收在焦点端）。
-    const scrollHost = editor.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll')
-    const onScroll = () => {
-      const current = crossRangeRef.current
-      if (!current) return
-      const segments = rangeSegments(current.from, current.to)
-      if (!segments.length) { clearCrossSelection(); return }
-      const viewport = scrollHost?.getBoundingClientRect()
-      const visible = !viewport || segments.some((segment) => {
-        const rect = segment.getBoundingClientRect()
-        return rect.bottom > viewport.top + 2 && rect.top < viewport.bottom - 2
-      })
-      if (!visible) { clearCrossSelection(); return }
-      if (highlightSupported) return
-      const overlay = crossOverlayRef.current
-      if (overlay) overlay.textContent = ''
-      paintSegmentsOverlay(segments.filter((segment) => segment.toString().length > 0))
-    }
-
-    /** 跨块选区由自绘高亮表达，原生选区始终是折叠的。所以「同一次会话里原生选区从折叠
-     *  变成非折叠」只可能是用户自己在块内重新选了字 —— 此时旧高亮必须让位。
-     *  拖拽/Shift 点击则会先把原生选区折叠，不会触发这条。 */
-    const onSelectionChange = () => {
-      if (takeSelectionChangeSuppression()) { nativeCollapsed = true; return }
-      const sel = window.getSelection()
-      if (!sel) return
-      const collapsed = sel.isCollapsed || sel.rangeCount === 0
-      if (!crossRangeRef.current) { nativeCollapsed = collapsed; return }
-      // 右键系统菜单期间浏览器重建原生选区：不允许它清掉跨段选区，否则菜单复制/剪切失效
-      if (contextMenuHoldRef.current) { nativeCollapsed = collapsed; return }
-      if (dragState !== 'idle' || shiftSettled) { nativeCollapsed = collapsed; return }
-      if (collapsed) { clearCrossSelection(); nativeCollapsed = true; return }
-      const resumed = nativeCollapsed
-      nativeCollapsed = false
-      if (!resumed) return
-      const range = sel.getRangeAt(0)
-      if (!containerRef.current?.contains(range.commonAncestorContainer)) { clearCrossSelection(); return }
-      clearCrossSelection(false)
-    }
-
-    /** 兜底②：窗口失焦（切 tab、点到 iframe）时收回，回来不会看到旧高亮。
-     *  右键系统菜单同样会触发 blur，但此时必须保住跨段选区供菜单复制/剪切使用。 */
-    const onWindowBlur = () => { if (crossRangeRef.current && !contextMenuHoldRef.current) clearCrossSelection() }
-
-    /** 右键：若已有跨段选区，临时锁住它，让随后菜单触发的 copy/cut/paste 命中整段选区。
-     *  捕获阶段先于浏览器重建原生选区，且只在选区有效时加锁；普通块内右键不受影响。 */
-    let contextMenuToken = 0
-    const onContextMenu = () => {
-      if (!crossRangeRef.current) return
-      contextMenuHoldRef.current = true
-      const token = ++contextMenuToken
-      // 菜单被 Esc 取消（没有 copy/cut/paste 也没左键）时，锁会一直留着。
-      // 过去只把锁置 false、保留选区，于是高亮永久残留（用户截图现象）。
-      // 这次右键之后若 1.5s 内没有任何解锁动作（copy/paste/左键），说明菜单被取消，
-      // 主动收回选区与工具栏。token 保证多次右键时旧超时不会误清新选区。
-      window.setTimeout(() => {
-        if (token !== contextMenuToken) return
-        if (!contextMenuHoldRef.current) return // 期间已有 copy/paste/左键，交由它们收尾
-        contextMenuHoldRef.current = false
-        if (crossRangeRef.current) clearCrossSelection()
-      }, 1500)
-    }
-
-    /** 兜底③：点击/触摸/聚焦编辑器之外的任何区域时取消选中。
-     *  onDown 只挂在编辑器内，点外面根本不触发；自绘选区建立时原生选区已被折叠，
-     *  WebView 下点击外面不会再补发 selectionchange，于是高亮/选中态永久残留（用户截图现象）。
-     *  过去这里把 button/input/a 也豁免，点标题输入框/大纲按钮时选区被错误保留 → 残留。
-     *  现在统一规则：只有格式化浮层/工具栏内点击才保留选区；编辑器内交给 onDown；
-     *  其余（含标题输入框、大纲、侧栏、普通按钮）一律取消。
-     *  同时监听 pointerdown/touchstart/focusin，覆盖 iPad 触摸与键盘 Tab 聚焦路径：
-     *  这些事件不依赖 selectionchange，Webview 下也能可靠收回高亮。 */
-    const abandonSelection = (target: HTMLElement | null) => {
-      if (crossKeepSelection(target)) return
-      if (target && editor.contains(target)) return
-      // 无条件清：即使 ref 已空，也要擦掉可能残留的覆盖层/CSS Highlight/工具栏
-      clearCrossSelection()
-    }
-    const onDocDown = (event: MouseEvent) => {
-      if (event.button !== 0) return
-      abandonSelection(event.target as HTMLElement | null)
-    }
-    const onDocTouch = (event: TouchEvent) => abandonSelection(event.target as HTMLElement | null)
-    const onDocFocus = (event: FocusEvent) => abandonSelection(event.target as HTMLElement | null)
-
-    editor.addEventListener('mousedown', onDown, true)
-    document.addEventListener('mousedown', onDocDown, true)
-    document.addEventListener('touchstart', onDocTouch, true)
-    document.addEventListener('focusin', onDocFocus, true)
-    editor.addEventListener('contextmenu', onContextMenu, true)
-    document.addEventListener('mousemove', onMove, true)
-    document.addEventListener('mouseup', onUp, true)
-    document.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('beforeinput', onBeforeInput, true)
-    document.addEventListener('copy', onCopy, true)
-    document.addEventListener('cut', onCopy, true)
-    document.addEventListener('paste', onPaste, true)
-    document.addEventListener('selectionchange', onSelectionChange)
-    window.addEventListener('blur', onWindowBlur)
-    scrollHost?.addEventListener('scroll', onScroll, true)
-    return () => {
-      editor.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('mousedown', onDocDown, true)
-      document.removeEventListener('touchstart', onDocTouch, true)
-      document.removeEventListener('focusin', onDocFocus, true)
-      document.removeEventListener('mousemove', onMove, true)
-      document.removeEventListener('mouseup', onUp, true)
-      document.removeEventListener('keydown', onKeyDown, true)
-      document.removeEventListener('beforeinput', onBeforeInput, true)
-      document.removeEventListener('copy', onCopy, true)
-      document.removeEventListener('cut', onCopy, true)
-      document.removeEventListener('paste', onPaste, true)
-      document.removeEventListener('selectionchange', onSelectionChange)
-      window.removeEventListener('blur', onWindowBlur)
-      scrollHost?.removeEventListener('scroll', onScroll, true)
-      unlockNativeSelection()
-      clearCrossSelection()
-    }
-  }, [])
 
   const deleteBlock = (id: string) => {
     const index = blocksRef.current.findIndex((block) => block.id === id)
@@ -3362,8 +2116,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   /** 打开链接弹层：锁住当前选区快照，输入 URL / 显示文字期间不再被其他 selectionchange 覆盖 */
   const openLinkPopover = (left: number, top: number) => {
-    const current = crossRangeRef.current
-    // 必须在聚焦输入框之前复制：聚焦引发的 selectionchange 会清空 crossRangeRef
+    const current = crossSelection()
+    // 必须在聚焦输入框之前复制：聚焦引发的 selectionchange 会收起引擎选区
     linkCrossRef.current = current ? { from: { ...current.from }, to: { ...current.to } } : null
     const snapshot = readSelectionSnapshot()
     if (snapshot) selectionRef.current = snapshot
@@ -3388,9 +2142,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
    *  焦点所在的那一块；所以逐段「把原生选区临时挪进该块 → 执行命令 → 立即同步回 block.html」。
    *  执行完再重建高亮：加粗会让文本节点被 <b> 包裹，原 Range 失效。 */
   const execFormatAcross = (command: string, value?: string): boolean => {
-    const current = crossRangeRef.current
+    const current = crossSelection()
     if (!current) return false
-    const segments = rangeSegments(current.from, current.to)
+    const segments = rangeSegmentsOf(current.from, current.to)
     if (!segments.length) { clearCrossSelection(); return true }
     const selection = window.getSelection()
     if (!selection) return true
@@ -3414,7 +2168,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!touched.length) return true
     // DOM 已被改写，旧端点偏移会漂移；重新按块的可见文本长度收敛后再呈现
     const clampPoint = (point: CrossPoint): CrossPoint => {
-      const el = crossBlockEls().find((node) => node.dataset.blockId === point.blockId)
+      const el = crossBlockEls(containerRef.current).find((node) => node.dataset.blockId === point.blockId)
       const root = el ? blockEditRoot(el) : null
       return root ? { blockId: point.blockId, offset: Math.min(point.offset, blockTextLength(root)) } : point
     }
@@ -3427,7 +2181,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const execFormat = (command: string, value?: string) => {
     // 跨块自绘选区优先：此时原生选区是折叠的，restoreSelection 取不到快照，命令会空跑
-    if (crossRangeRef.current) {
+    if (crossSelection()) {
       execFormatAcross(command, value)
       rememberSelection()
       return
@@ -3482,9 +2236,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   const clearFormat = () => {
     // 跨块自绘选区：逐块清，清完整体重建高亮（extract/insert 会让原 Range 失效）
-    const current = crossRangeRef.current
+    const current = crossSelection()
     if (current) {
-      const segments = rangeSegments(current.from, current.to)
+      const segments = rangeSegmentsOf(current.from, current.to)
       segments.forEach((segment) => {
         const blockEl = (segment.startContainer.nodeType === 1
           ? segment.startContainer as HTMLElement
@@ -3500,7 +2254,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         clearFormatInBlock(root, segment, null)
         updateBlock(blockId, { ...typePatch, align: undefined, html: cleanDecoratedHtml(root), text: root.innerText })
       })
-      const el = crossBlockEls().find((node) => node.dataset.blockId === current.from.blockId)
+      const el = crossBlockEls(containerRef.current).find((node) => node.dataset.blockId === current.from.blockId)
       const root = el ? blockEditRoot(el) : null
       const from = root ? { blockId: current.from.blockId, offset: Math.min(current.from.offset, blockTextLength(root)) } : current.from
       suppressSelectionChange()
@@ -3583,11 +2337,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
     // 跨块自绘选区：原生选区是折叠的，走下面的单块快照会把链接插到末尾块，选中文字纹丝不动。
     // 按 rangeSegments 逐块把选中文字替换成真实 <a>，再重建高亮。
-    const current = linkCrossRef.current ?? (crossRangeRef.current
-      ? { from: { ...crossRangeRef.current.from }, to: { ...crossRangeRef.current.to } }
+    const liveSpan = crossSelection()
+    const current = linkCrossRef.current ?? (liveSpan
+      ? { from: { ...liveSpan.from }, to: { ...liveSpan.to } }
       : null)
     if (current) {
-      const segments = rangeSegments(current.from, current.to)
+      const segments = rangeSegmentsOf(current.from, current.to)
       const touched: string[] = []
       segments.forEach((segment) => {
         const blockEl = (segment.startContainer.nodeType === Node.ELEMENT_NODE
