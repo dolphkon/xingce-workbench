@@ -34,6 +34,7 @@ const SCRIPTS = [
   'e2e-cross-ops-boundaries.mjs',
   'e2e-cross-wordlike.mjs',
   'e2e-selection-unified.mjs',
+  'e2e-selection-wordlike-fixes.mjs',
   'e2e-clipboard-selection.mjs',
   'e2e-contextmenu-selection.mjs',
   'e2e-multiselect-residual.mjs',

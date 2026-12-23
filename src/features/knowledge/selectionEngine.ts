@@ -81,16 +81,61 @@ export function blockPointAt(root: Node, offset: number): { node: Node; offset: 
   return { node: last, offset: last.textContent?.length ?? 0 }
 }
 
-/** DOM point → 块内字符偏移 */
+/** DOM point → 块内字符偏移（兼容 Text 节点与元素节点/子节点索引） */
 export function offsetOfDomPoint(root: HTMLElement, node: Node, offset: number): number {
-  let total = 0
   const nodes = blockTextNodes(root)
+  if (!nodes.length) return 0
+  let range: Range
+  try {
+    range = document.createRange()
+    range.setStart(root, 0)
+    range.setEnd(node, offset)
+  } catch { return 0 }
+  let total = 0
   for (const textNode of nodes) {
-    if (textNode === node) return total + Math.min(offset, textNode.textContent?.length ?? 0)
-    if (textNode.contains(node)) return total
-    total += textNode.textContent?.length ?? 0
+    const len = textNode.textContent?.length ?? 0
+    if (!len) continue
+    try {
+      // comparePoint 返回 1 表示该点位于 (root,0)→(node,offset) 区间之后
+      if (range.comparePoint(textNode, 0) > 0) break
+      if (range.comparePoint(textNode, len) <= 0) { total += len; continue }
+    } catch { break }
+    // 终点落在该文本节点内部：仅当 node 本身为文本节点时 offset 才是字符偏移
+    if (node === textNode) total += Math.max(0, Math.min(offset, len))
+    break
   }
-  return node === root ? Math.min(offset, total) : total
+  return total
+}
+
+/** 合并重叠/相邻行盒：嵌套行内元素（加粗/链接/代码）会让 Range.getClientRects() 返回重复矩形，
+ *  半透明覆盖层叠画会形成深浅色块；按行合并成互不重叠的连续区间，保证视觉与 ::selection 同色。 */
+function mergeOverlayRects(rects: DOMRect[]): Array<{ left: number; top: number; width: number; height: number }> {
+  const groups: DOMRect[][] = []
+  for (const rect of rects.slice().sort((a, b) => a.top - b.top || a.left - b.left)) {
+    const ref = groups.find((g) => {
+      const head = g[0]
+      const overlap = Math.min(head.bottom, rect.bottom) - Math.max(head.top, rect.top)
+      return overlap >= Math.min(head.bottom - head.top, rect.bottom - rect.top) * 0.5
+    })
+    if (ref) ref.push(rect)
+    else groups.push([rect])
+  }
+  const out: Array<{ left: number; top: number; width: number; height: number }> = []
+  for (const group of groups) {
+    let cur: { left: number; right: number; top: number; bottom: number } | null = null
+    for (const r of group.sort((a, b) => a.left - b.left)) {
+      if (cur && r.left <= cur.right + 1) {
+        cur.right = Math.max(cur.right, r.right)
+        cur.top = Math.min(cur.top, r.top)
+        cur.bottom = Math.max(cur.bottom, r.bottom)
+      } else {
+        if (cur) out.push({ left: cur.left, top: cur.top, width: cur.right - cur.left, height: cur.bottom - cur.top })
+        cur = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+      }
+    }
+    if (cur) out.push({ left: cur.left, top: cur.top, width: cur.right - cur.left, height: cur.bottom - cur.top })
+  }
+  return out
 }
 
 /** 文档序比较（不存在于当前 DOM 时按 -1 处理） */
@@ -392,7 +437,7 @@ export class SelectionEngine {
     on(document, 'cut', (e) => this.onCopy(e), true)
     on(document, 'paste', (e) => this.onPaste(e), true)
     on(document, 'selectionchange', () => this.onSelectionChange())
-    onWin('blur', () => { if (this.state && !this.contextMenuHold) this.clear() })
+    onWin('blur', () => { if ((this.state || !window.getSelection()?.isCollapsed) && !this.contextMenuHold) this.clear({ collapseNative: true }) })
     on(editor, 'contextmenu', () => this.onContextMenu(), true)
     if (scrollHost) {
       on(scrollHost, 'scroll', () => this.onScroll(scrollHost), true)
@@ -409,7 +454,7 @@ export class SelectionEngine {
         if (target.closest('.kb-be-block')) return
         if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
         if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
-        if (this.hasSelection() || !window.getSelection()?.isCollapsed) { this.clear(); return }
+        if (this.hasSelection() || !window.getSelection()?.isCollapsed) { this.clear({ collapseNative: true }); return }
         event.preventDefault()
         this.cb.onBlankAreaClick()
       }
@@ -545,6 +590,7 @@ export class SelectionEngine {
     }
     overlay.textContent = ''
     const base = host.getBoundingClientRect()
+    const rects: DOMRect[] = []
     for (const segment of segments) {
       const holder = segment.startContainer.nodeType === 1
         ? segment.startContainer as HTMLElement : segment.startContainer.parentElement
@@ -561,14 +607,17 @@ export class SelectionEngine {
       const source = editRoot ? local : segment
       for (const rect of Array.from(source.getClientRects())) {
         if (rect.width < 0.5 || rect.height < 0.5) continue
-        const mark = document.createElement('span')
-        mark.className = 'kb-cross-mark'
-        mark.style.left = `${rect.left - base.left + host.scrollLeft}px`
-        mark.style.top = `${rect.top - base.top + host.scrollTop}px`
-        mark.style.width = `${rect.width}px`
-        mark.style.height = `${rect.height}px`
-        overlay.appendChild(mark)
+        rects.push(rect)
       }
+    }
+    for (const rect of mergeOverlayRects(rects)) {
+      const mark = document.createElement('span')
+      mark.className = 'kb-cross-mark'
+      mark.style.left = `${rect.left - base.left + host.scrollLeft}px`
+      mark.style.top = `${rect.top - base.top + host.scrollTop}px`
+      mark.style.width = `${rect.width}px`
+      mark.style.height = `${rect.height}px`
+      overlay.appendChild(mark)
     }
   }
   private clearOverlay() {
@@ -641,7 +690,7 @@ export class SelectionEngine {
     this.setSelection(from, to, { keepToolbar })
   }
 
-  clear(opts: { caretAt?: DocPoint } = {}) {
+  clear(opts: { caretAt?: DocPoint; collapseNative?: boolean } = {}) {
     const focus = opts.caretAt ?? this.state?.focus
     this.state = null
     this.expectedDocPoint = null
@@ -650,7 +699,19 @@ export class SelectionEngine {
     this.cb.onToolbar(null)
     this.cb.onSelectionSnapshot(null)
     if (opts.caretAt) this.collapseNative(opts.caretAt)
-    else if (focus) this.expectedDocPoint = null // 原生光标已由浏览器/折叠逻辑落在焦点端，不强行挪动
+    else if (opts.collapseNative) {
+      // 块内选区由浏览器原生 Range 表达：Esc/失焦/点外部时必须主动折叠，
+      // 否则 clear() 只收起引擎高亮而原生蓝底仍残留、随后输入会误替换整段。
+      const native = window.getSelection()
+      if (native?.rangeCount && !native.isCollapsed) {
+        const target = focus ?? caretPoint(this.cb.getContainer())
+        if (target) this.collapseNative(target)
+        else {
+          try { native.collapseToEnd() } catch { native.removeAllRanges() }
+          this.suppressEcho()
+        }
+      }
+    } else if (focus) this.expectedDocPoint = null // 原生光标已由浏览器/折叠逻辑落在焦点端，不强行挪动
     this.syncLevelHint()
   }
 
@@ -813,17 +874,21 @@ export class SelectionEngine {
     const inEditor = Boolean(event.target && editor.contains(event.target as Node))
     const mod = event.metaKey || event.ctrlKey
     const key = event.key.toLowerCase()
-
-    if (key === 'escape') { if (this.state) this.clear(); return }
-    if (key === 'tab') { if (this.state) this.clear(); return }
-    if (mod && (key === 'c' || key === 'x') && this.hasSelection()) { this.suppressEcho(); return }
-
-    // 全选：整篇文档（起点块首 → 最后一个有文字的块尾，保留末尾固有空块语义）
     const canvas = editor.closest<HTMLElement>('.fw-doc-canvas, .kb-immersive-page') ?? editor
     const active = document.activeElement as HTMLElement | null
     const focusInDoc = Boolean(active && (canvas.contains(active) || editor.contains(active)))
     const native = window.getSelection()
     const nativeInEditor = Boolean(native?.rangeCount && editor.contains(native.getRangeAt(0).commonAncestorContainer))
+
+    if (key === 'escape' || key === 'tab') {
+      if (this.state || (inEditor && nativeInEditor && native && !native.isCollapsed)) {
+        this.clear({ collapseNative: true })
+      }
+      return
+    }
+    if (mod && (key === 'c' || key === 'x') && this.hasSelection()) { this.suppressEcho(); return }
+
+    // 全选：整篇文档（起点块首 → 最后一个有文字的块尾，保留末尾固有空块语义）
     if (mod && key === 'a' && !event.shiftKey && (inEditor || focusInDoc || this.hasSelection() || nativeInEditor)) {
       const els = crossBlockEls(editor)
       const first = els.find((el) => { const root = blockEditRoot(el); return root && blockTextNodes(root).length > 0 })
@@ -1052,18 +1117,18 @@ export class SelectionEngine {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear()
+    this.clear({ collapseNative: true })
   }
   private onDocTouch(event: TouchEvent) {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear()
+    this.clear({ collapseNative: true })
   }
   private onDocFocus(event: FocusEvent) {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear()
+    this.clear({ collapseNative: true })
   }
 }

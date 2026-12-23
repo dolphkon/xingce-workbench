@@ -882,6 +882,8 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 @media (prefers-color-scheme: dark) {
   ::highlight(kb-cross-selection) { background: #6aa9ff66; }
 }
+/* 应用内深色主题走 html[data-theme='dark']，与 ::selection / .kb-cross-mark 使用同一套色值 */
+html[data-theme='dark'] ::highlight(kb-cross-selection) { background: #6aa9ff66; }
 /* 跨行选区深浅不一：块内拖选走原生 ::selection、跨块部分走自定义高亮，过去一种深一种浅。
    三处选中态（原生 selection / 自定义 highlight / 覆盖层 mark）统一同色，视觉完全一致。 */
 .kb-be-editor ::selection, .kb-be-editor *::selection { background: #2f7cf64d; color: inherit; }
