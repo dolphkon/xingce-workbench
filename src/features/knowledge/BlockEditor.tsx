@@ -1436,6 +1436,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const selectionRef = useRef<SelectionSnapshot | null>(null)
   /** 统一选区引擎：全文线性字符坐标 + 单一选区状态；块内与跨块只是同一状态的两种渲染 */
   const engineRef = useRef<SelectionEngine | null>(null)
+  /** 跨块格式命令执行期间：execCommand 触发的 onInput 不再逐块提交历史，统一由 execFormatAcross 一次 commit */
+  const formattingAcrossRef = useRef(false)
   const crossSelection = () => engineRef.current?.span() ?? null
   const clearCrossSelection = (resetAnchor = true) => { void resetAnchor; engineRef.current?.clear() }
   const applyCrossSelection = (from: CrossPoint, to: CrossPoint, keepToolbar = false) =>
@@ -1650,6 +1652,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   }, [styleMenu])
 
   const updateBlock = (id: string, patch: Partial<DocBlock>, mergeKey?: string) => {
+    if (formattingAcrossRef.current) return
     // 仅改 html/text 视为文字编辑，连续输入合并为一条历史；其余（类型/附件/表格等）为结构操作，单独记录
     const keys = Object.keys(patch)
     const textOnly = keys.length > 0 && keys.every((key) => key === 'html' || key === 'text')
@@ -2148,24 +2151,28 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (!segments.length) { clearCrossSelection(); return true }
     const selection = window.getSelection()
     if (!selection) return true
-    const touched: string[] = []
-    segments.forEach((segment) => {
-      const blockEl = (segment.startContainer.nodeType === 1
-        ? segment.startContainer as HTMLElement
-        : segment.startContainer.parentElement)?.closest<HTMLElement>('.kb-be-block')
-      const blockId = blockEl?.dataset.blockId
-      const root = blockEl ? blockEditRoot(blockEl) : null
-      if (!blockId || !root || segment.collapsed) return
-      try {
-        root.focus({ preventScroll: true })
-        selection.removeAllRanges()
-        selection.addRange(segment)
-        document.execCommand(command, false, value)
-        updateBlock(blockId, { html: cleanDecoratedHtml(root), text: root.innerText })
-        touched.push(blockId)
-      } catch { /* 单块失败不影响其他块 */ }
-    })
-    if (!touched.length) return true
+    const patches = new Map<string, Partial<DocBlock>>()
+    formattingAcrossRef.current = true
+    try {
+      segments.forEach((segment) => {
+        const blockEl = (segment.startContainer.nodeType === 1
+          ? segment.startContainer as HTMLElement
+          : segment.startContainer.parentElement)?.closest<HTMLElement>('.kb-be-block')
+        const blockId = blockEl?.dataset.blockId
+        const root = blockEl ? blockEditRoot(blockEl) : null
+        if (!blockId || !root || segment.collapsed) return
+        try {
+          root.focus({ preventScroll: true })
+          selection.removeAllRanges()
+          selection.addRange(segment)
+          document.execCommand(command, false, value)
+          patches.set(blockId, { html: cleanDecoratedHtml(root), text: root.innerText })
+        } catch { /* 单块失败不影响其他块 */ }
+      })
+    } finally { formattingAcrossRef.current = false }
+    if (!patches.size) return true
+    // 一次提交所有块的格式变更，保证一步撤销完整恢复整段跨块格式
+    commit(blocksRef.current.map((b) => patches.has(b.id) ? { ...b, ...patches.get(b.id) } : b))
     // DOM 已被改写，旧端点偏移会漂移；重新按块的可见文本长度收敛后再呈现
     const clampPoint = (point: CrossPoint): CrossPoint => {
       const el = crossBlockEls(containerRef.current).find((node) => node.dataset.blockId === point.blockId)

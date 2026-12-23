@@ -894,6 +894,9 @@ html[data-theme='dark'] .kb-be-editor ::selection, html[data-theme='dark'] .kb-b
 .kb-cross-overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .30); }
 html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .4); }
+/* 仅选中「段落分隔符」时的窄竖条：覆盖层绝对定位，不插入字符、不改变排版 */
+.kb-cross-sep-mark { background: rgba(47, 124, 246, .72); }
+html[data-theme='dark'] .kb-cross-sep-mark { background: rgba(106, 169, 255, .8); }
 .kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
 .kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 4px 0; }
 .kb-be-block + .kb-be-block { margin-top: 3px; }
@@ -904,7 +907,8 @@ html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .4); }
    它们自带 margin 会让段距忽大忽小、行高不一致。统一归零由块级 margin 控制段距，
    行高继承块内容，使每个段落的换行与间距表现一致。 */
 .kb-be-content p, .kb-be-content div, .kb-be-content section { margin: 0; line-height: inherit; font-size: inherit; }
-.kb-be-content > br:first-child, .kb-be-content > br:last-child { display: none; }
+/* 软换行 <br> 必须可见：不隐藏 :first-child/:last-child 的 <br>，
+   否则它同时是唯一元素子节点时会被 display:none，导致光标落在 <br> 之后却输入到它前面。 */
 /* 空块只保留一行光标，不显示任何占位提示；回车留白时不会再出现满屏灰字干扰。 */
 .kb-be-content:empty::before { content: ''; pointer-events: none; }
 .kb-be-content:focus:empty::before { content: ''; pointer-events: none; }

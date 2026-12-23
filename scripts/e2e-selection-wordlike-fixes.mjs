@@ -331,13 +331,140 @@ await reset()
 await drag(await point('b1', 5), await point('b4', 12))
 await page.keyboard.press('Enter'); await page.waitForTimeout(160)
 r.enterBody = await body()
-r.enterOk = r.enterBody[0] === LINES[0].text.slice(0, 5) && r.enterBody[1] === B4.slice(12) && (await native())?.offset === 5
+r.enterCaret = await native()
+r.enterOk = r.enterBody.length === 4 && r.enterBody[0] === LINES[0].text.slice(0, 5)
+  && r.enterBody[1] === B4.slice(12) && r.enterCaret?.offset === 0 && r.enterCaret?.blockId !== 'b1'
+
+// ⑨ 仅选中「段落分隔符」：可见窄竖条（CSS Highlight 与 WebView 覆盖层两条路径）、工具栏、复制、Backspace/Enter
+const sepMarks = () => page.evaluate(() => [...document.querySelectorAll('.kb-cross-sep-mark')].map((m) => ({
+  w: parseFloat(m.style.width), h: parseFloat(m.style.height), bg: getComputedStyle(m).backgroundColor,
+})))
+const selectSeparator = async () => {
+  await page.mouse.click(...Object.values(await point('b1', 0)))
+  await page.keyboard.press('End')
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.waitForTimeout(160)
+}
+await reset()
+await page.evaluate(() => {
+  window.__kbClipHtml = ''
+  document.addEventListener('copy', (e) => { window.__kbClipHtml = e.clipboardData.getData('text/html') }, true)
+})
+await selectSeparator()
+r.sepHl = await hl()
+r.sepMarks = await sepMarks()
+r.sepToolbar = await toolbar()
+r.sepNative = await native()
+r.sepBody = await body()
+await page.keyboard.press('Meta+c'); await page.waitForTimeout(140)
+r.sepClip = await clip()
+r.sepClipHtml = await page.evaluate(() => window.__kbClipHtml)
+r.sepVisualOk = r.sepHl.length > 0 && r.sepHl.every((t) => t === '')
+  && r.sepMarks.length > 0 && r.sepMarks.every((m) => m.w >= 2 && m.w <= 4 && m.h >= 16)
+  && r.sepToolbar === 1 && r.sepNative?.text === '' && r.sepNative?.collapsed
+  && JSON.stringify(r.sepBody) === JSON.stringify(ORIGINAL)
+r.sepCopyOk = r.sepClip === '\n' && /data-kb-cross="1"/.test(r.sepClipHtml)
+// 复制分隔符后粘回：还原为段落分隔（拆成两块）
+await page.mouse.click(...Object.values(await point('b1', 2)))
+await page.keyboard.press('Meta+v'); await page.waitForTimeout(220)
+r.sepPasteBack = await body()
+r.sepPasteBackOk = r.sepPasteBack[0] === LINES[0].text.slice(0, 2)
+  && r.sepPasteBack[1] === LINES[0].text.slice(2) && r.sepPasteBack[2] === LINES[1].text
+
+// Backspace 删除分隔符：合并两块，光标落合并点，一步撤销完整恢复
+await reset()
+await selectSeparator()
+await page.keyboard.press('Backspace'); await page.waitForTimeout(180)
+r.sepBackspaceBody = await body()
+r.sepBackspaceCaret = await native()
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(240)
+r.sepBackspaceUndo = await body()
+r.sepBackspaceOk = r.sepBackspaceBody.length === ORIGINAL.length - 1
+  && r.sepBackspaceBody[0] === LINES[0].text + LINES[1].text
+  && r.sepBackspaceCaret?.blockId === 'b1' && r.sepBackspaceCaret?.offset === LINES[0].text.length
+  && JSON.stringify(r.sepBackspaceUndo) === JSON.stringify(ORIGINAL)
+
+// Enter 在分隔符处插入新段落分隔：不再静默无效，一步撤销完整恢复
+await reset()
+await selectSeparator()
+await page.keyboard.press('Enter'); await page.waitForTimeout(180)
+r.sepEnterBody = await body()
+r.sepEnterCaret = await native()
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(240)
+r.sepEnterUndo = await body()
+r.sepEnterOk = r.sepEnterBody[0] === LINES[0].text && r.sepEnterBody[1] === LINES[1].text
+  && r.sepEnterCaret?.offset === 0 && r.sepEnterCaret?.blockId !== 'b1'
+  && JSON.stringify(r.sepEnterUndo) === JSON.stringify(ORIGINAL)
+
+// WebView 覆盖层路径同样可见（纯分隔符选区）
+await reset({ noHighlight: true })
+await selectSeparator()
+r.sepOverlayMarks = await sepMarks()
+r.sepOverlayToolbar = await toolbar()
+r.sepOverlayOk = r.sepOverlayMarks.length > 0 && r.sepOverlayMarks.every((m) => m.w >= 2 && m.w <= 4 && m.h >= 16) && r.sepOverlayToolbar === 1
+
+// ⑩ 跨段选区上的 Enter / Shift+Enter：段落分隔 vs 软换行 <br>，均一步撤销
+await reset()
+await drag(await point('b1', 5), await point('b4', 12))
+await page.keyboard.press('Enter'); await page.waitForTimeout(180)
+r.enterNewBody = await body()
+r.enterNewCaret = await native()
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(240)
+r.enterNewUndo = await body()
+r.enterNewOk = r.enterNewBody.length === ORIGINAL.length - 2 && r.enterNewBody[0] === LINES[0].text.slice(0, 5)
+  && r.enterNewBody[1] === B4.slice(12) && r.enterNewCaret?.offset === 0 && r.enterNewCaret?.blockId !== 'b1'
+  && JSON.stringify(r.enterNewUndo) === JSON.stringify(ORIGINAL)
+
+await reset()
+await drag(await point('b1', 5), await point('b4', 12))
+await page.keyboard.press('Shift+Enter'); await page.waitForTimeout(180)
+r.softBreakHtml = await page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerHTML))
+await page.keyboard.type('X'); await page.waitForTimeout(160)
+r.softBreakTyped = await page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerHTML))
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(180)
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(240)
+r.softBreakUndo = await body()
+r.softBreakOk = r.softBreakHtml.length === ORIGINAL.length - 3
+  && r.softBreakHtml[0].startsWith('是改革开放<br>同志为核心的党中央')
+  && r.softBreakHtml[0].includes('<span style="font-size:20px">党的 作出中国特色社会主义进入新时代这个重大政治论断。</span>')
+  && r.softBreakTyped[0].startsWith('是改革开放<br>X同志为核心的党中央')
+  && JSON.stringify(r.softBreakUndo) === JSON.stringify(ORIGINAL)
+
+// ⑪ 跨块拖选 / Shift+点击 / Shift+方向键显示浮动工具栏，点击加粗保留选区并可一步撤销
+await reset()
+await drag(await point('b1', 0), await point('b4', 10))
+r.dragToolbar = await toolbar()
+r.dragHlBeforeBold = await hl()
+await page.locator('.kb-be-toolbar button[title^="加粗"]').click()
+await page.waitForTimeout(220)
+r.boldHl = await hl()
+r.boldToolbar = await toolbar()
+r.boldHtml = await page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerHTML))
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(240)
+r.boldUndo = await page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerHTML))
+r.boldOk = r.dragToolbar === 1 && r.dragHlBeforeBold.length > 0 && r.boldHl.length > 0
+  && r.boldToolbar === 1 && /^<b>/.test(r.boldHtml[0]) && /^<b>/.test(r.boldHtml[1])
+  && JSON.stringify(r.boldUndo) === JSON.stringify(LINES.map((l) => l.html))
+
+await reset()
+await page.mouse.click(...Object.values(await point('b1', 3)))
+await shiftClick(await point('b4', 10))
+r.shiftClickToolbar = await toolbar()
+await reset()
+await page.mouse.click(...Object.values(await point('b1', 0)))
+await page.keyboard.down('Shift')
+for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowRight')
+await page.keyboard.up('Shift'); await page.waitForTimeout(140)
+r.shiftArrowToolbar = await toolbar()
+r.toolbarOk = r.shiftClickToolbar === 1 && r.shiftArrowToolbar === 1
 
 r.errors = errors
 console.log(JSON.stringify({ r }, null, 2))
 const ok = errors.length === 0 && r.dragOk && r.overlayOk && r.darkOk && r.cancelOk && r.nativeCancelOk
   && r.elementOk && r.shiftClickOk && r.selectAllOk && r.copyOk && r.pasteOk && r.cutOk
-  && r.typingOk && r.backspaceOk && r.enterOk
+  && r.typingOk && r.backspaceOk && r.enterOk && r.sepVisualOk && r.sepCopyOk && r.sepPasteBackOk
+  && r.sepBackspaceOk && r.sepEnterOk && r.sepOverlayOk && r.enterNewOk && r.softBreakOk
+  && r.boldOk && r.toolbarOk
 console.log(ok ? '\nE2E PASS: Word 式跨段选中与取消选中专项回归全部通过' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)

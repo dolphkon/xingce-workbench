@@ -22,7 +22,7 @@ export type DocSelection = { anchor: DocPoint; focus: DocPoint }
 export type OrderedSpan = { from: DocPoint; to: DocPoint }
 export type ToolbarInfo = { blockId: string; left: number; top: number }
 export type SelectionSnapshot = { blockId: string; start: number; end: number; range: Range | null }
-export type CaretTarget = { blockId: string; offset: number }
+export type CaretTarget = { blockId: string; offset: number; afterBr?: boolean }
 
 export interface SelectionEngineCallbacks {
   getContainer: () => HTMLElement | null
@@ -360,7 +360,13 @@ export function focusAtTextOffset(container: HTMLElement | null, target: CaretTa
     root.focus({ preventScroll: true })
     const point = blockPointAt(root, target.offset)
     const range = document.createRange()
-    range.setStart(point.node, point.offset)
+    if (target.afterBr) {
+      const br = root.querySelector('br')
+      if (br) range.setStartAfter(br)
+      else range.setStart(point.node, point.offset)
+    } else {
+      range.setStart(point.node, point.offset)
+    }
     range.collapse(true)
     const sel = window.getSelection()
     if (!sel) return
@@ -620,6 +626,40 @@ export class SelectionEngine {
       overlay.appendChild(mark)
     }
   }
+  /** 零长段落分隔符选区的可见竖条：按折叠 Range 的插入矩形定位，绝不插入字符或改动排版 */
+  private paintSeparatorMarks(segments: Range[]) {
+    const host = this.scrollHost()
+    if (!host) return
+    let overlay = this.overlay
+    if (!overlay || overlay.parentElement !== host) {
+      overlay = document.createElement('div')
+      overlay.className = 'kb-cross-overlay'
+      host.appendChild(overlay)
+      this.overlay = overlay
+    }
+    overlay.textContent = ''
+    const base = host.getBoundingClientRect()
+    for (const segment of segments) {
+      const holder = segment.startContainer.nodeType === 1
+        ? segment.startContainer as HTMLElement : segment.startContainer.parentElement
+      const blockEl = holder?.closest<HTMLElement>('.kb-be-block')
+      const root = blockEl ? blockEditRoot(blockEl) : null
+      const rect = Array.from(segment.getClientRects()).find((r) => r.height >= 2)
+        ?? (root ? (() => {
+          const r = root.getBoundingClientRect()
+          const height = parseFloat(getComputedStyle(root).lineHeight) || r.height || 22
+          return { left: r.left, top: r.top, height } as DOMRect
+        })() : null)
+      if (!rect) continue
+      const mark = document.createElement('span')
+      mark.className = 'kb-cross-mark kb-cross-sep-mark'
+      mark.style.left = `${rect.left - base.left + host.scrollLeft - 1}px`
+      mark.style.top = `${rect.top - base.top + host.scrollTop}px`
+      mark.style.width = '3px'
+      mark.style.height = `${Math.round(rect.height)}px`
+      overlay.appendChild(mark)
+    }
+  }
   private clearOverlay() {
     if (this.highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
     if (this.overlay) {
@@ -667,26 +707,29 @@ export class SelectionEngine {
     // 跨块：渲染高亮 + 原生光标收在焦点端
     const segments = rangeSegments(container, span.from, span.to)
     const painted = segments.filter((segment) => segment.toString().length > 0)
+    const pureSeparators = painted.length === 0
     if (this.highlightSupported) {
-      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...painted))
-      if (this.overlay) { this.overlay.remove(); this.overlay = null }
+      // 零长段落分隔符无法被 ::highlight 直接着色，因此除登记 Highlight 状态外，
+      // 两条渲染路径都补画绝对定位的窄竖条，保证纯分隔符选区可见。
+      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...(pureSeparators ? segments : painted)))
+      if (pureSeparators) this.paintSeparatorMarks(segments)
+      else if (this.overlay) { this.overlay.remove(); this.overlay = null }
+    } else if (pureSeparators) {
+      this.paintSeparatorMarks(segments)
     } else {
       this.paintOverlay(painted)
     }
     this.cb.onSelectionSnapshot(null)
     if (!opts.adopt) this.collapseNative(f)
-    if (opts.keepToolbar) {
-      const first = painted[0] ?? segments[0]
-      const rect = first?.getBoundingClientRect()
-      if (rect) this.positionToolbar(rect, span.from.blockId)
-    } else {
-      this.cb.onToolbar(null)
-    }
+    const first = painted[0] ?? segments[0]
+    const rect = first?.getBoundingClientRect()
+    if (rect && opts.keepToolbar !== false) this.positionToolbar(rect, span.from.blockId)
+    else this.cb.onToolbar(null)
     this.syncLevelHint()
   }
 
   /** 兼容旧调用：按文档序设置跨块选区 */
-  setSpan(from: DocPoint, to: DocPoint, keepToolbar = false) {
+  setSpan(from: DocPoint, to: DocPoint, keepToolbar = true) {
     this.setSelection(from, to, { keepToolbar })
   }
 
@@ -716,7 +759,7 @@ export class SelectionEngine {
   }
 
   /** 数据层原子编辑：复制/剪切/粘贴/输入/删除统一经此入口，一次 commit */
-  applyEdit(insertText: string | null, opts: { collapseEmptyBlocks?: boolean; mergeKey?: string } = {}): CaretTarget | null {
+  applyEdit(insertText: string | null, opts: { collapseEmptyBlocks?: boolean; mergeKey?: string; breakMode?: 'paragraph' | 'soft' } = {}): CaretTarget | null {
     const span = this.span()
     if (!span) return null
     const container = this.cb.getContainer()
@@ -746,6 +789,32 @@ export class SelectionEngine {
 
     const anchor = all[lo], endBlock = all[hi]
     const same = lo === hi
+    // 仅选中段落分隔符：所有跨块段均为零长（如 s1 末尾 → s2 开头）
+    const noTextSelected = !same && rangeSegments(container, span.from, span.to).every((s) => s.toString().length === 0)
+    if (opts.breakMode || (insertText === null && noTextSelected)) {
+      const merged = opts.breakMode === 'soft' || (!opts.breakMode && insertText === null && noTextSelected)
+      const next: DocBlock[] = []
+      for (let i = 0; i < all.length; i += 1) {
+        if (i > lo && i <= hi) continue
+        if (i === lo) {
+          if (merged) {
+            next.push({ ...anchor, html: head.html + (opts.breakMode === 'soft' ? '<br>' : '') + tail.html, text: head.text + tail.text })
+          } else {
+            next.push({ ...anchor, html: head.html, text: head.text })
+            next.push(makeBlock('text', tail.html, tail.text))
+          }
+          continue
+        }
+        next.push(all[i])
+      }
+      const anchorIndex = next.findIndex((b) => b.id === anchor.id)
+      const focus: CaretTarget = opts.breakMode === 'paragraph'
+        ? { blockId: next[anchorIndex + 1]?.id ?? anchor.id, offset: 0 }
+        : { blockId: anchor.id, offset: head.text.length, afterBr: opts.breakMode === 'soft' }
+      this.cb.commit(next, opts.mergeKey)
+      this.clear()
+      return focus
+    }
     const hasInsert = insertText !== null
     const lines = hasInsert ? pasteLines(insertText) : []
     const firstLine = lines[0] ?? ''
@@ -946,7 +1015,9 @@ export class SelectionEngine {
       if (event.key === 'Backspace' || event.key === 'Delete' || event.key === 'Enter') {
         event.preventDefault()
         event.stopPropagation()
-        const caret = this.applyEdit(null, { collapseEmptyBlocks: false })
+        const caret = event.key === 'Enter'
+          ? this.applyEdit(null, { breakMode: event.shiftKey ? 'soft' : 'paragraph' })
+          : this.applyEdit(null, { collapseEmptyBlocks: false })
         if (caret) this.focusCaret(caret)
         return
       }
@@ -993,22 +1064,34 @@ export class SelectionEngine {
   }
 
   // ===== 剪贴板 =====
+  private isSeparatorOnly(): boolean {
+    const span = this.span()
+    if (!span || span.from.blockId === span.to.blockId) return false
+    return rangeSegments(this.cb.getContainer(), span.from, span.to).every((s) => s.toString().length === 0)
+  }
   private onCopy(event: ClipboardEvent) {
     // 块内原生选区完全交回浏览器：保留富文本复制、双击选词、系统菜单等默认行为
     if (!this.isCross) return
     this.contextMenuHold = false
+    const sepOnly = this.isSeparatorOnly()
     const segments = this.copySegments()
-    const text = segments.map((range) => range.toString()).join('\n')
+    const text = sepOnly ? '\n' : segments.map((range) => range.toString()).join('\n')
     event.preventDefault()
     event.clipboardData?.setData('text/plain', text)
     try {
       const holder = document.createElement('div')
-      segments.forEach((segment) => {
+      if (sepOnly) {
         const part = document.createElement('div')
         part.setAttribute('data-kb-cross', '1')
-        part.appendChild(segment.cloneContents())
         holder.appendChild(part)
-      })
+      } else {
+        segments.forEach((segment) => {
+          const part = document.createElement('div')
+          part.setAttribute('data-kb-cross', '1')
+          part.appendChild(segment.cloneContents())
+          holder.appendChild(part)
+        })
+      }
       event.clipboardData?.setData('text/html', holder.innerHTML)
     } catch { /* 富文本写入失败不影响纯文本复制 */ }
     if (event.type === 'cut') {
@@ -1032,23 +1115,55 @@ export class SelectionEngine {
       } catch { /* 节点失效时忽略 */ }
     }
   }
-  private onPaste(event: ClipboardEvent) {
-    if (!this.isCross) return
-    this.contextMenuHold = false
-    const clipboard = event.clipboardData
-    let text = clipboard?.getData('text/plain') ?? ''
-    if (!text) {
-      const html = clipboard?.getData('text/html') ?? ''
-      if (html) {
-        const holder = document.createElement('div')
-        holder.innerHTML = html
-        text = holder.innerText ?? holder.textContent ?? ''
-      }
+  /** 折叠光标处粘贴纯段落分隔符：按当前光标拆成两块，光标落在新段落开头 */
+  private insertParagraphBreakAtCaret(): CaretTarget | null {
+    const point = caretPoint(this.cb.getContainer())
+    if (!point) return null
+    const all = this.cb.getBlocks()
+    const idx = all.findIndex((b) => b.id === point.blockId)
+    const blockEl = crossBlockEls(this.cb.getContainer()).find((el) => el.dataset.blockId === point.blockId)
+    const root = blockEl ? blockEditRoot(blockEl) : null
+    if (idx < 0 || !root) return null
+    const len = blockTextLength(root)
+    const offset = Math.min(point.offset, len)
+    const slice = (a: number, b: number) => {
+      const range = document.createRange()
+      const pa = blockPointAt(root, a), pb = blockPointAt(root, b)
+      range.setStart(pa.node, pa.offset)
+      range.setEnd(pb.node, pb.offset)
+      const holder = document.createElement('div')
+      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
+      return { html: this.cb.cleanHtml(holder), text: range.toString() }
     }
-    if (!text) return
+    const head = slice(0, offset), tail = slice(offset, len)
+    const next = [...all]
+    next[idx] = { ...all[idx], html: head.html, text: head.text }
+    const blank = makeBlock('text', tail.html, tail.text)
+    next.splice(idx + 1, 0, blank)
+    this.cb.commit(next)
+    return { blockId: blank.id, offset: 0 }
+  }
+  private onPaste(event: ClipboardEvent) {
+    const clipboard = event.clipboardData
+    const html = clipboard?.getData('text/html') ?? ''
+    let text = clipboard?.getData('text/plain') ?? ''
+    if (!text && html) {
+      const holder = document.createElement('div')
+      holder.innerHTML = html
+      text = holder.innerText ?? holder.textContent ?? ''
+    }
+    const separatorOnly = /^\r?\n$/.test(text)
+      || /^<div[^>]*data-kb-cross="1"[^>]*>\s*(?:<br\s*\/?>)?\s*<\/div>$/i.test(html.trim())
+    if (!separatorOnly && !this.isCross) return
+    const target = event.target as HTMLElement | null
+    if (separatorOnly && !this.isCross && !this.cb.getContainer()?.contains(target ?? null)) return
+    if (!text && !separatorOnly) return
+    this.contextMenuHold = false
     event.preventDefault()
     event.stopPropagation()
-    const caret = this.applyEdit(text)
+    const caret = separatorOnly
+      ? (this.isCross ? this.applyEdit(null, { breakMode: 'paragraph' }) : this.insertParagraphBreakAtCaret())
+      : this.applyEdit(text)
     if (caret) this.focusCaret(caret)
   }
 
@@ -1096,10 +1211,12 @@ export class SelectionEngine {
       return rect.bottom > viewport.top + 2 && rect.top < viewport.bottom - 2
     })
     if (!visible) { this.clear(); return }
+    const painted = segments.filter((segment) => segment.toString().length > 0)
+    if (!painted.length) { this.paintSeparatorMarks(segments); return }
     if (this.highlightSupported) return
     const overlay = this.overlay
     if (overlay) overlay.textContent = ''
-    this.paintOverlay(segments.filter((segment) => segment.toString().length > 0))
+    this.paintOverlay(painted)
   }
   private onContextMenu() {
     if (!this.state) return

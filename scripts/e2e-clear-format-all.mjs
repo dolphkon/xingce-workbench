@@ -79,15 +79,8 @@ await page.mouse.move(to.x, to.y, { steps: 12 })
 await page.mouse.up()
 await page.waitForTimeout(220)
 r.crossHighlight = await page.evaluate(() => CSS.highlights?.get('kb-cross-selection')?.size ?? 0)
+// 跨块拖选与 Cmd+A 一致，默认显示浮动工具栏
 r.crossToolbar = await page.locator('.kb-be-toolbar').count()
-if (!r.crossToolbar) {
-  // 自绘跨块选区默认不显示浮动工具栏；Cmd+A 全选整篇时才会出现
-  await content('cross-a').click()
-  await page.keyboard.press('ControlOrMeta+A')
-  await page.waitForTimeout(220)
-  r.crossToolbarAfterCmdA = await page.locator('.kb-be-toolbar').count()
-  r.crossToolbar = r.crossToolbarAfterCmdA
-}
 if (r.crossToolbar) await clear()
 const crossA = await content('cross-a').evaluate((node) => ({ cls: node.className, text: node.innerText }))
 const crossB = await content('cross-b').evaluate((node) => ({ cls: node.className, text: node.innerText }))
