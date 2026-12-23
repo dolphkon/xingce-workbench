@@ -458,13 +458,91 @@ await page.keyboard.up('Shift'); await page.waitForTimeout(140)
 r.shiftArrowToolbar = await toolbar()
 r.toolbarOk = r.shiftClickToolbar === 1 && r.shiftArrowToolbar === 1
 
+// ⑫ 跨段选区「颜色」面板：文字色 / 背景色 / 清除颜色一次 commit，保留高亮与工具栏，一步撤销
+const colorHtml = () => page.evaluate(() => [...document.querySelectorAll('.kb-be-editor .kb-be-content')].map((el) => el.innerHTML))
+const openColorPanel = async () => {
+  await page.locator('.kb-be-toolbar button[title="颜色"]').click()
+  await page.waitForTimeout(140)
+}
+const pickColor = async (title) => {
+  await page.locator(`.kb-be-color-panel .kb-be-color-swatch[title="${title}"]`).click()
+  await page.waitForTimeout(180)
+}
+const ORIGINAL_HTML = LINES.map((l) => l.html)
+const COLORED_IDX = [0, 1, 3]
+const allBlocks = (html, token) => COLORED_IDX.every((i) => html[i].includes(token))
+
+await reset()
+await drag(await point('b1', 0), await point('b4', 10))
+await openColorPanel()
+r.textColorPanel = { toolbar: await toolbar(), hl: (await hl()).length }
+await pickColor('#b5a33a')
+r.textColorHtml = await colorHtml()
+r.textColorState = { toolbar: await toolbar(), hl: (await hl()).length }
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(220)
+r.textColorUndo = await colorHtml()
+r.textColorOk = r.textColorPanel.toolbar === 1 && r.textColorPanel.hl === 3
+  && r.textColorState.toolbar === 1 && r.textColorState.hl === 3
+  && allBlocks(r.textColorHtml, '#b5a33a')
+  && JSON.stringify(r.textColorUndo) === JSON.stringify(ORIGINAL_HTML)
+
+await reset()
+await drag(await point('b1', 0), await point('b4', 10))
+await openColorPanel()
+await pickColor('#21483e')
+r.bgColorHtml = await colorHtml()
+r.bgColorState = { toolbar: await toolbar(), hl: (await hl()).length }
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(220)
+r.bgColorUndo = await colorHtml()
+r.bgColorOk = r.bgColorState.toolbar === 1 && r.bgColorState.hl === 3
+  && allBlocks(r.bgColorHtml, 'background-color: rgb(33, 72, 62)')
+  && JSON.stringify(r.bgColorUndo) === JSON.stringify(ORIGINAL_HTML)
+
+await reset()
+await drag(await point('b1', 0), await point('b4', 10))
+await openColorPanel()
+await pickColor('#b5a33a')
+await pickColor('#21483e')
+await pickColor('默认颜色')
+await pickColor('无背景色')
+r.clearColorHtml = await colorHtml()
+r.clearColorState = { toolbar: await toolbar(), hl: (await hl()).length }
+r.clearColorOk = r.clearColorState.toolbar === 1 && r.clearColorState.hl === 3
+  && COLORED_IDX.every((i) => !r.clearColorHtml[i].includes('#b5a33a')
+    && !r.clearColorHtml[i].includes('background-color: rgb(33, 72, 62)'))
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(180)
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(220)
+r.clearColorUndo = await colorHtml()
+// 两次「无颜色」各占一步历史，逐步撤销后回到上色完成状态
+r.clearColorUndoOk = allBlocks(r.clearColorUndo, '#b5a33a')
+  && allBlocks(r.clearColorUndo, 'background-color: rgb(33, 72, 62)')
+
+// 单块改色与「无颜色」不回归
+await reset()
+await drag(await point('b1', 2), await point('b1', 10))
+await openColorPanel()
+await pickColor('#b5a33a')
+r.singleColorHtml = await colorHtml()
+await pickColor('默认颜色')
+r.singleClearHtml = await colorHtml()
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(220)
+r.singleColorUndo = await colorHtml()
+await page.keyboard.press('Meta+z'); await page.waitForTimeout(220)
+r.singleColorUndoAll = await colorHtml()
+r.singleColorOk = r.singleColorHtml[0].includes('<font color="#b5a33a">')
+  && !r.singleColorHtml[1].includes('#b5a33a')
+  && !r.singleClearHtml[0].includes('#b5a33a')
+  && JSON.stringify(r.singleColorUndo) === JSON.stringify(r.singleColorHtml)
+  && JSON.stringify(r.singleColorUndoAll) === JSON.stringify(ORIGINAL_HTML)
+
 r.errors = errors
 console.log(JSON.stringify({ r }, null, 2))
 const ok = errors.length === 0 && r.dragOk && r.overlayOk && r.darkOk && r.cancelOk && r.nativeCancelOk
   && r.elementOk && r.shiftClickOk && r.selectAllOk && r.copyOk && r.pasteOk && r.cutOk
   && r.typingOk && r.backspaceOk && r.enterOk && r.sepVisualOk && r.sepCopyOk && r.sepPasteBackOk
   && r.sepBackspaceOk && r.sepEnterOk && r.sepOverlayOk && r.enterNewOk && r.softBreakOk
-  && r.boldOk && r.toolbarOk
+  && r.boldOk && r.toolbarOk && r.textColorOk && r.bgColorOk && r.clearColorOk
+  && r.clearColorUndoOk && r.singleColorOk
 console.log(ok ? '\nE2E PASS: Word 式跨段选中与取消选中专项回归全部通过' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)

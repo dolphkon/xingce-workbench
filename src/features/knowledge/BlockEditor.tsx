@@ -5,7 +5,7 @@ import { pasteLines, sliceAtCaret } from './blockEditing'
 import {
   SelectionEngine,
   blockEditRoot, blockTextLength, crossBlockEls, rangeSegments,
-  type DocPoint, type SelectionSnapshot,
+  type DocPoint, type OrderedSpan, type SelectionSnapshot,
 } from './selectionEngine'
 import { normalizeFormulaText } from './formulaText'
 import { recognizeImage } from '../../lib/ocr'
@@ -1455,6 +1455,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const linkCrossRef = useRef<{ from: CrossPoint; to: CrossPoint } | null>(null)
   /** 颜色面板同理：连续设置文字色/背景色/自定义色时，始终作用于同一段选区 */
   const colorTargetRef = useRef<SelectionSnapshot | null>(null)
+  /** 跨块颜色选区：面板内色块/系统拾色器会改变原生选区，打开时锁住跨块端点 */
+  const colorCrossRef = useRef<OrderedSpan | null>(null)
   const [linkPopover, setLinkPopover] = useState<{ left: number; top: number; href: string; label: string } | null>(null)
   const [formulaPopover, setFormulaPopover] = useState<{ left: number; top: number; value: string } | null>(null)
   const [formulaOcrBusy, setFormulaOcrBusy] = useState(false)
@@ -1619,7 +1621,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   // 颜色面板：点面板/工具栏之外或按 Esc 收起；面板内 mousedown 已阻止默认，选区不会丢失
   useEffect(() => {
     if (!colorPanel) return
-    const close = () => { setColorPanel(null); colorTargetRef.current = null }
+    const close = () => { setColorPanel(null); colorTargetRef.current = null; colorCrossRef.current = null }
     const onDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement
       if (target.closest('.kb-be-color-panel') || target.closest('.kb-be-toolbar')) return
@@ -2144,8 +2146,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
    *  每个块是独立 editing host，原生 Selection 跨不过去，`document.execCommand` 只会作用于
    *  焦点所在的那一块；所以逐段「把原生选区临时挪进该块 → 执行命令 → 立即同步回 block.html」。
    *  执行完再重建高亮：加粗会让文本节点被 <b> 包裹，原 Range 失效。 */
-  const execFormatAcross = (command: string, value?: string): boolean => {
-    const current = crossSelection()
+  const execFormatAcross = (command: string, value?: string, spanOverride?: OrderedSpan | null): boolean => {
+    const current = spanOverride ?? crossSelection()
     if (!current) return false
     const segments = rangeSegmentsOf(current.from, current.to)
     if (!segments.length) { clearCrossSelection(); return true }
@@ -2291,9 +2293,18 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   /** 打开统一的颜色面板：锁住当前选区，拾色器切换/多次上色都作用于同一段文字 */
   const openColorPanel = (left: number, top: number) => {
-    const snapshot = readSelectionSnapshot()
-    if (snapshot) selectionRef.current = snapshot
-    colorTargetRef.current = selectionRef.current
+    const cross = crossSelection()
+    if (cross) {
+      // 跨块选区由引擎自绘高亮、原生选区折叠，不能再用单块快照驱动颜色命令
+      colorCrossRef.current = { from: { ...cross.from }, to: { ...cross.to } }
+      colorTargetRef.current = null
+      selectionRef.current = null
+    } else {
+      colorCrossRef.current = null
+      const snapshot = readSelectionSnapshot()
+      if (snapshot) selectionRef.current = snapshot
+      colorTargetRef.current = selectionRef.current
+    }
     setColorPanel({
       left: Math.max(130, Math.min(left, window.innerWidth - 130)),
       top: Math.max(12, Math.min(top, window.innerHeight - 380)),
@@ -2302,6 +2313,19 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
 
   /** 颜色面板：null 为「无颜色」，文字色回到编辑器默认色，背景色设为透明 */
   const applyColor = (command: 'foreColor' | 'hiliteColor', color: string | null) => {
+    const cross = crossSelection() ?? colorCrossRef.current
+    if (cross) {
+      // 跨块选区：逐段执行颜色命令并一次 commit，保留高亮与工具栏，撤销一步恢复所有块
+      const firstEl = getBlockEl(containerRef.current, cross.from.blockId)
+      const root = firstEl ? blockEditRoot(firstEl) : null
+      const fallback = command === 'foreColor'
+        ? (root ? getComputedStyle(root).color : '#191919')
+        : 'transparent'
+      execFormatAcross(command, color ?? fallback, cross)
+      if (command === 'foreColor') setLastTextColor(color)
+      else setLastBgColor(color)
+      return
+    }
     // 面板内的色块/拾色器会抢焦点，始终以打开面板时的快照为准
     if (colorTargetRef.current) selectionRef.current = colorTargetRef.current
     const blockId = restoreSelection(true)
