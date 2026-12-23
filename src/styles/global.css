@@ -877,9 +877,10 @@ code { background: var(--surface-muted); border: 1px solid var(--border); border
 /* 跨块 Shift 选区：独立 editing host 无法原生跨块，用 CSS Custom Highlight 呈现完整视觉。
    选中色统一加深到 30% 蓝：与原文本色（白/深灰底）和 hover 浅灰（#efefed）明显区分，
    一眼可辨「正在选中」，取消后随 CSS.highlights/覆盖层一起移除，背景恢复默认。 */
-::highlight(kb-cross-selection) { background: #2f7cf64d; box-shadow: inset 0 -1px 0 #2f7cf6; }
+/* Word 式选区：纯色背景贴字呈现，不画额外下划线/分隔线，也不依赖段间空格连接 */
+::highlight(kb-cross-selection) { background: #2f7cf64d; }
 @media (prefers-color-scheme: dark) {
-  ::highlight(kb-cross-selection) { background: #6aa9ff66; box-shadow: inset 0 -1px 0 #6aa9ff; }
+  ::highlight(kb-cross-selection) { background: #6aa9ff66; }
 }
 /* 跨行选区深浅不一：块内拖选走原生 ::selection、跨块部分走自定义高亮，过去一种深一种浅。
    三处选中态（原生 selection / 自定义 highlight / 覆盖层 mark）统一同色，视觉完全一致。 */
@@ -889,8 +890,8 @@ html[data-theme='dark'] .kb-be-editor ::selection, html[data-theme='dark'] .kb-b
    容器需 relative 才能让坐标以滚动区为基准；pointer-events:none 不影响选区与点击。 */
 .fw-doc-scroll, .kb-immersive-scroll { position: relative; }
 .kb-cross-overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
-.kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .30); border-bottom: 1px solid #2f7cf6; }
-html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .4); border-bottom-color: #6aa9ff; }
+.kb-cross-mark { position: absolute; background: rgba(47, 124, 246, .30); }
+html[data-theme='dark'] .kb-cross-mark { background: rgba(106, 169, 255, .4); }
 .kb-be-editor { width: 100%; max-width: 760px; margin: 0 auto; font-size: calc(16px * var(--font-scale)); color: var(--text); }
 .kb-be-block { position: relative; display: flex; align-items: flex-start; padding: 4px 0; }
 .kb-be-block + .kb-be-block { margin-top: 3px; }

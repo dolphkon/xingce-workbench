@@ -2253,3 +2253,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **复制边界段裁剪按视觉空白**：`crossCopySegments` 裁「端点落在非空块边界的首尾零长段」原用 `=== ''`，纯空格段裁不掉；改为 `trim() === ''`，复制 text/plain 与 text/html 均用这份段列表，跨段复制段落分隔与格式（每段 `data-kb-cross`、保留 `<b>` 等）完整。
 3. **验证剪贴板写入正常**：事件捕获确认跨段复制 text/plain 为「每段一行、段间单换行」，text/html 为每段一个带 `data-kb-cross="1"` 的 `<div>`、内联格式保留；此前探针读到空剪贴板是未先授权（页面内 writeText 触发授权）的探针问题，非产品 bug。
 4. **防回归**：`e2e-cross-ops-boundaries.mjs` 扩为 10 组断言（新增段首→段尾剪切整块删除、段首→段中剪切起点块删除、跨段复制 HTML 标记与格式）。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板全套 11 个 E2E 全 PASS（含新增场景）。
+
+**本轮（2026-12-23 12:4x · Word 式跨段选区：块边界连续覆盖 + 零长段不涂色 + Shift+↓ 首次跨段）**：用户截图对比 Word 与当前编辑器，要求跨段拖选/键盘选择不依赖段间空格连接、不自动插入空格或额外字符，连续覆盖起点到终点之间全部文字，高亮交互接近 Word 且保持段落换行排版不变。真实浏览器探针复核确认 `rangeSegments` 已严格按块边界切分、复制以 `\n` 分隔，无空格连接或自动插空格；定位并修复三处实际偏差：
+1. **零长段/空段落被涂色**：`applyCrossSelection` 与 `onScroll` 过去把空块和端点零长段一并送进 `CSS.highlights` / 覆盖层，视觉上像「靠空白/空格把几段连起来」。改为仅对 `toString().length > 0` 的段画高亮；`copySegments` 仍用完整 segments 保留中间空行语义，工具栏定位基准取首个有字段。
+2. **高亮带下划线/底线**：去掉 `::highlight(kb-cross-selection)` 的 `box-shadow` 与 `.kb-cross-mark` 的 `border-bottom`，保持 30% 蓝纯色贴字背景（与原生 `::selection` 同色），更接近 Word。
+3. **Shift+↓/↑ 跨段慢一拍**：折叠光标时首次按键过去交还浏览器只选当前段，第二次才接管。改为在 `onKeyDown` 构造 collapsed snap 提前接管；若已有跨段选区则沿用原锚点继续扩展，避免连续 `Shift+↓` 退化成逐段单段选中。
+4. **防回归与验证**：新增 `e2e-cross-wordlike.mjs`（8 组断言：含空段/段首空格/填空空格的拖选连续覆盖、高亮无零长段、无额外空格、复制/粘贴逐字一致、排版不变、Shift+↓ 首次即跨段且锚点不丢、纯色高亮）接入 runner。`npm run typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区剪贴板全套 12 个 E2E 全 PASS；全量 57 用例 14 FAIL 均为历史债务（`e2e-editor-format-preserve` 的 caretWidth 10px 已用 HEAD worktree 基线确认一致），零新增回归。

@@ -2071,7 +2071,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     return ia - ib
   }
 
-  /** 端点区间 → 每块一段 Range（视觉、复制、删除共用同一份分段结果） */
+  /** 端点区间 → 每块一段 Range（视觉、复制、删除共用同一份分段结果）。
+   *  段间只以「块边界」为分隔：起点段取 [from.offset, 段尾]、中间段取整段、终点段取 [段首, to.offset]，
+   *  绝不插入空格或其他字符来连接选区，也不改动原块的换行与排版。 */
   const rangeSegments = (from: CrossPoint, to: CrossPoint): Range[] => {
     const els = crossBlockEls()
     const fromIndex = els.findIndex((el) => el.dataset.blockId === from.blockId)
@@ -2125,9 +2127,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   const applyCrossSelection = (from: CrossPoint, to: CrossPoint, keepToolbar = false) => {
     const segments = rangeSegments(from, to)
     if (!segments.length) { clearCrossSelection(); return }
+    // 只有真正包含字符的段才画高亮：空段落块 / 端点落在块边界产生的零长段不应被涂色，
+    // 否则会出现「靠空白/空格把几段连起来」的视觉误导。复制仍用完整 segments 保留空行语义。
+    const paintSegments = segments.filter((segment) => segment.toString().length > 0)
     crossRangeRef.current = { from, to }
     if (highlightSupported) {
-      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...segments))
+      CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...paintSegments))
       const overlay = crossOverlayRef.current
       if (overlay) { overlay.textContent = ''; overlay.remove(); crossOverlayRef.current = null }
     } else {
@@ -2141,7 +2146,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           crossOverlayRef.current = overlay
         }
         overlay.textContent = ''
-        paintSegmentsOverlay(segments)
+        paintSegmentsOverlay(paintSegments)
       }
     }
     // 原生选区折叠到焦点端：输入、撤销、输入法都有正确基线；视觉仍由高亮呈现。
@@ -2151,9 +2156,9 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     syncNativeCaret(tail.endContainer, tail.endOffset)
     if (keepToolbar) {
       // 自绘选区不开原生选区，工具栏那条 selectionchange 监听不会触发，这里直接定位：
-      // 取首段首行做定位基准，效果与原生全选一致。
+      // 取首个有字段的首行做定位基准，效果与原生全选一致。
       // 必须延到下一拍：紧跟着的折叠会补发 selectionchange，那个监听会把 toolbar 置空。
-      const first = segments[0]
+      const first = paintSegments[0] ?? segments[0]
       const firstRect = first.getBoundingClientRect()
       const anchorBlockId = from.blockId
       window.setTimeout(() => {
@@ -2613,6 +2618,29 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
             return
           }
           current = nativeSnap
+        } else if (native?.rangeCount && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+          // 折叠光标时按一次 Shift+↓/↑ 就该跨到下一段（Word 行为）：
+          // 过去要等原生先选中当前段、第二次按键才接管，用户感觉「跨段慢一拍」。
+          const range = native.getRangeAt(0)
+          const holder = range.startContainer.nodeType === 1 ? range.startContainer as HTMLElement : range.startContainer.parentElement
+          const blk = holder?.closest<HTMLElement>('.kb-be-block')
+          const root = blk ? blockEditRoot(blk) : null
+          if (blk?.dataset.blockId && root) {
+            const offset = nativeOffsetIn(root, range.startContainer, range.startOffset)
+            const snap: { from: CrossPoint; to: CrossPoint } = {
+              from: { blockId: blk.dataset.blockId, offset },
+              to: { blockId: blk.dataset.blockId, offset },
+            }
+            if (willLeaveBlock(snap, event.key)) {
+              // 已有跨段选区时沿用原锚点继续扩展，不能把折叠的焦点 caret 当成新锚点，
+              // 否则连续 Shift+↓ 会退化成「一次只选一段」。
+              if (!crossRangeRef.current) {
+                crossAnchorRef.current = snap.from
+                crossForwardRef.current = true
+              }
+              current = crossRangeRef.current ?? snap
+            }
+          }
         }
       }
       if (!current) return
@@ -2820,7 +2848,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       if (highlightSupported) return
       const overlay = crossOverlayRef.current
       if (overlay) overlay.textContent = ''
-      paintSegmentsOverlay(segments)
+      paintSegmentsOverlay(segments.filter((segment) => segment.toString().length > 0))
     }
 
     /** 跨块选区由自绘高亮表达，原生选区始终是折叠的。所以「同一次会话里原生选区从折叠
