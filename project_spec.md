@@ -210,7 +210,8 @@ xingce-workbench/
 │   ├── e2e-clear-format-all.mjs      # 清除格式全场景：加粗/斜体/下划线/颜色/字号与标题/有序/无序/引用一次剥离，跨块与持久化
 │   ├── e2e-clear-format-rich.mjs     # 富文本残留样式一次清除并统一默认字体字号/无空壳无异常换行/语义节点保留 + 全选复制/右键默认/多行粘贴/持久化
 │   ├── e2e-link-insert.mjs           # 超链接插入：跨块选区/Cmd+A 全选/已有链接改地址/部分替换/点「插入」按钮提交/React state 与 DOM 不同步兜底，禁止空 <a> 壳残留
-│   ├── e2e-editor-typora.mjs         # 文档页写作视觉：标题居中/冗余信息清零/正文留白行距/段落顶格无首行缩进/段间距与编辑删除保留
+│   ├── e2e-editor-typora.mjs         # 文档页写作视觉：标题居中/冗余信息清零/正文留白行距/段落顶格无首行缩进/换行无段距/标题层级与编辑删除保留
+│   ├── e2e-newline-no-paragraph-spacing.mjs # 段落排版规则：换行本身不附带段间距（块 margin/padding 归零、行盒=行高），标题层级间距、软换行、空行结构与内容持久化不变
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
 │   ├── e2e-cross-block-selection.mjs # 跨块 Shift+点击/方向键/鼠标拖拽自由选区、跨块复制/删除/持久化、块内拖拽回归、滚动稳定
@@ -2290,3 +2291,5 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **普通点击取消依赖浏览器默认折叠原生选区 + 迟到 selectionchange 回声**：macOS WebKit 未必在 mousedown 折叠原生选区，或延迟补发取消前的非折叠 `selectionchange`，旧跨段选区被重新采纳自绘。单次左键点击（`detail <= 1`）命中已有选区时主动 `cancelSelection(point)`，并用 `cancelEchoUntil`（260ms，先于 `echoUntil` 判定）拦截回声；双击/三击（`detail >= 2`）在 `clear()` 中重置该窗口，保留原生选词与选段。
 3. **附带修复**：`onCopy`/`onPaste` 在函数入口即释放 `contextMenuHold`（此前同块原生选区提前 return 留下冻结）；`applyEdit` 同块选区多行粘贴时保留光标后的尾文本为独立段，不再丢弃。
 4. **防回归与验证**：新增 `scripts/e2e-macos-selection-cancel.mjs`（10 组断言：点击已选区取消、迟到 selectionchange 回声、右键菜单 + Esc/blur/再次右键/点外部取消、右键菜单 Copy 保留跨段选区、双击选词、跨段复制/剪切/粘贴逐字一致、无 CSS Highlight API 的 WebView 覆盖层路径）并接入 runner。`typecheck`/`test:refine`/`build` 全过，选区/剪贴板相关 16 个 E2E 全 PASS；全量 E2E 与上一轮 59 用例 13 FAIL 历史债务名单对比零新增回归（新增用例 PASS）。
+
+**本轮（2026-12-24 14:0x · 换行不附带段间距）**：用户要求取消换行自动附带段间距的行为，保持原有文本内容、标题层级和换行结构不变。真实 Chrome 探针测量截图同类三段中文文档，确认间距来自 `.fw-doc-canvas .kb-be-text + .kb-be-text { margin-top: 6px }`、`.kb-be-block + .kb-be-block { margin-top: 3px }` 与 `.kb-be-block { padding: 4px 0 }` 叠加（块间额外 17px），而 `.kb-be-content { min-height: 1.8em }` 又比行高多 0.9px。修复 `src/styles/global.css` 的 FlowUs 写作区作用域：`.fw-doc-canvas .kb-be-block { padding-top:0; padding-bottom:0 }`、`.fw-doc-canvas .kb-be-block + .kb-be-text { margin-top:0 }`、`.fw-doc-canvas .kb-be-content { min-height:1.75em }`；标题上方留白 24/20/16/12px 规则不变（仅对正文块归零，避免高优先级通配规则覆盖标题层级），文本内容、块数据与换行结构零改动。实测相邻正文块 `marginTop/paddingTop/paddingBottom = 0`、相邻块矩形零间隙、块高恰为行高整数倍；Enter 仅新增一个无段距块、已有空行仍占一行行高、Shift+Enter 软换行不产生额外间距。新增 `scripts/e2e-newline-no-paragraph-spacing.mjs`（14 组断言）并接入 runner，`e2e-editor-typora.mjs` 段距断言同步改为 `textGap === 0 && blockGap === 0`；段落变紧凑后 `e2e-selection-stability.mjs` 段落数由 16→28 保证文档仍超过视口高度，并在中部拖选后按 Esc 清浮动工具栏避免遮挡后续标题拖选。`typecheck`/`test:refine`/`build` 全过；全量 E2E 61 用例中 14 FAIL；唯一新增项 `e2e-selection-stability.mjs` 因换行无段距后文档高度不足且浮动工具栏遮挡，调整用例（段落 16→28、中部拖选后 Esc 清工具栏）后单独复跑 PASS，其余 13 项与基线 13 项历史债务名单完全一致，零新增回归。仅提交本轮相关文件并 push，不发布上线。

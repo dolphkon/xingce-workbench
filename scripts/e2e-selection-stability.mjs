@@ -18,7 +18,8 @@ await page.waitForSelector('.kb-be-editor .kb-be-content', { timeout: 8000 })
 await page.locator('.fw-doc-title').fill('选区稳定性测试')
 const first = page.locator('.kb-be-editor .kb-be-content').first()
 await first.click()
-for (let i = 0; i < 16; i += 1) {
+// 换行不再附带段间距，需更多段落保证文档超过视口高度以验证滚动稳定
+for (let i = 0; i < 28; i += 1) {
   await page.keyboard.type(`第${i + 1}段：这是一段用于测试反向拖选的正文内容。`)
   await page.keyboard.press('Enter')
   await page.waitForTimeout(20)
@@ -80,6 +81,9 @@ to = await charPoint(6, false)
 await drag(from, to)
 r.midDragBefore = mid
 r.midDragAfter = await scrollTop()
+// 清掉跨块选区浮动工具栏，避免其固定定位遮挡后续标题/首部块拖选
+await page.keyboard.press('Escape')
+await page.waitForTimeout(120)
 
 // 4) 标题内反向拖选：input 选区保留且页面不动
 await setScroll(0)

@@ -64,6 +64,7 @@ const SCRIPTS = [
   'e2e-clear-format-rich.mjs',
   'e2e-link-insert.mjs',
   'e2e-editor-typora.mjs',
+  'e2e-newline-no-paragraph-spacing.mjs',
   'e2e-editor-attach.mjs',
   'e2e-insert-document.mjs',
   'e2e-sidebar-collapse.mjs',

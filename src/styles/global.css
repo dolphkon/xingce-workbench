@@ -1293,10 +1293,13 @@ html[data-theme='dark'] .fw-doc-outline {
   letter-spacing: .15px;
   color: var(--fw-ink);
 }
-.fw-doc-canvas .kb-be-content { line-height: 1.75; color: var(--fw-ink); }
+.fw-doc-canvas .kb-be-content { line-height: 1.75; min-height: 1.75em; color: var(--fw-ink); }
 .fw-doc-canvas .kb-be-text .kb-be-content { text-indent: 0; }
-/* 顶格后用较小段距 + 行距区分段落，贴近 FlowUs 的紧凑写作视觉 */
-.fw-doc-canvas .kb-be-text + .kb-be-text { margin-top: 6px; }
+/* 段落排版规则：换行本身不附带段间距（Enter 生成的新块仅按行距排布），
+   正文块上下内边距与相邻块上外边距归零；标题仍以自身上方留白维持层级，
+   原有文本内容、标题层级与换行结构均保持不变。 */
+.fw-doc-canvas .kb-be-block { padding-top: 0; padding-bottom: 0; }
+.fw-doc-canvas .kb-be-block + .kb-be-text { margin-top: 0; }
 .fw-doc-canvas .kb-be-h1 { margin-top: 24px; }
 .fw-doc-canvas .kb-be-h2 { margin-top: 20px; }
 .fw-doc-canvas .kb-be-h3 { margin-top: 16px; }
