@@ -39,6 +39,7 @@ const SCRIPTS = [
   'e2e-contextmenu-selection.mjs',
   'e2e-multiselect-residual.mjs',
   'e2e-selection-cancel.mjs',
+  'e2e-macos-selection-cancel.mjs',
   'e2e-slash-menu.mjs',
   'e2e-editing-keys.mjs',
   'e2e-heading-hint-formula.mjs',

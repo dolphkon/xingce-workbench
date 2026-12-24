@@ -222,6 +222,7 @@ xingce-workbench/
 │   ├── e2e-heading-hint-formula.mjs  # 标题级别轻量注释（段首/选区时出现）+ 公式图片识别入口、渲染可读性与刷新持久化
 │   ├── e2e-runner.mjs                # E2E 统一入口：启动/复用 5173 预览并顺序跑全部用例
 │   ├── e2e-doc-sketch.mjs            # 手写草稿：PDF占位槽+视口附近按需渲染/24页大文档懒渲染/手写态直接滚轮滚动/仅红色工具栏且移入右侧空白槽位/画布像素上限/正文可批注/Word笔迹持久化
+│   ├── e2e-macos-selection-cancel.mjs # macOS 鼠标选择取消：点击已选区/迟到 selectionchange 回声/右键菜单+Esc·blur·再右键·点外部取消/右键 Copy/双击选词/剪贴板与 WebView 覆盖层路径
 │   ├── e2e-sidebar-collapse.mjs      # 取消全屏：左侧面板折叠后正文占满并持久化，折叠态单编辑器+大纲+超链接可用
 │   ├── e2e-editor-attach.mjs         # 插入文档弹窗：深色三 tab/无大小限制/本地上传/在线文档引用与持久化
 │   ├── e2e-insert-document.mjs       # 插入文档统一入口：斜杠建附件块并弹窗、本地/在线/@引用三来源、@引用过滤与应用内打开、混合持久化
@@ -2283,3 +2284,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 1. 新增 `colorCrossRef` 锁住打开面板时的跨块端点；`openColorPanel` 检测到 `crossSelection()` 时只存跨块端点、不再写单块 `selectionRef`，关闭面板时一并清空。`.kb-be-color-panel` 已在 `selectionEngine.crossKeepSelection` 白名单内且面板 mousedown 阻止默认，色块/拾色器不再清掉跨块选区。
 2. `execFormatAcross` 支持传入 `spanOverride`；`applyColor` 检测到 `crossSelection() ?? colorCrossRef` 时走 `execFormatAcross('foreColor' | 'hiliteColor', value)`，与加粗路径一致一次 commit、保留高亮与工具栏、一步撤销完整恢复所有块颜色；`color === null` 的「无颜色」语义为 `foreColor` 回退到首块编辑根 `getComputedStyle(root).color`（兜底 `#191919`）、`hiliteColor` 设为 `transparent`。`cleanDecoratedHtml` 原样保留 `execCommand` 生成的 `<font color>` / `<span style>`。`setLastTextColor` / `setLastBgColor` 照常更新，单块改色与「无颜色」路径完全不变。
 3. 防回归：`scripts/e2e-selection-wordlike-fixes.mjs` 新增 ⑫ 组断言（跨块文字色块 `#b5a33a`、背景色块 `#21483e`、清除颜色、各步高亮与工具栏保留、一步撤销完整恢复，以及单块改色/清除/撤销不回归），另用浏览器探针验证自定义拾色器 `input[type="color"]` 跨块改色同样生效。`typecheck`/`test:refine`/`test:blocks`/`build` 全过；选区/剪贴板相关 15 个 E2E 全 PASS；全量 E2E 与基线 `/tmp/e2e-full2.log`（58 用例 13 FAIL）对比零新增回归。仅提交本轮相关文件并 push，不发布上线。
+
+**本轮（2026-12-24 13:1x · macOS 鼠标选择取消后选中态残留修复）**：用户截图反馈 macOS 端鼠标选择执行取消后选中项仍保持选中状态。真实 Chrome 探针覆盖 13 种取消手势，复现右键菜单冻结 + 失焦 / 二次右键关闭菜单后原生 `::selection` 蓝底与自绘高亮残留，定位并修复 3 处根因：
+1. **`contextMenuHold` 冻结缺少「下一次用户手势即解冻」路径**：macOS 右键/Control+点击与菜单关闭主要走 `button !== 0` 的 mousedown 与系统菜单，不触发 `onMouseDown` 的左键路径；`selectionchange`/`blur` 被冻结拦截，5000ms 兜底定时器的 `clear()` 又不折叠原生 Range，导致 `::selection` 残留。新增 `cancelSelection(caretAt?)` 统一取消入口（解除冻结、结束拖拽与 `userSelect` 锁、`clear({collapseNative:true})` 同步清掉 CSS Highlight / 覆盖层 / 工具栏 / 原生选区），接入 blur、点外部、触摸、focusin、Esc/Tab、导航键、空白补块与右键菜单兜底；右键菜单冻结由后续任意手势（含右键再点/Esc/失焦）立即解除，不再长期挂起。
+2. **普通点击取消依赖浏览器默认折叠原生选区 + 迟到 selectionchange 回声**：macOS WebKit 未必在 mousedown 折叠原生选区，或延迟补发取消前的非折叠 `selectionchange`，旧跨段选区被重新采纳自绘。单次左键点击（`detail <= 1`）命中已有选区时主动 `cancelSelection(point)`，并用 `cancelEchoUntil`（260ms，先于 `echoUntil` 判定）拦截回声；双击/三击（`detail >= 2`）在 `clear()` 中重置该窗口，保留原生选词与选段。
+3. **附带修复**：`onCopy`/`onPaste` 在函数入口即释放 `contextMenuHold`（此前同块原生选区提前 return 留下冻结）；`applyEdit` 同块选区多行粘贴时保留光标后的尾文本为独立段，不再丢弃。
+4. **防回归与验证**：新增 `scripts/e2e-macos-selection-cancel.mjs`（10 组断言：点击已选区取消、迟到 selectionchange 回声、右键菜单 + Esc/blur/再次右键/点外部取消、右键菜单 Copy 保留跨段选区、双击选词、跨段复制/剪切/粘贴逐字一致、无 CSS Highlight API 的 WebView 覆盖层路径）并接入 runner。`typecheck`/`test:refine`/`build` 全过，选区/剪贴板相关 16 个 E2E 全 PASS；全量 E2E 与上一轮 59 用例 13 FAIL 历史债务名单对比零新增回归（新增用例 PASS）。

@@ -384,7 +384,11 @@ export class SelectionEngine {
   private expectedDocPoint: DocPoint | null = null
   private expectedUntil = 0
   private echoUntil = 0
+  /** 取消选区后短时间内拦截迟到的非折叠 selectionchange（macOS 异步补发旧选区） */
+  private cancelEchoUntil = 0
   private contextMenuHold = false
+  /** 右键菜单被再次右键/Esc 关闭后，等待紧随其后的 contextmenu/selectionchange 再统一清原生选区 */
+  private menuDismissArmed = false
   private dragMode: 'idle' | 'pending' | 'dragging' = 'idle'
   private dragAnchor: DocPoint | null = null
   private downX = 0
@@ -443,7 +447,10 @@ export class SelectionEngine {
     on(document, 'cut', (e) => this.onCopy(e), true)
     on(document, 'paste', (e) => this.onPaste(e), true)
     on(document, 'selectionchange', () => this.onSelectionChange())
-    onWin('blur', () => { if ((this.state || !window.getSelection()?.isCollapsed) && !this.contextMenuHold) this.clear({ collapseNative: true }) })
+    onWin('blur', () => {
+      this.endDrag()
+      if (this.state || !window.getSelection()?.isCollapsed || this.contextMenuHold) this.cancelSelection()
+    })
     on(editor, 'contextmenu', () => this.onContextMenu(), true)
     if (scrollHost) {
       on(scrollHost, 'scroll', () => this.onScroll(scrollHost), true)
@@ -460,7 +467,7 @@ export class SelectionEngine {
         if (target.closest('.kb-be-block')) return
         if (target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return
         if (target.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-slash, .kb-be-mention-menu, .kb-be-color-panel, .kb-be-attach-modal, .be-lightbox')) return
-        if (this.hasSelection() || !window.getSelection()?.isCollapsed) { this.clear({ collapseNative: true }); return }
+        if (this.hasSelection() || !window.getSelection()?.isCollapsed || this.contextMenuHold) { this.cancelSelection(); return }
         event.preventDefault()
         this.cb.onBlankAreaClick()
       }
@@ -733,11 +740,27 @@ export class SelectionEngine {
     this.setSelection(from, to, { keepToolbar })
   }
 
+  /** macOS 鼠标取消统一入口：解除拖拽锁与右键菜单冻结，同时清掉自绘高亮和原生 ::selection。
+   *  不传 caretAt 时不主动把焦点拉回编辑器，仅折叠原生选区到其末尾。 */
+  private cancelSelection(caretAt?: DocPoint) {
+    this.contextMenuHold = false
+    this.menuDismissArmed = false
+    this.contextMenuToken += 1
+    this.endDrag()
+    const native = window.getSelection()
+    const editor = this.cb.getContainer()
+    const nativeInEditor = Boolean(native?.rangeCount && editor?.contains(native.getRangeAt(0).commonAncestorContainer))
+    const activeInEditor = Boolean(editor && document.activeElement && editor.contains(document.activeElement))
+    this.clear(caretAt || nativeInEditor || activeInEditor ? { caretAt, collapseNative: true } : {})
+    if (caretAt) this.cancelEchoUntil = performance.now() + 260
+  }
+
   clear(opts: { caretAt?: DocPoint; collapseNative?: boolean } = {}) {
     const focus = opts.caretAt ?? this.state?.focus
     this.state = null
     this.expectedDocPoint = null
     this.echoUntil = 0
+    this.cancelEchoUntil = 0
     this.clearOverlay()
     this.cb.onToolbar(null)
     this.cb.onSelectionSnapshot(null)
@@ -834,7 +857,13 @@ export class SelectionEngine {
       if (b.id === anchor.id) {
         if (headKept) {
           next.push({ ...anchor, html: headFinalHtml, text: headFinalText })
-          if (hasInsert && rest.length) rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+          if (hasInsert && rest.length) {
+            rest.forEach((line) => next.push(makeBlock('text', escapeHtml(line), line)))
+            // 同块多行粘贴：光标后的原有尾文本独立成段，不丢失也不与最后一行粘连
+            if (same && (tail.text.length > 0 || tail.html.replace(/<br\s*\/?>/gi, '').trim().length > 0)) {
+              next.push(makeBlock('text', tail.html, tail.text))
+            }
+          }
         }
         continue
       }
@@ -866,8 +895,18 @@ export class SelectionEngine {
 
   // ===== 指针交互 =====
   private onMouseDown(event: MouseEvent) {
-    if (event.button !== 0) return
+    if (event.button !== 0) {
+      // macOS 右键/Control+点击：首次右键保留选区供系统菜单复制；
+      // 若上一次右键菜单的冻结尚未释放，视为菜单关闭后的取消手势，先解冻并等 contextmenu 落地后清原生选区。
+      if (this.contextMenuHold) {
+        this.contextMenuHold = false
+        this.menuDismissArmed = true
+        window.setTimeout(() => { if (this.menuDismissArmed) { this.menuDismissArmed = false; this.cancelSelection() } }, 0)
+      }
+      return
+    }
     this.contextMenuHold = false
+    this.menuDismissArmed = false
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) { this.endDrag(); return }
     const hit = target?.closest('.kb-be-block') as HTMLElement | null
@@ -875,7 +914,7 @@ export class SelectionEngine {
       ? pointFromClient(this.cb.getContainer(), event.clientX, event.clientY)
         ?? { blockId: hit.dataset.blockId, offset: 0 }
       : null
-    if (!point) { this.clear(); this.endDrag(); return }
+    if (!point) { this.cancelSelection(); return }
 
     if (event.shiftKey) {
       const anchor = this.state?.anchor ?? caretPoint(this.cb.getContainer()) ?? point
@@ -885,8 +924,14 @@ export class SelectionEngine {
       this.endDrag()
       return
     }
-    // 普通按下：清掉旧高亮，光标交给浏览器原生落点（保留双击选词、链接点击等默认行为）
-    this.clear()
+    // 普通按下：清掉旧高亮，光标交给浏览器原生落点（保留双击选词、链接点击等默认行为）。
+    // 单次点击命中已有选区时，macOS WebKit 未必在 mousedown 折叠原生 ::selection，
+    // 主动折叠到命中点并短时拦截迟到的 selectionchange，避免旧高亮被重新采纳。
+    const native = window.getSelection()
+    const hadSelection = this.hasSelection() || Boolean(native?.rangeCount && !native.isCollapsed
+      && this.cb.getContainer()?.contains(native.getRangeAt(0).commonAncestorContainer))
+    if (hadSelection && event.detail <= 1) this.cancelSelection(point)
+    else this.clear()
     this.dragAnchor = point
     this.downX = event.clientX
     this.downY = event.clientY
@@ -950,8 +995,8 @@ export class SelectionEngine {
     const nativeInEditor = Boolean(native?.rangeCount && editor.contains(native.getRangeAt(0).commonAncestorContainer))
 
     if (key === 'escape' || key === 'tab') {
-      if (this.state || (inEditor && nativeInEditor && native && !native.isCollapsed)) {
-        this.clear({ collapseNative: true })
+      if (this.state || this.contextMenuHold || (inEditor && nativeInEditor && native && !native.isCollapsed)) {
+        this.cancelSelection()
       }
       return
     }
@@ -974,7 +1019,7 @@ export class SelectionEngine {
     const movesCaret = !event.shiftKey && !event.altKey
       && (/^Arrow(Left|Right|Up|Down)$/.test(event.key) || event.key === 'Home' || event.key === 'End'
         || event.key === 'PageUp' || event.key === 'PageDown')
-    if (movesCaret) { if (this.state) this.clear(); return }
+    if (movesCaret) { if (this.state || this.contextMenuHold) this.cancelSelection(); return }
 
     if (event.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
       const sel = this.adoptNativeForKeyboard()
@@ -1070,9 +1115,10 @@ export class SelectionEngine {
     return rangeSegments(this.cb.getContainer(), span.from, span.to).every((s) => s.toString().length === 0)
   }
   private onCopy(event: ClipboardEvent) {
+    // 系统右键菜单的复制/剪切可能发生在同块原生选区上，先释放右键冻结，避免后续失焦不清理
+    this.contextMenuHold = false
     // 块内原生选区完全交回浏览器：保留富文本复制、双击选词、系统菜单等默认行为
     if (!this.isCross) return
-    this.contextMenuHold = false
     const sepOnly = this.isSeparatorOnly()
     const segments = this.copySegments()
     const text = sepOnly ? '\n' : segments.map((range) => range.toString()).join('\n')
@@ -1144,6 +1190,7 @@ export class SelectionEngine {
     return { blockId: blank.id, offset: 0 }
   }
   private onPaste(event: ClipboardEvent) {
+    this.contextMenuHold = false
     const clipboard = event.clipboardData
     const html = clipboard?.getData('text/html') ?? ''
     let text = clipboard?.getData('text/plain') ?? ''
@@ -1158,7 +1205,6 @@ export class SelectionEngine {
     const target = event.target as HTMLElement | null
     if (separatorOnly && !this.isCross && !this.cb.getContainer()?.contains(target ?? null)) return
     if (!text && !separatorOnly) return
-    this.contextMenuHold = false
     event.preventDefault()
     event.stopPropagation()
     const caret = separatorOnly
@@ -1170,9 +1216,17 @@ export class SelectionEngine {
   // ===== 状态维护 =====
   private onSelectionChange() {
     this.syncLevelHint()
-    if (performance.now() < this.echoUntil) return
     const sel = window.getSelection()
     if (!sel) { if (this.state) this.clear(); return }
+    // macOS 可能在点击取消后延迟补发取消前的非折叠选区：先于 echoUntil 拦截并折叠，
+    // 否则迟到的 selectionchange 会被 echoUntil 放行，把旧选区重新自绘回来。
+    if (performance.now() < this.cancelEchoUntil && !sel.isCollapsed) {
+      if (this.expectedDocPoint) this.collapseNative(this.expectedDocPoint)
+      else { try { sel.collapseToEnd() } catch { sel.removeAllRanges() } }
+      this.suppressEcho()
+      return
+    }
+    if (performance.now() < this.echoUntil) return
     if (this.expectedDocPoint && sel.isCollapsed && performance.now() < this.expectedUntil) {
       const actual = caretPoint(this.cb.getContainer())
       if (actual && actual.blockId === this.expectedDocPoint.blockId && actual.offset === this.expectedDocPoint.offset) {
@@ -1219,33 +1273,46 @@ export class SelectionEngine {
     this.paintOverlay(painted)
   }
   private onContextMenu() {
-    if (!this.state) return
+    if (!this.state) {
+      if (this.menuDismissArmed || this.contextMenuHold) {
+        this.menuDismissArmed = false
+        this.cancelSelection()
+        // 右键落点可能让 WebKit/Chrome 顺带选中光标下的词，短时拦截这条迟到的 selectionchange
+        this.cancelEchoUntil = performance.now() + 160
+      }
+      return
+    }
+    this.menuDismissArmed = false
+    // 系统右键菜单打开期间冻结选区以保住 Copy/Cut；
+    // 任何后续点击/Esc/失焦都会立刻解冻，超时兜底用 cancelSelection 一并折叠原生选区。
     this.contextMenuHold = true
     const token = ++this.contextMenuToken
     window.setTimeout(() => {
       if (token !== this.contextMenuToken || !this.contextMenuHold) return
-      this.contextMenuHold = false
-      if (this.state) this.clear()
-    }, 1500)
+      this.cancelSelection()
+    }, 5000)
   }
   private contextMenuToken = 0
   private onDocMouseDown(event: MouseEvent) {
-    if (event.button !== 0) return
+    if (event.button !== 0) {
+      if (this.contextMenuHold) this.cancelSelection()
+      return
+    }
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear({ collapseNative: true })
+    this.cancelSelection()
   }
   private onDocTouch(event: TouchEvent) {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear({ collapseNative: true })
+    this.cancelSelection()
   }
   private onDocFocus(event: FocusEvent) {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
-    this.clear({ collapseNative: true })
+    this.cancelSelection()
   }
 }
