@@ -1,6 +1,6 @@
 /** 文档右侧大纲：按 h1~h6 块生成层级树，父级加粗、子级常规，
  *  支持展开/折叠、点击跳转、滚动高亮。视觉按参考图复刻（深色面板 + 三角 + 右上角 ···）。 */
-import { useEffect, useMemo, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { DocBlock } from '../../types'
 
 interface Props {
@@ -46,15 +46,28 @@ function readCollapsed(): Set<string> {
 }
 
 export default function DocOutline({ blocks, scrollRootRef }: Props) {
-  const items = useMemo<OutlineItem[]>(() => blocks
-    .filter((block) => /^h[1-6]$/.test(block.type))
-    .map((block) => ({
-      id: block.id,
-      level: Number(block.type.slice(1)),
-      text: plainTitle(block),
-    })), [blocks])
+  // 输入正文时 blocks 引用每次都变，但标题条目通常不变：复用未变条目保持 items/tree 引用稳定，
+  // 避免每敲一个字就重建整棵大纲树并触发 DOM 重渲染。
+  const itemsCacheRef = useRef<OutlineItem[]>([])
+  const items = useMemo<OutlineItem[]>(() => {
+    const prev = itemsCacheRef.current
+    const next: OutlineItem[] = []
+    for (const block of blocks) {
+      if (!/^h[1-6]$/.test(block.type)) continue
+      const level = Number(block.type.slice(1))
+      const text = plainTitle(block)
+      const old = prev[next.length]
+      next.push(old && old.id === block.id && old.level === level && old.text === text
+        ? old : { id: block.id, level, text })
+    }
+    if (next.length === prev.length && next.every((item, i) => item === prev[i])) return prev
+    itemsCacheRef.current = next
+    return next
+  }, [blocks])
 
   const tree = useMemo(() => buildTree(items), [items])
+  const itemsRef = useRef(items)
+  itemsRef.current = items
   const [activeId, setActiveId] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -71,25 +84,28 @@ export default function DocOutline({ blocks, scrollRootRef }: Props) {
     persistCollapsed(next)
   }
 
-  // 滚动时把「最靠近视口上方 80px 的标题」记为当前位置
+  // 滚动时把「最靠近视口上方 80px 的标题」记为当前位置。
+  // 监听只挂载一次并通过 itemsRef 读取最新标题列表：此前依赖 items 导致每次输入正文都重绑监听，
+  // 并同步执行 O(标题数) 次 querySelector + getBoundingClientRect，是打字卡顿的主因。
   useEffect(() => {
     const root = scrollRootRef.current
     if (!root) return
     const sync = () => {
+      const currentItems = itemsRef.current
       const rootTop = root.getBoundingClientRect().top
-      let current: string | null = items[0]?.id ?? null
-      for (const item of items) {
+      let current: string | null = currentItems[0]?.id ?? null
+      for (const item of currentItems) {
         const el = root.querySelector<HTMLElement>(`[data-block-id="${item.id}"]`)
         if (!el) continue
         if (el.getBoundingClientRect().top - rootTop <= 80) current = item.id
         else break
       }
-      setActiveId(current)
+      setActiveId((prev) => (prev === current ? prev : current))
     }
     root.addEventListener('scroll', sync, { passive: true })
     sync()
     return () => root.removeEventListener('scroll', sync)
-  }, [items, scrollRootRef])
+  }, [scrollRootRef])
 
   useEffect(() => {
     if (!moreOpen) return

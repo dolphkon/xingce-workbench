@@ -212,6 +212,7 @@ xingce-workbench/
 │   ├── e2e-link-insert.mjs           # 超链接插入：跨块选区/Cmd+A 全选/已有链接改地址/部分替换/点「插入」按钮提交/React state 与 DOM 不同步兜底，禁止空 <a> 壳残留
 │   ├── e2e-editor-typora.mjs         # 文档页写作视觉：标题居中/冗余信息清零/正文留白行距/段落顶格无首行缩进/换行无段距/标题层级与编辑删除保留
 │   ├── e2e-newline-no-paragraph-spacing.mjs # 段落排版规则：换行本身不附带段间距（块 margin/padding 归零、行盒=行高），标题层级间距、软换行、空行结构与内容持久化不变
+│   ├── e2e-typing-performance.mjs    # 连续输入性能：长文档打字不触发 O(标题数) 同步布局，正文/大纲/滚动/持久化不回归
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
 │   ├── e2e-cross-block-selection.mjs # 跨块 Shift+点击/方向键/鼠标拖拽自由选区、跨块复制/删除/持久化、块内拖拽回归、滚动稳定
@@ -2305,3 +2306,12 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 2. **自检脚本加固**：`check-split.py` 新增 18d——对「题干含『把下面的六个图形分为两类』且 `## 选项` 非『见上图』」的图片，检测底部 12% 内连续 >=7 行的密集文字带（16 等分宽度块覆盖率 >= 0.6），命中即报 `[18 图内多余选项行]`；反向换回 3 张旧图准确检出、新图 22 类全绿。
 3. **规则固化**：Vault `99-模板/拆题提示词.md` 修订图片专项第 2 条（按 `## 选项` 形态二选一）、第 7 条验收、关键经验表、⑱ 类说明；skill `xingce-taojuan-extract`（`SKILL.md`、`pitfalls-and-qc.md`、`agent-a-prompt.md`、`agent-b-prompt.md`、`evolution-log.md` v2.3）同步。
 4. **口径**：文字选项已在 `## 选项` 段→图只留六图+编号行，不进图；`## 选项` 写「见上图」→图内四项 A/B/C/D 必须完整入图。
+
+**本轮（2026-12-28 21:5x · 文档编辑连续输入性能优化）**：针对长文档连续书写卡顿，真实 Chrome 生产构建探针（200 段 / 40 标题 / 90 字）定位三处 O(N) 热点：① `DocOutline` 的滚动监听 `useEffect([items])` 每次输入重绑并同步执行 O(标题数) 次 `querySelector + getBoundingClientRect`（每字约 40 次同步布局）；② `DocWorkspace.onChangeBlocks` 每次输入都做全量 `blocksToMarkdown(next)`；③ `BlockItem` 未记忆化且回调全内联，输入 1 字重渲染全部块，另有两组全局 capture `keydown` 监听每次渲染解绑/重绑。
+
+针对性改动（仅性能层，内容与选区语义不变）：
+1. `DocOutline.tsx`：缓存标题条目引用（未变标题复用旧对象，保持 `items/tree` 引用稳定），滚动监听只挂载一次并通过 `itemsRef` 读取最新标题，输入期间不再 O(标题数) 同步布局；标题变更仍实时反映在大纲。
+2. `DocWorkspace.tsx`：`onChangeBlocks` 只在输入期间更新 `blocks`，`content` 改由 800ms 防抖 `saveNow` 按最终 blocks 计算一次；`handleNavigateDoc` 用 `useCallback` + `saveNowRef` 稳定引用，避免记忆化子组件拿到陈旧保存闭包。
+3. `BlockEditor.tsx`：`BlockItem` 改为 `memo(..., blockItemEqual)`，仅比较数据与状态 props、忽略只依赖 `block.id`/稳定 ref 的内联回调，单次输入仅重渲染被修改块；两组全局 `keydown` 监听经 ref 稳定化只挂载一次；`numberLabels` 加 `useMemo` 并去掉每字符一次的多余 `numberedBlocks` 数组分配。
+
+量化结果（同一探针、相同参数）：`getBoundingClientRect` 3731→41（-98.9%）、`querySelector` 3640→40（-98.9%）、CPU 忙采样 2123→818（-61.5%）、总耗时 1236→1030ms（含每字固定 6ms 等待）。新增 `scripts/e2e-typing-performance.mjs`（正文逐字一致、低布局查询、无滚动跳动、标题变更实时同步大纲、防抖落盘重载持久化）并接入 runner。`typecheck`/`test:refine`/`build` 全过；全量 E2E 62 用例 13 FAIL，与 13 项历史债务名单完全一致，新增用例 PASS，零新增回归。

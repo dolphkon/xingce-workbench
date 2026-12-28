@@ -85,6 +85,11 @@ export default function DocWorkspace({
   const saveNowRef = useRef(saveNow)
   useEffect(() => { saveNowRef.current = saveNow }, [saveNow])
   useEffect(() => () => { void saveNowRef.current() }, [docId])
+  // 稳定回调引用：记忆化的 BlockItem 不会因父级重渲染而拿到陈旧的保存闭包
+  const handleNavigateDoc = useCallback((id: string) => {
+    void saveNowRef.current()
+    onOpenDoc?.(id)
+  }, [onOpenDoc])
 
   useEffect(() => {
     if (!docId || !doc || isFileDoc) return
@@ -123,9 +128,11 @@ export default function DocWorkspace({
       onChangeBlocks={(next) => {
         dirtyRef.current = true
         setBlocks(next)
-        setDoc((prev) => (prev ? { ...prev, blocks: next, content: blocksToMarkdown(next) } : prev))
+        // 输入期间不做全量 blocksToMarkdown：每字符 O(N) 序列化是长文档打字卡顿的主因之一；
+        // content 仅在 800ms 防抖落盘（saveNow）时按最终 blocks 计算一次。
+        setDoc((prev) => (prev ? { ...prev, blocks: next } : prev))
       }}
-      onNavigateDoc={(id) => { void saveNow(); onOpenDoc?.(id) }}
+      onNavigateDoc={handleNavigateDoc}
     />
   )
 

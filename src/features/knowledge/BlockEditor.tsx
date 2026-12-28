@@ -535,7 +535,23 @@ interface BlockItemProps {
   addCol: () => void
 }
 
-function BlockItem({
+/** 连续输入时 blocks 引用每次都变，但绝大多数块未改动。
+ *  只比较数据与状态 props，忽略每次渲染新建的内联回调（它们只依赖 block.id 或稳定 ref/setter），
+ *  使单次输入仅重渲染被修改的块，避免 O(N) 全量组件重渲染与 DOM diff。 */
+function blockItemEqual(prev: BlockItemProps, next: BlockItemProps): boolean {
+  return prev.block === next.block
+    && prev.numberLabel === next.numberLabel
+    && prev.total === next.total
+    && prev.docs === next.docs
+    && prev.fileDocs === next.fileDocs
+    && prev.slashActive === next.slashActive
+    && prev.showHeadingLevel === next.showHeadingLevel
+    && prev.slashDismissedQuery === next.slashDismissedQuery
+    && prev.mentionActive === next.mentionActive
+    && prev.autoOpenAttach === next.autoOpenAttach
+}
+
+const BlockItem = memo(function BlockItem({
   block, total, numberLabel, docs, fileDocs, slashActive, showHeadingLevel, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList,
   onMergeWithPrevious, onMergeWithNext, onPastePlainText, onMove, onEnter,
   onSlash, onNavigateDoc,
@@ -1372,7 +1388,7 @@ function BlockItem({
       </div>
     </div>
   )
-}
+}, blockItemEqual)
 
 interface BlockEditorProps {
   blocks: DocBlock[]
@@ -1516,8 +1532,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   useEffect(() => { setMentionIndex(0) }, [mention?.query])
 
   // 撤销/重做 + 常用写作快捷键：Ctrl/Cmd+B/I/U、Shift+X、E、K、Alt+0~6、Shift+7/8
+  // 通过 ref 更新回调、监听器只挂载一次，避免每次输入都解绑/重绑全局 capture keydown。
+  const shortcutHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
+    shortcutHandlerRef.current = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (!mod || key !== 'z' && key !== 'y') {
@@ -1558,13 +1576,17 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       colorTargetRef.current = null
       if (isRedo) redo(); else undo()
     }
+  })
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => shortcutHandlerRef.current(event)
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)
-  })
+  }, [])
 
+  const menuKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    if (!slash && !mention) return
-    const handler = (event: KeyboardEvent) => {
+    if (!slash && !mention) { menuKeyHandlerRef.current = () => {}; return }
+    menuKeyHandlerRef.current = (event: KeyboardEvent) => {
       if (mention) {
         const max = filteredMention.length
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -1592,9 +1614,12 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         dismissSlash()
       }
     }
+  })
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => menuKeyHandlerRef.current(event)
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)
-  })
+  }, [])
 
   useEffect(() => {
     /** 选区状态、工具栏定位与标题级别注释由统一选区引擎单点维护；
@@ -2542,8 +2567,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
   }
 
   // 连续 number 块派生显示序号；自定义数字序号成为后续自动编号的新起点
-  const displayLabels = numberLabels(blocks)
-  const numberedBlocks = blocks.map((block, index) => ({ block, numberLabel: displayLabels[index] ?? '' }))
+  const displayLabels = useMemo(() => numberLabels(blocks), [blocks])
 
   return (
     <>
@@ -2562,8 +2586,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const chip = (event.target as HTMLElement).closest?.('[data-doc-id]') as HTMLElement | null
         if (chip?.dataset.docId) { event.preventDefault(); onNavigateDoc?.(chip.dataset.docId) }
       }}>
-      {numberedBlocks.map(({ block, numberLabel }) => (
-        <BlockItem key={block.id} block={block} numberLabel={numberLabel} total={blocks.length} docs={docs} fileDocs={fileDocs}
+      {blocks.map((block, index) => (
+        <BlockItem key={block.id} block={block} numberLabel={displayLabels[index] ?? ''} total={blocks.length} docs={docs} fileDocs={fileDocs}
           slashActive={slash?.blockId === block.id}
           showHeadingLevel={levelHintBlockId === block.id}
           slashDismissedQuery={slashDismissRef.current?.blockId === block.id ? slashDismissRef.current.query : null}
