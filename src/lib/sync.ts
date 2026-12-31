@@ -1,4 +1,7 @@
-import { CLOUD_AVAILABLE, getCloud, SESSION_STORAGE_KEY, type SyncUser } from './cloud'
+import {
+  CLOUD_AVAILABLE, getCloud, restoreSessionFromBackup, SESSION_BACKUP_KEY, SESSION_STORAGE_KEY,
+  type SyncUser,
+} from './cloud'
 import { addSyncHook, pauseSync, resumeSync } from './syncHook'
 import {
   applyLocal, buildSnapshot, collectLocal, emitSyncApplied, mergeStores,
@@ -136,30 +139,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   return Promise.race([promise, new Promise<T>((resolve) => { window.setTimeout(() => resolve(fallback), ms) })])
 }
 
-/** 本地是否仍保存着可续期的 refresh 句柄（SDK 确认凭据被拒时会清空该键） */
-export function hasStoredRefreshHandle(): boolean {
+function readRefreshHandle(key: string): string | null {
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
-    if (!raw) return false
-    const parsed = JSON.parse(raw) as { refreshToken?: unknown }
-    return typeof parsed?.refreshToken === 'string' && parsed.refreshToken.length > 0
-  } catch {
-    return false
-  }
-}
-
-/** 同一 refresh 句柄下短时复用已取得的会话，避免一轮同步链路反复触发 SDK 续期轮换 */
-const ACQUIRED_SESSION_TTL_MS = 10_000
-
-function readStoredRefreshToken(): string | null {
-  try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+    const raw = window.localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { refreshToken?: unknown }
     return typeof parsed?.refreshToken === 'string' && parsed.refreshToken ? parsed.refreshToken : null
   } catch {
     return null
   }
+}
+
+/** 本地是否仍保存着可续期的 refresh 句柄（主会话键或 SDK abandon 前的备份键） */
+export function hasStoredRefreshHandle(): boolean {
+  return Boolean(readRefreshHandle(SESSION_STORAGE_KEY) || readRefreshHandle(SESSION_BACKUP_KEY))
+}
+
+export { restoreSessionFromBackup }
+
+/** 同一 refresh 句柄下短时复用已取得的会话，避免一轮同步链路反复触发 SDK 续期轮换 */
+const ACQUIRED_SESSION_TTL_MS = 10_000
+
+function readStoredRefreshToken(): string | null {
+  return readRefreshHandle(SESSION_STORAGE_KEY) || readRefreshHandle(SESSION_BACKUP_KEY)
 }
 
 /**
@@ -254,6 +256,17 @@ export async function acquireSession(cloud: CloudForSync): Promise<{ session: Sy
       remember(third.data as SyncSession)
       return { session: third.data as SyncSession, transient: false }
     }
+    // 最后一次兜底：SDK abandon() 清掉主键后，尝试用备份句柄直接续期恢复，
+    // 避免把「跨页误清 / 并发轮换失败」误判为「云登录已过期」。
+    const healed = await withTimeout(restoreSessionFromBackup(), budget(), null)
+    if (healed?.user?.id) {
+      const after = await withTimeout(getSessionGuarded(cloud), budget(), sessionTimeout)
+      const session = after.data?.user?.id
+        ? (after.data as SyncSession)
+        : ({ user: { id: healed.user.id, name: healed.user.name } } as SyncSession)
+      remember(session)
+      return { session, transient: false }
+    }
     return { session: null, transient: true }
   })().finally(() => { sessionGate = null })
   return sessionGate
@@ -326,6 +339,17 @@ export async function restoreAuth(): Promise<SyncUser | null> {
     // 网络抖动或 60s 冷却返回空会话，但本地 refresh 句柄仍有效。这里主动强制续期
     // 并做一次短延时复核，避免把「可恢复会话」误判成未登录而要求用户重新扫码。
     if (hasStoredRefreshHandle()) {
+      // 主键已被 SDK abandon() 清空但备份句柄仍在时，优先直接续期恢复，
+      // 避免启动瞬间先闪一下「云登录已过期」。
+      const healed = await withTimeout(restoreSessionFromBackup(), SESSION_REFRESH_TIMEOUT_MS, null)
+      if (healed?.user?.id) {
+        const after = await withTimeout(getSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, {
+          data: null,
+          error: { kind: 'network', message: '会话读取超时', status: 0 },
+        } as SessionResult)
+        if (after.data?.user?.id) return currentUser(after.data)
+        return { id: healed.user.id, name: healed.user.name || '用户' }
+      }
       const refresh: RefreshResult = {
         data: null,
         error: { kind: 'network', message: '会话续期超时', status: 0 },

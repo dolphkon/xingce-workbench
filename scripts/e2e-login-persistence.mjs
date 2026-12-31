@@ -130,7 +130,11 @@ try {
     localStorage.setItem(key, JSON.stringify(s))
   }, SESSION_KEY)
   await p2.locator('.topbar-sync-mini').click()
-  await p2.waitForFunction((key) => !localStorage.getItem(key), SESSION_KEY, { timeout: 10_000 })
+  await p2.waitForFunction((key) => {
+    const raw = localStorage.getItem(key)
+    if (!raw) return true
+    try { return JSON.parse(raw).refreshToken !== 'R-stale' } catch { return true }
+  }, SESSION_KEY, { timeout: 10_000 })
   // 另一标签页在 900ms 后写入已轮换成功的新会话
   await p2.waitForTimeout(900)
   await p2.evaluate((key) => {
@@ -211,6 +215,86 @@ try {
   assert.equal(invalidGrants, 0, '跨标签页并发续期不得触发 invalid_grant')
   assert.ok(!/云登录已过期|点击重新登录/.test(r.concurrent.p1.title + r.concurrent.p2.title), '双开场景中两页均应保持登录态')
   await ctx4.close()
+
+  // ⑤ 真实故障复现：刚登录后 /v1/token 一次 401 invalid_grant 触发 SDK abandon()，
+  // 须用备份句柄自愈恢复，绝不能显示「云登录已过期，点击重新登录」
+  const ctx5 = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  const p5 = await ctx5.newPage()
+  let tokenAttempts = 0
+  await setupPage(p5, {
+    onToken: (route) => {
+      const body = JSON.parse(route.request().postData() || '{}')
+      tokenAttempts += 1
+      if (tokenAttempts === 1) {
+        return route.fulfill({
+          status: 401, contentType: 'application/json',
+          body: JSON.stringify({ error: 'invalid_grant', error_description: 'the session is invalid, expired or issued for another client' }),
+        })
+      }
+      const next = `R-healed-${tokenAttempts}`
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ access_token: `access-${next}`, refresh_token: next, expires_in: 3600, sub: 'u-e2e', name: 'E2E User' }),
+      })
+    },
+  })
+  await p5.goto(`${HOST}/?code=heal&state=xyz&provider=wechat&sharecode=QEQEGZR6PN`, { waitUntil: 'domcontentloaded' })
+  await p5.waitForSelector('.topbar-sync-mini', { timeout: 20_000 })
+  await p5.waitForFunction(() => /已同步|同步中/.test(document.querySelector('.topbar-sync-mini')?.title || ''), null, { timeout: 20_000 })
+  const backup = await p5.evaluate(() => JSON.parse(localStorage.getItem('xingce-cloud-session-backup-v1') || 'null'))
+  assert.equal(backup?.refreshToken, 'R-login', '登录成功后须落盘备份句柄')
+  await p5.evaluate((key) => {
+    const s = JSON.parse(localStorage.getItem(key))
+    s.expiresAt = Date.now() - 1000
+    localStorage.setItem(key, JSON.stringify(s))
+  }, SESSION_KEY)
+  await p5.locator('.topbar-sync-mini').click({ force: true })
+  await p5.waitForTimeout(4500)
+  r.backupHeal = { ...(await status(p5)), tokenAttempts }
+  assert.ok(!/云登录已过期|点击重新登录/.test(r.backupHeal.title || ''), 'SDK abandon 后须用备份句柄自愈，不得误报「云登录已过期」')
+  assert.ok(/R-healed-/.test(r.backupHeal.refreshToken || ''), '自愈后须写回续期得到的新句柄')
+  await ctx5.close()
+
+  // ⑥ 不支持 Web Locks 的旧 WebView：localStorage 租约锁降级仍须串行化跨页续期
+  const ctx6 = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  await ctx6.addInitScript(() => {
+    try { Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }) } catch { /* ignore */ }
+  })
+  const used6 = new Set()
+  let invalidGrants6 = 0
+  let seq6 = 0
+  const onSharedToken6 = (route) => {
+    const body = JSON.parse(route.request().postData() || '{}')
+    const handle = body.refresh_token
+    if (used6.has(handle)) {
+      invalidGrants6 += 1
+      return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'invalid_grant' }) })
+    }
+    used6.add(handle)
+    const next = `R-lease-${++seq6}`
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ access_token: `access-${next}`, refresh_token: next, expires_in: 3600, sub: 'u-e2e', name: 'E2E User' }),
+    })
+  }
+  const z1 = await ctx6.newPage()
+  const z2 = await ctx6.newPage()
+  await Promise.all([setupPage(z1, { onToken: onSharedToken6 }), setupPage(z2, { onToken: onSharedToken6 })])
+  const seed = (key) => {
+    localStorage.setItem(key, JSON.stringify({
+      accessToken: 'nearly-expired', refreshToken: 'R-lease-shared', expiresAt: Date.now() - 1000,
+      user: { id: 'u-e2e', name: 'E2E User' },
+    }))
+    localStorage.setItem('xingce-last-user-v1', JSON.stringify({ id: 'u-e2e', name: 'E2E User' }))
+  }
+  await Promise.all([z1.addInitScript(seed, SESSION_KEY), z2.addInitScript(seed, SESSION_KEY)])
+  await Promise.all([z1.goto(BASE, { waitUntil: 'domcontentloaded' }), z2.goto(BASE, { waitUntil: 'domcontentloaded' })])
+  await Promise.all([z1.waitForSelector('.topbar-sync-mini', { timeout: 20_000 }), z2.waitForSelector('.topbar-sync-mini', { timeout: 20_000 })])
+  await Promise.all([z1.waitForTimeout(2500), z2.waitForTimeout(2500)])
+  r.leaseLock = { p1: await status(z1), p2: await status(z2), invalidGrants: invalidGrants6, rotations: used6.size }
+  assert.equal(invalidGrants6, 0, '无 Web Locks 时租约锁降级须避免 invalid_grant')
+  assert.ok(!/云登录已过期|点击重新登录/.test(r.leaseLock.p1.title + r.leaseLock.p2.title), '无 Web Locks 时两页仍应保持登录态')
+  await ctx6.close()
 
   assert.deepEqual(errors, [], '不应有 JS 报错')
   console.log('E2E 登录态保持：PASS')

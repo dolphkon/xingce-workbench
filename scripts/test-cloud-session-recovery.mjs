@@ -17,7 +17,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); n += 1 }
 ok(/export const SESSION_STORAGE_KEY/.test(readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')),
   'cloud.ts 须暴露会话存储键供恢复探测')
 ok(syncSrc.includes('export function hasStoredRefreshHandle()'), '须能判断本地是否仍保有可续期句柄')
-ok(/if \(hasStoredRefreshHandle\(\)\) \{[\s\S]{0,900}refreshSessionGuarded\(cloud\)/.test(syncSrc) &&
+ok(/if \(hasStoredRefreshHandle\(\)\) \{[\s\S]{0,1800}refreshSessionGuarded\(cloud\)/.test(syncSrc) &&
   /refreshSessionGuarded[\s\S]{0,600}cloud\.auth\.refreshSession\(\)/.test(syncSrc),
   'restoreAuth 在无会话但仍有句柄时须强制续期恢复（跨页互斥）')
 const cloudSrc = readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')
@@ -25,12 +25,29 @@ ok(cloudSrc.includes('withRefreshLock') && cloudSrc.includes('REFRESH_LOCK_NAME'
   ["'getSession'", "'getAccessToken'", "'refreshSession'", "'handleWechatWebCallback'"]
     .every((name) => cloudSrc.includes(`wrap(${name})`)) && syncSrc.includes('export async function getSessionGuarded'),
   'SDK client 全体会话入口（含 database 隐式续期所走的 getAccessToken）须跨页串行化，避免单次轮换 refresh_token 冲突')
+ok(cloudSrc.includes('SESSION_BACKUP_KEY') && cloudSrc.includes('restoreSessionFromBackup') &&
+  cloudSrc.includes('sessions.abandon =') && cloudSrc.includes('failedHandle') &&
+  cloudSrc.includes('withLeaseLock') && syncSrc.includes('restoreSessionFromBackup()'),
+  'SDK abandon 清库前须备份句柄、保护其他页已轮换的新会话，并在无 Web Locks 环境降级为租约锁')
+ok(authSrc.includes('const healed = await restoreSessionFromBackup()'),
+  'SIGNED_OUT 判过期前须尝试用备份句柄续期自愈')
+// 同页并发续期必须串行：重入不得放行，否则本页两个流程用同一旧句柄并发 /v1/token 触发 invalid_grant
+ok(cloudSrc.includes('lockChain') && !cloudSrc.includes('lockDepth') &&
+  cloudSrc.includes('locks.request(REFRESH_LOCK_NAME, fn)'),
+  '同页并发续期须经排队链串行化，重入不得直接放行（防本页并发 invalid_grant 清会话）')
+ok(/wrap\('signOut'\)/.test(cloudSrc), '登出须纳入跨页续期锁，避免在途续期把用户重新登入')
 for (const ipadFile of ['public/ipad-app.html', 'public/ipad.html']) {
   const html = readFileSync(new URL(`../${ipadFile}`, import.meta.url), 'utf8')
-  ok(html.includes("'workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey + ':refresh'") &&
+  ok(html.includes("var XC_REFRESH_LOCK_NAME = XC_SESSION_KEY + ':refresh'") &&
     html.includes("auth.getAccessToken = function () { return xcWithRefreshLock(origToken) }") &&
-    html.includes('function xcBindAuthRecovery'),
-    `${ipadFile} 须与主站共用同一把 Web Lock 并覆盖 getAccessToken 隐式续期`)
+    html.includes('function xcBindAuthRecovery') &&
+    html.includes('function xcRestoreFromBackup') &&
+    html.includes('sessions.abandon = function ()') &&
+    html.includes('function xcWithLeaseLock') &&
+    html.includes('var xcLockChain = Promise.resolve()') &&
+    html.includes('locks.request(XC_REFRESH_LOCK_NAME, fn)') &&
+    !html.includes('xcLockDepth'),
+    `${ipadFile} 须与主站共用同一把锁、覆盖 getAccessToken 并具备备份自愈/abandon 保护/租约锁降级/同页排队串行`)
 }
 ok(authSrc.includes('refreshSessionGuarded(cloud)') && authSrc.includes('justSignedInAtRef'),
   '保活续期须受跨页锁保护，刚登录后的 SIGNED_OUT 须优先复核恢复')
@@ -190,5 +207,42 @@ const a1 = await acquireSession(cacheCase.cloud)
 const a2 = await acquireSession(cacheCase.cloud)
 ok(a1.session?.user?.id === 'u-recover' && a2.session?.user?.id === 'u-recover', '同一句柄会话获取应返回有效用户')
 ok(cacheCase.calls.getSession === 1, '同一句柄短时内连续 acquireSession 须复用，避免重复轮换 refresh_token')
+
+// ⑥ 同页并发续期须串行：本页两个流程同时续期，服务端单次轮换下不得出现 invalid_grant
+// （重入放行会让两者并发请求 /v1/token，一次成功一次 invalid_grant → SDK abandon 清会话）
+Object.defineProperty(globalThis, 'navigator', {
+  value: { onLine: true, locks: undefined }, configurable: true,
+})
+// 主键已被 SDK abandon() 清空、只剩备份句柄：两路并发续期须串行
+ls.delete(KEY)
+ls.set('xingce-cloud-session-backup-v1', JSON.stringify({ accessToken: 'expired', refreshToken: 'R-same', expiresAt: Date.now() - 1000, user: { id: 'u-recover', name: 'Tester' } }))
+const used7 = new Set()
+let invalidGrants7 = 0
+let tokenAttempts7 = 0
+const makeTokenResponse = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+})
+const onSharedToken7 = (body) => {
+  tokenAttempts7 += 1
+  if (used7.has(body.refresh_token)) {
+    invalidGrants7 += 1
+    return makeTokenResponse(401, { error: 'invalid_grant' })
+  }
+  used7.add(body.refresh_token)
+  return makeTokenResponse(200, { access_token: 'access-R-serialized', refresh_token: body.refresh_token, expires_in: 3600, sub: 'u-recover', name: 'Tester' })
+}
+const tokenUrl = `https://xingce-workbench-ai.app.workbuddy.host/.cloud/auth/v1/token`
+const realFetch = globalThis.window.fetch
+globalThis.window.fetch = async (url, init) => {
+  if (String(url) === tokenUrl) return onSharedToken7(JSON.parse(String(init.body)))
+  return realFetch(url, init)
+}
+const { restoreSessionFromBackup: rb } = await import('../node_modules/.cache/sync-cloud-mock.mjs')
+const [h1, h2] = await Promise.all([rb(), rb()])
+globalThis.window.fetch = realFetch
+ok(tokenAttempts7 === 1 && invalidGrants7 === 0, `同页并发续期须串行（token 请求 ${tokenAttempts7} 次，invalid_grant ${invalidGrants7} 次）`)
+ok(h1?.user?.id === 'u-recover' && h2?.user?.id === 'u-recover', '同页并发续期后两路均应恢复有效会话，不得被判过期')
 
 console.log(`cloud-session-recovery: ${n}/${n} 断言通过`)

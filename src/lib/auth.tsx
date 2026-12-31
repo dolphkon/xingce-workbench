@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { CLOUD_AVAILABLE, getCloud } from './cloud'
 import {
   acquireSession, flushPendingNow, getPendingCount, getSessionGuarded, hasStoredRefreshHandle,
-  LOCAL_CHANGE_EVENT, PENDING_CHANGE_EVENT, refreshSessionGuarded, restoreAuth, signInWithWechat,
+  LOCAL_CHANGE_EVENT, PENDING_CHANGE_EVENT, refreshSessionGuarded, restoreAuth,
+  restoreSessionFromBackup, signInWithWechat,
   signOut as cloudSignOut, SYNC_EVENT, syncNow,
 } from './sync'
 import type { SyncUser } from './cloud'
@@ -485,6 +486,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
             if (index < checkpoints.length - 1) {
               window.setTimeout(() => { void check(index + 1) }, Math.max(200, checkpoints[index + 1] - checkpoints[index]))
+              return
+            }
+            // 复核结束前再给备份句柄一次续期机会：SDK abandon() 会把刚签发的主键清掉，
+            // 但备份句柄可能尚未被服务端消费，能直接无损恢复，绝不能误报「已过期」。
+            const healed = await restoreSessionFromBackup()
+            if (healed?.user?.id && prevId === expectedPrevId) {
+              const still: SyncUser = { id: healed.user.id, name: healed.user.name || '用户' }
+              setUser(still)
+              userRef.current = still
+              setLastUser(still)
+              rememberUser(still)
+              justSignedInAtRef.current = Date.now()
+              setSessionExpired(false)
+              sessionExpiredRef.current = false
+              setSessionRecovering(false)
+              sessionRecoveringRef.current = false
+              setSyncError(null)
+              prevId = still.id
+              triggerIfSignedIn(true)
               return
             }
             // 复核结束：句柄仍在（SDK 冷却/网络抖动）→ 进入会话恢复态，不打回扫码页；

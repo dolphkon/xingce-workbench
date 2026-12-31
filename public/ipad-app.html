@@ -3126,12 +3126,111 @@
   var xcAutoBound = false       // 生命周期监听是否已绑定
   var XC_SYNC_KEY = 'xingce-cloud-sync-on'   // 用户是否开启云同步（登录后自动开）
 
-  /* 与主站共用同一把 Web Lock 串行化 refresh_token 轮换，避免跨页并发续期互相 invalid_grant */
-  var XC_REFRESH_LOCK_NAME = 'workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey + ':refresh'
+  /* 与主站共用同一把锁串行化 refresh_token 轮换，避免跨页并发续期互相 invalid_grant */
+  var XC_SESSION_KEY = 'workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey
+  var XC_BACKUP_KEY = 'xingce-cloud-session-backup-v1'
+  var XC_REFRESH_LOCK_NAME = XC_SESSION_KEY + ':refresh'
+  var XC_LEASE_KEY = XC_REFRESH_LOCK_NAME + ':lease'
+  var XC_LOCK_OWNER = String(Date.now()) + '-' + Math.random().toString(36).slice(2)
+  /* 同页并发续期的排队链：同页重入不得放行，避免本页两个流程用同一旧句柄并发
+     请求 /v1/token，服务端单次轮换必有一方 invalid_grant → SDK abandon() 清会话
+     → 误报「云登录已过期」。与跨页互斥共用同一把锁，语义统一为严格串行。 */
+  var xcLockChain = Promise.resolve()
+  var xcFailedHandle = null
+  function xcReadSession(key) {
+    try {
+      var raw = localStorage.getItem(key)
+      if (!raw) return null
+      var p = JSON.parse(raw)
+      return p && typeof p.refreshToken === 'string' && p.refreshToken ? p : null
+    } catch (e) { return null }
+  }
+  function xcWriteBackup(s) {
+    try { localStorage.setItem(XC_BACKUP_KEY, JSON.stringify(s)) } catch (e) {}
+  }
+  function xcReadLease() {
+    try {
+      var p = JSON.parse(localStorage.getItem(XC_LEASE_KEY) || 'null')
+      return p && typeof p.owner === 'string' && typeof p.expiresAt === 'number' ? p : null
+    } catch (e) { return null }
+  }
+  function xcWithLeaseLock(fn) {
+    var deadline = Date.now() + 12000
+    return new Promise(function (resolve, reject) {
+      (function attempt() {
+        var cur = xcReadLease()
+        if (!cur || cur.owner === XC_LOCK_OWNER || cur.expiresAt <= Date.now()) {
+          try {
+            localStorage.setItem(XC_LEASE_KEY, JSON.stringify({ owner: XC_LOCK_OWNER, expiresAt: Date.now() + 8000 }))
+          } catch (e) { return Promise.resolve().then(fn).then(resolve, reject) }
+          if (xcReadLease() && xcReadLease().owner === XC_LOCK_OWNER) {
+            // 执行前复核：租约期间若被其它页覆盖，释放并重新排队，绝不并发续期
+            return Promise.resolve().then(function () {
+              if (xcReadLease() && xcReadLease().owner !== XC_LOCK_OWNER) {
+                try { localStorage.removeItem(XC_LEASE_KEY) } catch (e) {}
+                return attempt()
+              }
+              return Promise.resolve().then(fn).then(function (r) {
+                try { if (xcReadLease() && xcReadLease().owner === XC_LOCK_OWNER) localStorage.removeItem(XC_LEASE_KEY) } catch (e) {}
+                resolve(r)
+              }, function (e) {
+                try { if (xcReadLease() && xcReadLease().owner === XC_LOCK_OWNER) localStorage.removeItem(XC_LEASE_KEY) } catch (e2) {}
+                reject(e)
+              })
+            })
+          }
+        }
+        if (Date.now() >= deadline) return Promise.resolve().then(fn).then(resolve, reject)
+        setTimeout(attempt, 45)
+      })()
+    })
+  }
   function xcWithRefreshLock(fn) {
     var locks = navigator.locks
-    if (!locks || typeof locks.request !== 'function') return fn()
-    return locks.request(XC_REFRESH_LOCK_NAME, fn)
+    if (locks && typeof locks.request === 'function') {
+      // Web Locks 本身跨标签页互斥，回调内直接执行（不再递归，避免无限重入）
+      return locks.request(XC_REFRESH_LOCK_NAME, fn)
+    }
+    // 无 Web Locks 的旧 WebView：同页排队链保证串行，跨页靠租约锁互斥
+    var run = xcLockChain.then(function () { return xcWithLeaseLock(fn) })
+    xcLockChain = run.then(function () {}, function () {})
+    return run
+  }
+  /* SDK abandon() 误清共享会话后的自愈：用备份句柄直接续期并回写主会话键 */
+  function xcRestoreFromBackup(cloud) {
+    var backup = xcReadSession(XC_BACKUP_KEY)
+    if (!backup || !backup.refreshToken) return Promise.resolve(null)
+    return xcWithRefreshLock(function () {
+      var disk = xcReadSession(XC_SESSION_KEY)
+      if (disk && disk.user && disk.user.id) { xcWriteBackup(disk); return Promise.resolve(disk) }
+      return fetch('https://xingce-workbench-ai.app.workbuddy.host/.cloud/auth/v1/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-wb-webapp-access-key': XC_CLOUD_CFG.publishableKey },
+        body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: backup.refreshToken })
+      }).then(function (r) {
+        if (!r.ok) {
+          if (r.status === 401 || r.status === 400) { try { localStorage.removeItem(XC_BACKUP_KEY) } catch (e) {} }
+          return null
+        }
+        return r.json().then(function (p) {
+          if (!p || typeof p.access_token !== 'string' || !p.access_token) return null
+          var uid = typeof p.sub === 'string' ? p.sub : (backup.user && backup.user.id) || ''
+          if (!uid) return null
+          var next = {
+            accessToken: p.access_token,
+            refreshToken: typeof p.refresh_token === 'string' && p.refresh_token ? p.refresh_token : backup.refreshToken,
+            expiresAt: Date.now() + (typeof p.expires_in === 'number' ? p.expires_in : 3600) * 1000,
+            user: { id: uid, name: (p.user && p.user.name) || (backup.user && backup.user.name) || '用户' },
+            raw: p
+          }
+          localStorage.setItem(XC_SESSION_KEY, JSON.stringify(next))
+          xcWriteBackup(next)
+          var c = cloud || xcCloud
+          try { if (c && c.auth && c.auth.sessions) c.auth.sessions.commitSignIn(next) } catch (e) {}
+          return next
+        })
+      }).catch(function () { return null })
+    })
   }
   function xcGuardCloudAuth(cloud) {
     if (!cloud || !cloud.auth || cloud.auth.__xcGuarded) return cloud
@@ -3146,6 +3245,34 @@
       if (origToken) auth.getAccessToken = function () { return xcWithRefreshLock(origToken) }
       if (origRefresh) auth.refreshSession = function () { return xcWithRefreshLock(origRefresh) }
       if (origCb) auth.handleWechatWebCallback = function (q) { return xcWithRefreshLock(function () { return origCb(q) }) }
+      var origExchange = typeof auth.exchangeRefreshHandle === 'function' ? auth.exchangeRefreshHandle.bind(auth) : null
+      if (origExchange) {
+        auth.exchangeRefreshHandle = function (handle) {
+          return origExchange(handle).then(function (s) { xcFailedHandle = null; return s }, function (err) { xcFailedHandle = handle; throw err })
+        }
+      }
+      var sessions = auth.sessions
+      if (sessions && sessions.store && typeof sessions.store.write === 'function') {
+        var origWrite = sessions.store.write.bind(sessions.store)
+        sessions.store.write = function (s) { origWrite(s); if (s && s.refreshToken) xcWriteBackup(s) }
+      }
+      if (sessions && typeof sessions.abandon === 'function') {
+        var origAbandon = sessions.abandon.bind(sessions)
+        sessions.abandon = function () {
+          var onDisk = xcReadSession(XC_SESSION_KEY)
+          if (onDisk && onDisk.refreshToken && xcFailedHandle && onDisk.refreshToken !== xcFailedHandle) {
+            // 别的页已成功轮换并落盘：SDK 的 abandon() 缺少 commit guard，严禁清掉新会话
+            try { sessions.emit('SIGNED_IN', onDisk) } catch (e) {}
+            xcWriteBackup(onDisk)
+            return null
+          }
+          if (onDisk && onDisk.refreshToken) xcWriteBackup(onDisk)
+          var r = origAbandon()
+          xcRestoreFromBackup(cloud)
+          return r
+        }
+      }
+      xcRestoreFromBackup(cloud)
       auth.__xcGuarded = true
     } catch (e) {}
     return cloud
@@ -3703,7 +3830,14 @@
         if (event !== 'SIGNED_OUT' || !xcUser) return
         var raw
         try { raw = JSON.parse(localStorage.getItem('workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey) || 'null') } catch (e) {}
-        if (!raw || !raw.refreshToken) { xcUser = null; xcUpdateSyncBar(); return }
+        if (!raw || !raw.refreshToken) {
+          xcRestoreFromBackup().then(function (s) {
+            if (!s || !s.user || !s.user.id) { xcUser = null; xcUpdateSyncBar(); return }
+            xcUser = { id: s.user.id, name: s.user.name || '用户' }
+            xcUpdateSyncBar()
+          })
+          return
+        }
         setTimeout(function () { xcInitCloud() }, 800)
         setTimeout(function () { xcInitCloud() }, 2600)
       })
