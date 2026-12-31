@@ -20,8 +20,18 @@ ok(syncSrc.includes('export function hasStoredRefreshHandle()'), '须能判断�
 ok(/if \(hasStoredRefreshHandle\(\)\) \{[\s\S]{0,900}refreshSessionGuarded\(cloud\)/.test(syncSrc) &&
   /refreshSessionGuarded[\s\S]{0,600}cloud\.auth\.refreshSession\(\)/.test(syncSrc),
   'restoreAuth 在无会话但仍有句柄时须强制续期恢复（跨页互斥）')
-ok(syncSrc.includes('withRefreshLock') && syncSrc.includes('export async function getSessionGuarded'),
-  '会话读取与强制续期均须跨标签页串行化，避免单次轮换 refresh_token 冲突')
+const cloudSrc = readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')
+ok(cloudSrc.includes('withRefreshLock') && cloudSrc.includes('REFRESH_LOCK_NAME') &&
+  ["'getSession'", "'getAccessToken'", "'refreshSession'", "'handleWechatWebCallback'"]
+    .every((name) => cloudSrc.includes(`wrap(${name})`)) && syncSrc.includes('export async function getSessionGuarded'),
+  'SDK client 全体会话入口（含 database 隐式续期所走的 getAccessToken）须跨页串行化，避免单次轮换 refresh_token 冲突')
+for (const ipadFile of ['public/ipad-app.html', 'public/ipad.html']) {
+  const html = readFileSync(new URL(`../${ipadFile}`, import.meta.url), 'utf8')
+  ok(html.includes("'workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey + ':refresh'") &&
+    html.includes("auth.getAccessToken = function () { return xcWithRefreshLock(origToken) }") &&
+    html.includes('function xcBindAuthRecovery'),
+    `${ipadFile} 须与主站共用同一把 Web Lock 并覆盖 getAccessToken 隐式续期`)
+}
 ok(authSrc.includes('refreshSessionGuarded(cloud)') && authSrc.includes('justSignedInAtRef'),
   '保活续期须受跨页锁保护，刚登录后的 SIGNED_OUT 须优先复核恢复')
 ok(/confirmSignedOut[\s\S]{0,1800}acquireSession\(cloud\)/.test(authSrc),

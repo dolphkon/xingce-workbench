@@ -3126,11 +3126,35 @@
   var xcAutoBound = false       // 生命周期监听是否已绑定
   var XC_SYNC_KEY = 'xingce-cloud-sync-on'   // 用户是否开启云同步（登录后自动开）
 
+  /* 与主站共用同一把 Web Lock 串行化 refresh_token 轮换，避免跨页并发续期互相 invalid_grant */
+  var XC_REFRESH_LOCK_NAME = 'workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey + ':refresh'
+  function xcWithRefreshLock(fn) {
+    var locks = navigator.locks
+    if (!locks || typeof locks.request !== 'function') return fn()
+    return locks.request(XC_REFRESH_LOCK_NAME, fn)
+  }
+  function xcGuardCloudAuth(cloud) {
+    if (!cloud || !cloud.auth || cloud.auth.__xcGuarded) return cloud
+    try {
+      var auth = cloud.auth
+      var origGet = auth.getSession ? auth.getSession.bind(auth) : null
+      var origToken = auth.getAccessToken ? auth.getAccessToken.bind(auth) : null
+      var origRefresh = auth.refreshSession ? auth.refreshSession.bind(auth) : null
+      var origCb = auth.handleWechatWebCallback ? auth.handleWechatWebCallback.bind(auth) : null
+      if (origGet) auth.getSession = function () { return xcWithRefreshLock(origGet) }
+      // database/storage 请求隐式续期走 getAccessToken，必须一并串行化
+      if (origToken) auth.getAccessToken = function () { return xcWithRefreshLock(origToken) }
+      if (origRefresh) auth.refreshSession = function () { return xcWithRefreshLock(origRefresh) }
+      if (origCb) auth.handleWechatWebCallback = function (q) { return xcWithRefreshLock(function () { return origCb(q) }) }
+      auth.__xcGuarded = true
+    } catch (e) {}
+    return cloud
+  }
   function xcGetCloud() {
     if (xcCloud) return xcCloud
     if (typeof window.WorkBuddyCloud === 'undefined' || !window.WorkBuddyCloud.createWorkBuddyCloud) return null
     try {
-      xcCloud = window.WorkBuddyCloud.createWorkBuddyCloud(XC_CLOUD_CFG)
+      xcCloud = xcGuardCloudAuth(window.WorkBuddyCloud.createWorkBuddyCloud(XC_CLOUD_CFG))
     } catch (e) { xcCloud = null }
     return xcCloud
   }
@@ -3670,9 +3694,25 @@
       .catch(function () { XC_PAPERS_SYNCING = false; return false })
   }
 
+  var xcAuthListenerBound = false
+  function xcBindAuthRecovery(cloud) {
+    if (xcAuthListenerBound || !cloud.auth || !cloud.auth.onAuthStateChange) return
+    xcAuthListenerBound = true
+    try {
+      cloud.auth.onAuthStateChange(function (event, session) {
+        if (event !== 'SIGNED_OUT' || !xcUser) return
+        var raw
+        try { raw = JSON.parse(localStorage.getItem('workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey) || 'null') } catch (e) {}
+        if (!raw || !raw.refreshToken) { xcUser = null; xcUpdateSyncBar(); return }
+        setTimeout(function () { xcInitCloud() }, 800)
+        setTimeout(function () { xcInitCloud() }, 2600)
+      })
+    } catch (e) {}
+  }
   function xcInitCloud() {
     var cloud = xcGetCloud()
     if (!cloud) { xcUpdateSyncBar(); return }
+    xcBindAuthRecovery(cloud)
     var url = new URL(window.location.href)
     var hasCb = url.searchParams.has('code') || url.searchParams.has('error')
     var chain
@@ -3682,7 +3722,17 @@
         return cloud.auth.getSession().then(function (s) { return (s && s.data) || null })
       })
     } else {
-      chain = cloud.auth.getSession().then(function (s) { return (s && s.data) || null })
+      chain = cloud.auth.getSession().then(function (s) {
+        if (s && s.data && s.data.user && s.data.user.id) return s.data
+        // SDK 冷却/网络抖动时 getSession 可返回空但本地句柄仍有效：受锁强制续期并复核
+        var raw
+        try { raw = JSON.parse(localStorage.getItem('workbuddy-cloud.session.' + XC_CLOUD_CFG.publishableKey) || 'null') } catch (e) {}
+        if (!raw || !raw.refreshToken) return null
+        return cloud.auth.refreshSession().then(function (r) {
+          if (r && r.data && r.data.user && r.data.user.id) return r.data
+          return cloud.auth.getSession().then(function (s2) { return (s2 && s2.data) || null })
+        })
+      })
     }
     chain.then(function (session) {
       if (!session || !session.user || !session.user.id) { xcUpdateSyncBar(); return }
@@ -3708,7 +3758,11 @@
   function xcSignIn() {
     var cloud = xcGetCloud()
     if (!cloud) { say('云同步组件加载失败，请检查网络后重试'); return }
-    cloud.auth.signInWithOAuth({ provider: 'wechat', redirectTo: window.location.origin + window.location.pathname })
+    var back = new URL(window.location.origin + window.location.pathname)
+    new URL(window.location.href).searchParams.forEach(function (v, k) {
+      if (['code', 'state', 'provider'].indexOf(k) < 0) back.searchParams.set(k, v)
+    })
+    cloud.auth.signInWithOAuth({ provider: 'wechat', redirectTo: back.toString() })
       .then(function (r) {
         if (r && r.error) { say('登录失败：' + (r.error.message || '请重试')); return }
         if (r && r.data && r.data.url) window.location.assign(r.data.url)

@@ -1,5 +1,5 @@
 // 会话保活 + 过期提示回归测试：防止「登录过一会儿又要重新登录」复发
-// 1) SDK 默认只在 access token 过期前 90s 续期，设备休眠/网络抖动易错过窗口 → 必须提前 10 分钟强制轮换句柄
+// 1) SDK 默认只在 access token 过期前 90s 续期，设备休眠/网络抖动易错过窗口 → 提前 2 分钟强制轮换句柄（过早轮换会放大单次 refresh_token 跨页竞态）
 // 2) SIGNED_OUT 必须区分「从未登录」与「登录过期」，且不能把用户主动退出误判成过期
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -19,9 +19,9 @@ assert.ok(/export function getCloudForLlm\(\)[\s\S]*?return getSharedClient\(\)/
 assert.ok(!/llmCloudPromise/.test(cloudSrc), '不得保留独立的 LLM client 实例')
 
 // ① 保活常量与刷新调用
-assert.ok(/KEEPALIVE_REFRESH_AHEAD_MS\s*=\s*10\s*\*\s*60\s*\*\s*1000/.test(authSrc), '必须提前 10 分钟续期（SDK 默认仅 90 秒）')
+assert.ok(/KEEPALIVE_REFRESH_AHEAD_MS\s*=\s*2\s*\*\s*60\s*\*\s*1000/.test(authSrc), '须提前 2 分钟续期（早于 SDK 90 秒窗口，且不过度放大单次句柄轮换竞态）')
 assert.ok(/KEEPALIVE_CHECK_MS\s*=\s*5\s*\*\s*60\s*\*\s*1000/.test(authSrc), '保活检查周期应为 5 分钟')
-assert.ok(authSrc.includes('cloud.auth.refreshSession()'), '保活必须调用 refreshSession 轮换句柄')
+assert.ok(authSrc.includes('refreshSessionGuarded(cloud)'), '保活必须走受跨页锁保护的 refreshSession 轮换句柄')
 assert.ok(authSrc.includes('data.expiresAt - Date.now()'), '应先读 expiresAt 判断是否进入续期窗口')
 assert.ok(authSrc.includes('clearInterval(keepAlive)'), '卸载时必须清理保活定时器，避免泄漏')
 
@@ -35,11 +35,11 @@ assert.ok(authSrc.includes('lastUser: SyncUser | null'), 'AuthState 必须暴露
 assert.ok(/onAuthStateChange\(\(event, session\)/.test(authSrc), '回调必须接收 event 参数以区分事件类型')
 assert.ok(authSrc.includes("event === 'SIGNED_OUT'"), '仅在 SIGNED_OUT 事件判定过期')
 assert.ok(authSrc.includes('confirmSignedOut'), 'SIGNED_OUT 必须二次确认会话后才判过期')
-assert.ok(authSrc.includes("cloud.auth.getSession()"), '二次确认需调用 getSession')
+assert.ok(authSrc.includes('getSessionGuarded(cloud)'), '会话读取须走跨页互斥入口')
 assert.ok(authSrc.includes('INITIAL_SESSION'), '必须显式忽略 INITIAL_SESSION 的空 session')
 
 const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'utf8')
-assert.ok(/const retry = await withTimeout\(cloud\.auth\.getSession\(\)/.test(syncSrc), 'OAuth 回调未返回 session 时须复核真实会话')
+assert.ok(/const retry = await getSessionGuarded\(cloud\)/.test(syncSrc), 'OAuth 回调未返回 session 时须经跨页互斥入口复核真实会话')
 assert.ok(syncSrc.includes('oauthRestoreInFlight'), 'StrictMode 双挂载时 OAuth 回调必须去重，只消费一次 code')
 assert.ok(/finally\(\(\) => \{ oauthRestoreInFlight = null \}\)/.test(syncSrc), '回调去重锁消费后须复位，避免阻塞后续真实登录')
 // ④ 登录恢复后必须冲刷待推送队列，否则过期期间编辑的笔记/解析留在本地、被云端旧版覆盖

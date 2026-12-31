@@ -79,7 +79,7 @@ const recovered = await acquireSession(fakeCloud(
   async () => { refreshCalls += 1; return { data: { user: { id: 'u-recovered' } }, error: null } },
 ))
 ok(recovered.session?.user?.id === 'u-recovered', '冷却期空会话须经强制续期后恢复')
-ok(refreshCalls === 1 && getCalls === 2, '须在两次 getSession 为空后才强制续期')
+ok(refreshCalls === 1 && getCalls === 3, '须在两次 getSession 为空后、再经续期前复核新句柄才强制续期（共 3 次读取）')
 
 const stillTransient = await acquireSession(fakeCloud(
   async () => ({ data: null, error: null }),

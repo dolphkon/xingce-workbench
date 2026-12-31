@@ -148,8 +148,6 @@ export function hasStoredRefreshHandle(): boolean {
   }
 }
 
-/** Web Locks 名称：同域所有标签页/页面共用同一 publishableKey 的 refresh 句柄 */
-const REFRESH_LOCK_NAME = `${SESSION_STORAGE_KEY}:refresh`
 /** 同一 refresh 句柄下短时复用已取得的会话，避免一轮同步链路反复触发 SDK 续期轮换 */
 const ACQUIRED_SESSION_TTL_MS = 10_000
 
@@ -164,41 +162,34 @@ function readStoredRefreshToken(): string | null {
   }
 }
 
-async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
-  const locks = (navigator as Navigator & {
-    locks?: { request: (name: string, callback: () => Promise<T>) => Promise<T> }
-  }).locks
-  if (!locks?.request) return fn()
-  return locks.request(REFRESH_LOCK_NAME, fn)
-}
-
 /**
- * 跨标签页安全的会话读取。
- * SDK 的 getSession() 在 token 临期（<90s）时会内部触发续期并轮换 refresh_token，
- * 因此它与 refreshSession() 一样需要跨页串行化，否则同域两页同时 getSession()
- * 会用同一句柄并发请求 /v1/token。
+ * 跨标签页安全的会话读取。跨页互斥已在 cloud.ts 下沉到 SDK client 全体会话入口
+ * （含 database 请求隐式续期所走的 getAccessToken），这里保留统一语义出口。
  */
 export async function getSessionGuarded(cloud: CloudForSync): Promise<SessionResult> {
-  return withRefreshLock(() => cloud.auth.getSession())
+  return cloud.auth.getSession()
 }
 
 /**
- * 跨标签页安全的强制续期。
- * 云 SDK 的 refresh_token 单次轮换；同域多标签页（主站 + ipad-app.html）共用
- * localStorage 里的同一句柄，若并发调用 /v1/token，必有一个拿 invalid_grant →
- * SDK abandon() 清空共享 session 并广播 SIGNED_OUT，表现为「刚扫码登录就被要求重新登录」。
- * 用 Web Locks 串行化，并在获得锁后先读会话：若其它页已轮换并落盘新会话则直接复用。
- * 注意：这里在锁内直接调用 cloud.auth.getSession()，不得调用 getSessionGuarded（会重入死锁）。
+ * 跨标签页安全的强制续期：先复核是否已被其它页轮换并落盘新会话，避免重复请求 /v1/token。
  */
 export async function refreshSessionGuarded(cloud: CloudForSync): Promise<RefreshResult> {
   const fallback: RefreshResult = { data: null, error: { kind: 'network', message: '会话续期超时', status: 0 } }
-  return withRefreshLock(async () => {
-    const latest = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
-      data: null, error: { kind: 'network', message: '会话读取超时', status: 0 },
-    } as SessionResult)
-    if (latest.data?.user?.id) return { data: latest.data, error: null } as RefreshResult
-    return withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
-  })
+  const latest = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+    data: null, error: { kind: 'network', message: '会话读取超时', status: 0 },
+  } as SessionResult)
+  if (latest.data?.user?.id) return { data: latest.data, error: null } as RefreshResult
+  return withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
+}
+
+/**
+ * OAuth 回调兑换（在 cloud.ts 已纳入同一把跨页锁）。
+ * 回调刚落盘新会话时若另一页正用旧句柄续期，互斥可避免 invalid_grant 清空刚写好的新会话。
+ */
+export async function handleWechatCallbackGuarded(
+  cloud: CloudForSync,
+): Promise<Awaited<ReturnType<CloudForSync['auth']['handleWechatWebCallback']>>> {
+  return cloud.auth.handleWechatWebCallback()
 }
 
 /**
@@ -364,7 +355,7 @@ export async function restoreAuth(): Promise<SyncUser | null> {
       let session: Awaited<ReturnType<typeof cloud.auth.handleWechatWebCallback>>['data'] = null
       let callbackError = false
       if (provider === 'wechat' || !provider) {
-        const result = await cloud.auth.handleWechatWebCallback()
+        const result = await handleWechatCallbackGuarded(cloud)
         session = result.data
         callbackError = Boolean(result.error)
       }

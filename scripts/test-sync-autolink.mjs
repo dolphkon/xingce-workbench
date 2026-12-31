@@ -49,7 +49,7 @@ ok(/setSyncError\(reason \?\? '同步失败，请点击重试'\)[\s\S]{0,80}setS
 ok(/setSyncPhase\('offline'\)/.test(authSrc), '退出/过期须切回 offline')
 // 会话过期只由 onAuthStateChange 的 SIGNED_OUT + confirmSignedOut 二次确认判定，sync 一次"请先登录"不得误判
 ok(/const confirmSignedOut = \(expectedPrevId: string\)/.test(authSrc), '过期须由 confirmSignedOut 二次确认判定')
-ok(/if \(prevId === expectedPrevId && !manualSignOutRef\.current\) \{[\s\S]{0,120}setSessionExpired\(true\)/.test(authSrc), '仅 SIGNED_OUT 二次确认无会话才标记过期')
+ok(/if \(prevId === expectedPrevId && !manualSignOutRef\.current\) \{[\s\S]{0,600}setSessionExpired\(true\)/.test(authSrc), '仅 SIGNED_OUT 二次确认无会话且无句柄才标记过期')
 // sync 的会话未就绪分支：退避等待、不 setSessionExpired、不误报红色失败
 const syncBlock = authSrc.slice(authSrc.indexOf('const sync = useCallback'), authSrc.indexOf('// 保持最新 sync 引用'))
 ok(!/setSessionExpired\(true\)/.test(syncBlock), 'sync 一次失败绝不能标记会话过期（刚登录 session 未落盘会误报）')

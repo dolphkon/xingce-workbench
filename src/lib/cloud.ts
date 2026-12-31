@@ -44,6 +44,47 @@ function getSharedClient(): Promise<CloudClient> {
   return sharedClientPromise
 }
 
+/**
+ * 跨标签页/跨页面（主站 + ipad-app.html）共用的 refresh_token 轮换互斥锁。
+ * 云 SDK 的 refresh_token 单次轮换，同域两页共用同一个 localStorage 会话键：
+ * 只要并发请求 /v1/token，必有一方拿 invalid_grant → SDK abandon() 清空共享会话并
+ * 广播 SIGNED_OUT，表现为「刚扫码登录就被要求重新登录」。
+ *
+ * 关键：SDK 的 database/storage 请求走 auth.getAccessToken() → sessions.ensure()，
+ * 它不会经过 auth.getSession()。因此互斥必须下沉到 SDK client 的全体会话入口
+ * （getSession / getAccessToken / refreshSession / handleWechatWebCallback），
+ * 只在业务层包装 getSession 会漏掉数据请求触发的隐式续期。
+ */
+export const REFRESH_LOCK_NAME = `${SESSION_STORAGE_KEY}:refresh`
+
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Navigator & {
+    locks?: { request: (name: string, callback: () => Promise<T>) => Promise<T> }
+  }).locks
+  if (!locks?.request) return fn()
+  return locks.request(REFRESH_LOCK_NAME, fn) as Promise<T>
+}
+
+function guardAuthSession(client: CloudClient): CloudClient {
+  try {
+    const auth = client.auth as unknown as Record<string, unknown> & { __wbGuarded?: boolean }
+    if (auth.__wbGuarded) return client
+    const wrap = (name: string) => {
+      const fn = auth[name]
+      if (typeof fn !== 'function') return
+      auth[name] = (...args: unknown[]) => withRefreshLock(() => (fn as (...a: unknown[]) => Promise<unknown>).apply(auth, args))
+    }
+    wrap('getSession')
+    wrap('getAccessToken')
+    wrap('refreshSession')
+    wrap('handleWechatWebCallback')
+    auth.__wbGuarded = true
+  } catch {
+    // 若 SDK 将 auth 定义为不可写，退化为无锁；业务层仍可通过 acquireSession 复核恢复
+  }
+  return client
+}
+
 function createClient(): Promise<CloudClient> {
   return import('@tencent-ai/workbuddy-cloud-sdk')
     .then(({ createWorkBuddyCloud }) => createWorkBuddyCloud({
@@ -51,6 +92,7 @@ function createClient(): Promise<CloudClient> {
       oauthRelayBaseUrl: OAUTH_RELAY,
       publishableKey: PUBLISHABLE_KEY,
     }))
+    .then(guardAuthSession)
 }
 
 /**
