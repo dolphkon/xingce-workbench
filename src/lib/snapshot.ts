@@ -116,7 +116,8 @@ export function mergeStores(
       }
       if (localDeleted) {
         if (!remoteEntry || !remoteDeleted) {
-          pushes.push({ store, item_id: id, payload: {}, updatedAt: Date.now(), deleted: true })
+          // 墓碑时间戳须严格大于远端更新时间，避免时钟偏差导致删除与编辑同时间戳分歧
+          pushes.push({ store, item_id: id, payload: {}, updatedAt: Math.max(Date.now(), remoteTime + 1), deleted: true })
         }
         return
       }

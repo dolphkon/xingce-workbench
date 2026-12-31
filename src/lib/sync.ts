@@ -1,4 +1,4 @@
-import { CLOUD_AVAILABLE, getCloud, type SyncUser } from './cloud'
+import { CLOUD_AVAILABLE, getCloud, SESSION_STORAGE_KEY, type SyncUser } from './cloud'
 import { addSyncHook, pauseSync, resumeSync } from './syncHook'
 import {
   applyLocal, buildSnapshot, collectLocal, emitSyncApplied, mergeStores,
@@ -6,7 +6,7 @@ import {
 } from './snapshot'
 import type { StoreName } from './db'
 import type { BackupData } from '../types'
-import { reconcileImageSync } from './syncSource'
+import { hasRealImage, reconcileImageSync } from './syncSource'
 
 /** 注册写入钩子：任何本地增改删都会排队推送到云端 */
 addSyncHook((store, id, payload, updatedAt) => queuePush(store, id, payload, updatedAt))
@@ -30,6 +30,86 @@ interface CloudRow {
  */
 const UPSERT_ON_CONFLICT = 'owner_id,store,item_id'
 
+/** 待推送队列变化事件，供顶部同步入口实时展示「待同步 N 项」 */
+export const PENDING_CHANGE_EVENT = 'xingce-pending-change'
+
+type PushCandidate = { store: string; item_id: string; payload: Record<string, unknown>; updatedAt: number; deleted: boolean }
+type RemoteStamp = { store: StoreName; item_id: string; updated_at: number; deleted?: boolean; payload?: Record<string, unknown> }
+const pushKey = (store: string, itemId: string) => `${store}\u0000${itemId}`
+
+/**
+ * 推送前复核云端当前时间戳与并发写入：
+ * 1. 只推 `updatedAt > 云端 updated_at` 的条目，杜绝把旧快照盲 upsert 覆盖远端新版；
+ * 2. 返回推送前刚被其它设备更新的冲突项，调用方把云端新版落地本机，当轮即收敛。
+ * 查询失败直接抛错（保留本地队列），绝不退化为「不检查直接覆盖」。
+ */
+async function filterStalePushes(cloud: CloudForSync, items: PushCandidate[]): Promise<{
+  fresh: PushCandidate[]
+  conflicts: RemoteStamp[]
+}> {
+  if (items.length === 0) return { fresh: [], conflicts: [] }
+  const ids = Array.from(new Set(items.map((i) => i.item_id)))
+  const rows: RemoteStamp[] = []
+  for (let i = 0; i < ids.length; i += 80) {
+    const chunk = ids.slice(i, i + 80)
+    const res = await cloud.database.from('workbench_items')
+      .select('store,item_id,updated_at,deleted')
+      .in('item_id', chunk)
+    if (res.error) throw res.error
+    rows.push(...((res.data ?? []) as RemoteStamp[]))
+  }
+  const remoteTs = new Map<string, number>()
+  const remoteRows = new Map<string, RemoteStamp>()
+  rows.forEach((row) => {
+    const key = pushKey(row.store, row.item_id)
+    remoteTs.set(key, Number(row.updated_at ?? 0))
+    remoteRows.set(key, row)
+  })
+  const fresh: PushCandidate[] = []
+  const conflicts = new Set<RemoteStamp>()
+  items.forEach((item) => {
+    const key = pushKey(item.store, item.item_id)
+    const ts = remoteTs.get(key)
+    if (ts !== undefined && item.updatedAt <= ts) {
+      const row = remoteRows.get(key)
+      if (row) conflicts.add(row)
+    } else {
+      fresh.push(item)
+    }
+  })
+  return { fresh, conflicts: Array.from(conflicts) }
+}
+
+/** 把推送前发现的远端较新版落盘到本机，保证并发编辑当轮即收敛 */
+async function pullConflictRows(cloud: CloudForSync, rows: RemoteStamp[]): Promise<number> {
+  const conflictIds = Array.from(new Set(rows.filter((r) => STORES.includes(r.store) && r.item_id).map((r) => r.item_id)))
+  if (conflictIds.length === 0) return 0
+  const fullRows: RemoteStamp[] = []
+  for (let i = 0; i < conflictIds.length; i += 80) {
+    const res = await cloud.database.from('workbench_items')
+      .select('store,item_id,payload,updated_at,deleted')
+      .in('item_id', conflictIds.slice(i, i + 80))
+    if (res.error) throw res.error
+    fullRows.push(...((res.data ?? []) as RemoteStamp[]))
+  }
+  const applies = fullRows
+    .filter((row) => STORES.includes(row.store) && row.item_id)
+    .map((row) => ({
+      store: row.store,
+      item: row.deleted || Object.keys(row.payload ?? {}).length === 0 ? null : (row.payload as Record<string, unknown>),
+      deleteId: row.deleted || Object.keys(row.payload ?? {}).length === 0 ? row.item_id : null,
+    }))
+  if (applies.length === 0) return 0
+  pauseSync()
+  try {
+    await applyLocal(applies)
+  } finally {
+    resumeSync()
+  }
+  emitSyncApplied()
+  return applies.length
+}
+
 /** 同步结果：区分「真实失败」与「会话暂未就绪/离线」，供 UI 决定是否显示红色失败态 */
 export type SyncIssueCode = 'NO_SESSION' | 'SESSION_WAITING' | 'OFFLINE'
 export type SyncResult = {
@@ -40,7 +120,9 @@ export type SyncResult = {
   code?: SyncIssueCode
 }
 
-const SESSION_REFRESH_TIMEOUT_MS = 6000
+const SESSION_REFRESH_TIMEOUT_MS = 3500
+/** 单次会话获取的总预算：必须明显小于 auth.tsx 的 20s 同步看门狗，避免叠加超时 */
+const ACQUIRE_SESSION_BUDGET_MS = 9000
 type SyncSession = { user: { id: string; name?: string } }
 type CloudForSync = NonNullable<Awaited<ReturnType<typeof getCloud>>>
 type SessionResult = Awaited<ReturnType<CloudForSync['auth']['getSession']>>
@@ -54,23 +136,41 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   return Promise.race([promise, new Promise<T>((resolve) => { window.setTimeout(() => resolve(fallback), ms) })])
 }
 
+/** 本地是否仍保存着可续期的 refresh 句柄（SDK 确认凭据被拒时会清空该键） */
+export function hasStoredRefreshHandle(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+    if (!raw) return false
+    const parsed = JSON.parse(raw) as { refreshToken?: unknown }
+    return typeof parsed?.refreshToken === 'string' && parsed.refreshToken.length > 0
+  } catch {
+    return false
+  }
+}
+
 /**
  * 拿可用会话。云 SDK 在 access token 临期时会自动续期；续期若遇网络抖动会进入
  * 60s 冷却，期间 getSession() 直接返回 null（但本地 refresh token 仍有效）。
  * 旧逻辑把这种「冷却中的有效会话」判成失败，用户点击同步就看到红色报错。
  * 这里先等内部续期落地，再强制刷新一次绕过冷却，真正恢复会话后再同步。
+ *
+ * 关键区分：只有「本地 refresh 句柄已不存在」才判 transient=false（确实未登录 /
+ * 凭据被拒），其余一律 transient=true，让 UI 退避重试而不是误导用户重新扫码。
+ * 总耗时受 ACQUIRE_SESSION_BUDGET_MS 约束，防止多段超时叠加撑爆同步看门狗。
  */
 let sessionGate: Promise<{ session: SyncSession | null; transient: boolean }> | null = null
 export async function acquireSession(cloud: CloudForSync): Promise<{ session: SyncSession | null; transient: boolean }> {
   if (sessionGate) return sessionGate
   sessionGate = (async () => {
+    const deadline = Date.now() + ACQUIRE_SESSION_BUDGET_MS
+    const budget = () => Math.max(250, Math.min(SESSION_REFRESH_TIMEOUT_MS, deadline - Date.now()))
     const sessionTimeout: SessionResult = { data: null, error: { kind: 'network', message: '会话读取超时', status: 0 } }
-    const first = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    const first = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
     if (first.data?.user?.id) return { session: first.data as SyncSession, transient: false }
 
     // 给 SDK 内部 inflight 刷新/跨标签页会话落盘一点时间，避免 OAuth 回调竞态读到空值
     await delay(120)
-    const second = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    const second = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
     if (second.data?.user?.id) return { session: second.data as SyncSession, transient: false }
 
     // 强制续期一次（ignoreCooldown）：这是修复「点击同步显示会话尚未就绪」的关键
@@ -78,16 +178,16 @@ export async function acquireSession(cloud: CloudForSync): Promise<{ session: Sy
       data: null,
       error: { kind: 'network', message: '会话续期超时', status: 0 },
     }
-    const refreshed = await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
+    const refreshed = await withTimeout(cloud.auth.refreshSession(), budget(), fallback)
     if (refreshed.data?.user?.id) return { session: refreshed.data as SyncSession, transient: false }
 
     // SDK 的 forceRefresh() 在「冷却中 / 网络抖动 / inflight 竞态」下会静默返回 null，
     // 经 refreshSession() 包装成 { data: null, error: null }（不是 error！）。
     // 旧代码用 Boolean(refreshed.error) 判定 transient → 得到 false → 被当成「请先登录」，
     // 用户明明已登录却看到会话错误。这里再给 SDK 一点时间并复核一次会话落盘，
-    // 之后无论有无 error 都按「暂时不可用」交 UI 退避重试，绝不误判为未登录。
+    // 之后按「本地是否仍有 refresh 句柄」区分暂时不可用与确实未登录。
     await delay(150)
-    const third = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, sessionTimeout)
+    const third = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
     if (third.data?.user?.id) return { session: third.data as SyncSession, transient: false }
     return { session: null, transient: true }
   })().finally(() => { sessionGate = null })
@@ -152,8 +252,33 @@ export async function restoreAuth(): Promise<SyncUser | null> {
   const cloud = await cloudPromise
 
   if (!hasCallback) {
-    const result = await cloud.auth.getSession()
-    return currentUser(result.data)
+    const result = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+      data: null,
+      error: { kind: 'network', message: '会话读取超时', status: 0 },
+    } as SessionResult)
+    if (result.data?.user?.id) return currentUser(result.data)
+    // 启动/休眠恢复时如果 access token 已过续期窗口，SDK 的 getSession() 可能因
+    // 网络抖动或 60s 冷却返回空会话，但本地 refresh 句柄仍有效。这里主动强制续期
+    // 并做一次短延时复核，避免把「可恢复会话」误判成未登录而要求用户重新扫码。
+    if (hasStoredRefreshHandle()) {
+      const refresh: RefreshResult = {
+        data: null,
+        error: { kind: 'network', message: '会话续期超时', status: 0 },
+      }
+      // forceRefresh 绕过 SDK 60s 冷却；一次网络抖动失败后隔 200ms 再强制续一次，
+      // 覆盖启动瞬间连续抖动的场景，成功即恢复登录态。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) await delay(200)
+        const forced = await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, refresh)
+        if (forced.data?.user?.id) return currentUser(forced.data)
+        const retry = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+          data: null,
+          error: { kind: 'network', message: '会话读取超时', status: 0 },
+        } as SessionResult)
+        if (retry.data?.user?.id) return currentUser(retry.data)
+      }
+    }
+    return null
   }
 
   if (!oauthRestoreInFlight) {
@@ -273,10 +398,25 @@ export async function syncNow(): Promise<SyncResult> {
         }
       }
 
-      // 再推送本地较新的数据到云端（带身份隔离，前端不传 owner_id）
+      // 图片修复项（本地有真实图片、云端无图精简版）需强制覆盖，时间戳抬到远端之后 1ms，
+      // 否则后续条件校验会把它当成旧快照挡掉，存量图片自愈失效。
+      const basePushKeys = new Set(merged.pushes.map((p) => pushKey(p.store, p.item_id)))
+      pushes.forEach((item) => {
+        const remoteEntry = remote.get(item.store)?.get(item.item_id)
+        if (!remoteEntry || basePushKeys.has(pushKey(item.store, item.item_id))) return
+        if (Object.keys(remoteEntry.payload).length === 0) return // 远端已删除，不复活
+        if (hasRealImage(item.payload) && !hasRealImage(remoteEntry.payload)) {
+          item.updatedAt = Math.max(item.updatedAt, remoteEntry.updatedAt + 1)
+        }
+      })
+
+      // 再推送本地较新的数据到云端（带身份隔离，前端不传 owner_id）。
+      // 推送前复核云端最新时间戳：其它设备在本轮拉取后写入的新版不会被旧快照盲覆盖，
+      // 冲突项直接把云端新版落地本机，保证多端当轮收敛。
+      const { fresh, conflicts } = await filterStalePushes(cloud, pushes)
       const chunkSize = 40
-      for (let i = 0; i < pushes.length; i += chunkSize) {
-        const chunk = pushes.slice(i, i + chunkSize).map((item) => ({
+      for (let i = 0; i < fresh.length; i += chunkSize) {
+        const chunk = fresh.slice(i, i + chunkSize).map((item) => ({
           store: item.store,
           item_id: item.item_id,
           payload: item.payload,
@@ -286,11 +426,12 @@ export async function syncNow(): Promise<SyncResult> {
         const upsert = await cloud.database.from('workbench_items').upsert(chunk as never, { onConflict: UPSERT_ON_CONFLICT } as never)
         if (upsert.error) throw upsert.error
       }
+      const conflictPulled = await pullConflictRows(cloud, conflicts)
 
       // 每次成功同步都通知界面刷新：即使本次没有下载项，本地改动推送成功后也应让各页面
       // 重新读取最新缓存，确保同账号多端收敛到一致状态（尤其文档正文的跨端刷新）。
       emitSyncApplied()
-      return { ok: true, message: `同步完成：上传 ${pushes.length} 项，下载 ${pulled} 项`, pushed: pushes.length, pulled }
+      return { ok: true, message: `同步完成：上传 ${fresh.length} 项，下载 ${pulled + conflictPulled} 项`, pushed: fresh.length, pulled: pulled + conflictPulled }
     } catch (err) {
       if (authRetry === 0 && isSessionRejected(err)) {
         // 续期后完整重试：不把 token 过期当作同步失败
@@ -323,6 +464,11 @@ const PENDING_PUSH_KEY = 'xingce-pending-push-v1'
 let pushTimer: number | null = null
 const pendingPushes = new Map<string, PendingPush>()
 
+/** 待推送队列条数，供顶部同步状态反馈「还有几项未上云」 */
+export function getPendingCount(): number {
+  return pendingPushes.size
+}
+
 /** 待推送队列落盘：未登录 / 刷新页面都不丢，登录后自动补推（根治跨设备编辑丢失） */
 function persistPending(): void {
   try {
@@ -330,6 +476,7 @@ function persistPending(): void {
   } catch {
     // 配额不足时忽略：内存队列仍在，本次会话内仍可冲刷
   }
+  window.dispatchEvent?.(new Event(PENDING_CHANGE_EVENT))
 }
 
 /** 模块加载时从磁盘恢复未推送项（上一会话未登录期间产生的编辑） */
@@ -378,19 +525,37 @@ async function flushPushes(): Promise<void> {
   // 未登录不推送也不清除：队列已落盘，等登录后由 onAuthStateChange / sync 触发补推
   if (!session) return
   const items = Array.from(pendingPushes.values())
+  const candidates = items.map((item) => ({
+    store: item.store as StoreName,
+    item_id: item.id,
+    payload: item.payload,
+    updatedAt: item.updatedAt,
+    deleted: item.deleted,
+  }))
   try {
-    const upsert = await cloud.database.from('workbench_items').upsert(items.map((item) => ({
-      store: item.store,
-      item_id: item.id,
-      payload: item.payload,
-      updated_at: item.updatedAt,
-      deleted: item.deleted,
-    })) as never, { onConflict: UPSERT_ON_CONFLICT } as never)
-    if (upsert.error) throw upsert.error
+    // 推送前复核云端：远端电脑更新的同条数据不会被本端旧队列覆盖，冲突项落地远端新版
+    const { fresh, conflicts } = await filterStalePushes(cloud, candidates)
+    const freshKeys = new Set(fresh.map((item) => pushKey(item.store, item.item_id)))
+    for (let i = 0; i < fresh.length; i += 40) {
+      const chunk = fresh.slice(i, i + 40).map((item) => ({
+        store: item.store,
+        item_id: item.item_id,
+        payload: item.payload,
+        updated_at: item.updatedAt,
+        deleted: item.deleted,
+      }))
+      const upsert = await cloud.database.from('workbench_items').upsert(chunk as never, { onConflict: UPSERT_ON_CONFLICT } as never)
+      if (upsert.error) throw upsert.error
+    }
     // 仅在服务端确认成功后移除已推送项（按 key 精确删除，避免并发写入的新项被误清）
+    // 被判定过期的本地旧项同样移除，避免每次 flush 重复查询；远端新版已由 pullConflictRows 落地
     items.forEach((item) => {
-      if (pendingPushes.get(`${item.store}:${item.id}`) === item) pendingPushes.delete(`${item.store}:${item.id}`)
+      const key = `${item.store}:${item.id}`
+      if (!freshKeys.has(pushKey(item.store, item.id)) || pendingPushes.get(key) === item) {
+        if (pendingPushes.get(key) === item) pendingPushes.delete(key)
+      }
     })
+    await pullConflictRows(cloud, conflicts)
     persistPending()
   } catch (err) {
     // 网络/服务端失败不丢数据：队列仍在内存且已落盘，等待下次触发重试

@@ -228,7 +228,7 @@ function GithubSyncPanel() {
 }
 
 function WorkbuddySyncPanel() {
-  const { available, user, lastUser, sessionExpired, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
+  const { available, user, lastUser, sessionExpired, sessionRecovering, pendingCount, ready, syncing, lastResult, lastSyncedAt, signIn, signOut, sync } = useAuth()
   if (!available) return null
   if (!ready) return <p className="small muted">检查登录状态…</p>
   if (!user) {
@@ -240,13 +240,14 @@ function WorkbuddySyncPanel() {
         {sessionExpired && (
           <p className="sync-note">云登录已过期{lastUser?.name ? `（上次：${lastUser.name}）` : ''}，本地数据已保留</p>
         )}
+        {sessionRecovering && <p className="sync-note">正在恢复云会话，{pendingCount} 项改动已保存在本地，恢复后自动同步</p>}
         {lastResult && <span className="sync-hint">{lastResult}</span>}
       </div>
     )
   }
   const status = syncing
     ? '同步中…'
-    : `自动同步${lastSyncedAt ? ` · 上次 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}`
+    : `${sessionRecovering ? '云会话恢复中' : '自动同步'}${lastSyncedAt ? ` · 上次 ${new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}${pendingCount > 0 ? ` · 待上云 ${pendingCount} 项` : ''}`
   return (
     <div className="sync-panel">
       <div className="sync-user">
@@ -264,13 +265,14 @@ function WorkbuddySyncPanel() {
         <button className="btn btn-sm" onClick={() => void signOut()}>退出</button>
       </div>
       {lastResult && <span className="sync-hint">{lastResult}</span>}
+      <p className="sync-note">同步范围：错题/题库/文档/文件夹/学习计划/分类/试卷/刷题记录/母题；删除与图片一并同步，冲突按时间戳取新（图片优先），失败自动重试</p>
     </div>
   )
 }
 
 /** 顶部栏极简同步入口：五态（未登录/待同步/同步中/已同步/失败）一个小图标，点击登录或手动同步；完整操作仍在设置面板。 */
 function TopbarSyncButton() {
-  const { available, ready, user, sessionExpired, syncing, syncPhase, syncError, lastResult, lastSyncStats, signIn, sync } = useAuth()
+  const { available, ready, user, sessionExpired, sessionRecovering, pendingCount, syncing, syncPhase, syncError, lastResult, lastSyncStats, signIn, sync } = useAuth()
   if (!available || !ready) return null
   // 悬停能看到最近一次同步的具体数据：上传/下载条数与时间（登录后自动同步也会记录）
   const statsTip = lastSyncStats
@@ -279,13 +281,16 @@ function TopbarSyncButton() {
   // 状态优先级：未登录/过期 > 同步中 > 失败 > 待同步 > 已同步。
   // 关键：直接使用状态机的 syncPhase，不再把 offline/error 误归为 synced（那会让失败"看起来没变化"）。
   const phase = !user || sessionExpired ? 'offline' : syncing ? 'syncing' : syncPhase
+  const pendingTip = pendingCount > 0 ? ` · 待上云 ${pendingCount} 项` : ''
   const icon = phase === 'synced' ? 'check' : phase === 'error' ? 'alert' : 'refresh'
-  const label = phase === 'offline'
-    ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
-    : phase === 'syncing' ? '正在同步…'
-      : phase === 'error' ? `同步失败：${syncError ?? '点击重试'} · 点击重试`
-        : phase === 'dirty' ? `${lastResult && /暂不可用|恢复后自动同步/.test(lastResult) ? lastResult : '有改动待同步，点击立即同步'}${statsTip}`
-          : `已同步，点击立即同步${statsTip}`
+  const label = sessionRecovering && !sessionExpired
+    ? `云会话正在恢复，${pendingCount} 项改动已保存在本地，恢复后自动同步${pendingTip}`
+    : phase === 'offline'
+      ? (sessionExpired ? '云登录已过期，点击重新登录' : '点击登录以同步其它设备的数据')
+      : phase === 'syncing' ? '正在同步…'
+        : phase === 'error' ? `同步失败：${syncError ?? '点击重试'} · 点击重试${pendingTip}`
+          : phase === 'dirty' ? `${lastResult && /暂不可用|恢复后自动同步/.test(lastResult) ? lastResult : '有改动待同步，点击立即同步'}${pendingTip}${statsTip}`
+            : `已同步，点击立即同步${statsTip}`
   return (
     <button
       className={`topbar-sync-mini phase-${phase}${sessionExpired ? ' expired' : ''}${syncing ? ' syncing' : ''}`}

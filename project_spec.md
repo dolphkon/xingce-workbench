@@ -213,6 +213,7 @@ xingce-workbench/
 │   ├── e2e-editor-typora.mjs         # 文档页写作视觉：标题居中/冗余信息清零/正文留白行距/段落顶格无首行缩进/换行无段距/标题层级与编辑删除保留
 │   ├── e2e-newline-no-paragraph-spacing.mjs # 段落排版规则：换行本身不附带段间距（块 margin/padding 归零、行盒=行高），标题层级间距、软换行、空行结构与内容持久化不变
 │   ├── e2e-typing-performance.mjs    # 连续输入性能：长文档打字不触发 O(标题数) 同步布局，正文/大纲/滚动/持久化不回归
+│   ├── e2e-cloud-session-recovery.mjs # 云会话恢复 + 多端同步冲突：瞬时续期失败自动恢复、凭据失效明确过期、并发写远端新版不覆盖
 │   ├── e2e-mobile-knowledge.mjs      # 手机端知识库：时间分组/置顶/月份/搜索/左侧抽屉与正文全屏
 │   ├── e2e-selection-stability.mjs   # 反向/跨块/标题拖选与图片拖拽后光标和滚动不跳底部，空白点击仍可落光标
 │   ├── e2e-cross-block-selection.mjs # 跨块 Shift+点击/方向键/鼠标拖拽自由选区、跨块复制/删除/持久化、块内拖拽回归、滚动稳定
@@ -2315,3 +2316,19 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 3. `BlockEditor.tsx`：`BlockItem` 改为 `memo(..., blockItemEqual)`，仅比较数据与状态 props、忽略只依赖 `block.id`/稳定 ref 的内联回调，单次输入仅重渲染被修改块；两组全局 `keydown` 监听经 ref 稳定化只挂载一次；`numberLabels` 加 `useMemo` 并去掉每字符一次的多余 `numberedBlocks` 数组分配。
 
 量化结果（同一探针、相同参数）：`getBoundingClientRect` 3731→41（-98.9%）、`querySelector` 3640→40（-98.9%）、CPU 忙采样 2123→818（-61.5%）、总耗时 1236→1030ms（含每字固定 6ms 等待）。新增 `scripts/e2e-typing-performance.mjs`（正文逐字一致、低布局查询、无滚动跳动、标题变更实时同步大纲、防抖落盘重载持久化）并接入 runner。`typecheck`/`test:refine`/`build` 全过；全量 E2E 62 用例 13 FAIL，与 13 项历史债务名单完全一致，新增用例 PASS，零新增回归。
+
+**本轮（2026-12-31 13:0x · 修复「云会话暂时不可用」并加固多端同步一致性）**：用户截图反馈题库管理顶部同步图标长期提示「云会话暂时不可用，改动已保存在本地，恢复后自动同步」，要求修复云会话建立/保持/恢复，并同步其它远程电脑数据、明确同步范围/冲突处理/失败重试/状态反馈。真实浏览器以云发布域名为 origin 注入过期会话 + 模拟续期 504 / 401 invalid_grant 复现根因：
+
+1. **会话建立**：`restoreAuth()` 普通访问仅一次 `getSession()`；SDK 在 access token 临期续期遇网络抖动/60s 冷却时返回 `{data:null,error:null}`，但本地 refresh 句柄仍有效，旧逻辑直接判未登录且此后无自动恢复，用户被迫反复扫码。
+2. **会话保持与恢复**：`keepAlive` 在 `getSession()` 为空时直接 return，休眠/一次网络失败后会话静默掉线；`acquireSession()` 4 段各 6s 超时叠加 `auth.sync()` 5 次退避，可超过 20s 看门狗；`confirmSignedOut()` 二次确认期间未校验 `prevId`，新登录可能被延迟回调打回离线；凭据被 SDK 清理（invalid_grant 发生在监听器注册前）时停留在笼统「点击登录」/「云会话暂时不可用」，未提示重新登录。
+3. **多端冲突**：`flushPushes()` 与 `syncNow()` 按初始快照盲 upsert，其它设备在本轮拉取后写入的新版会被旧本地数据覆盖；删除墓碑时间戳可能与远端同值。
+
+修复内容：
+1. `cloud.ts` 暴露 `SESSION_STORAGE_KEY`；`sync.ts` 新增 `hasStoredRefreshHandle()`、`getPendingCount()`、`PENDING_CHANGE_EVENT`；`restoreAuth()` 在有句柄但 `getSession` 为空时连续两次 `refreshSession()`（绕过 SDK 冷却）并复核会话；`acquireSession()` 总预算收至 9s（单段 3.5s），低于同步看门狗。
+2. `auth.tsx` 新增统一 `recoverSession()`：强制续期 + 3s→6s→12s→30s 退避重试，恢复成功立即补跑双向同步；`keepAlive` 遇到空会话/续期失败/异常即触发恢复；30s 轮询、focus、visibilitychange、online 均加速恢复；`confirmSignedOut` 加 `prevId` 二次校验防止打回新会话；启动阶段若上次登录过但句柄已清空则明确标记 `sessionExpired`；pending 文案展示滞留条数与 12s 自动重试；`signOut` 清理 `LAST_USER_KEY` 避免退出后误报过期。
+3. `sync.ts` 新增 `filterStalePushes()` / `pullConflictRows()`：推送前按 `store,item_id` 复核云端 `updated_at`，仅推本地严格更新项；并发冲突项当轮拉取远端完整内容落地本机，杜绝旧快照盲覆盖；图片修复项时间戳抬至远端之后 1ms 保证存量自愈；`flushPushes()` 同样走冲突校验并出队过期项；`snapshot.ts` 墓碑时间戳取 `Math.max(Date.now(), remoteTime+1)`。
+4. `Layout.tsx` 顶部同步按钮新增 `sessionRecovering` / `pendingCount` 反馈（「云会话正在恢复 · N 项改动已保存在本地」），设置面板展示同步范围（错题/题库/文档/文件夹/学习计划/分类/试卷/刷题记录/母题）、删除与图片一并同步、冲突按时间戳取新（图片优先）、失败自动重试。
+
+同步范围与策略：9 类业务 store 全量双向同步；删除以空 payload 墓碑传播、时间戳单调；冲突以 `updated_at` 大者胜，本地含真实图片而云端为无图精简版时图片优先并强制重推；网络/会话临时不可用保留本地队列并退避重试（即时队列 700ms、pending 补同步 12s、会话恢复 3s→30s、轮询 30s、在线/回前台即时触发）；凭据确认失效才要求重新登录，本地数据不丢。
+
+防回归：`scripts/test-cloud-session-recovery.mjs`（29 断言，esbuild 注入假云 SDK 验证启动续期恢复、会话预算、推送前冲突保护与待推送队列保护）与 `scripts/e2e-cloud-session-recovery.mjs`（真实浏览器映射云域名验证瞬时 504 自动恢复、invalid_grant 明确过期、设置面板范围反馈、并发写远端新版当轮落地）均接入 `test:refine` / `e2e-runner`。

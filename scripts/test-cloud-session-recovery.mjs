@@ -1,0 +1,158 @@
+// 云会话恢复 + 多端冲突保护回归：
+// ① 启动恢复时 SDK 冷却/网络抖动导致的空会话，须强制续期恢复而不是要求重新登录
+// ② 会话获取总耗时受预算约束，不撑爆同步看门狗
+// ③ 推送前复核云端时间戳：其它设备并发写入的新版不得被旧快照盲覆盖，并当轮落地本机
+// ④ 即时推送队列同样不得用旧 payload 覆盖远端较新数据
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const authSrc = readFileSync(new URL('../src/lib/auth.tsx', import.meta.url), 'utf8')
+const layoutSrc = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
+const syncSrc = readFileSync(new URL('../src/lib/sync.ts', import.meta.url), 'utf8')
+
+let n = 0
+const ok = (cond, msg) => { assert.ok(cond, msg); n += 1 }
+
+// ---------- 源码约束：会话恢复闭环与状态反馈 ----------
+ok(/export const SESSION_STORAGE_KEY/.test(readFileSync(new URL('../src/lib/cloud.ts', import.meta.url), 'utf8')),
+  'cloud.ts 须暴露会话存储键供恢复探测')
+ok(syncSrc.includes('export function hasStoredRefreshHandle()'), '须能判断本地是否仍保有可续期句柄')
+ok(/if \(hasStoredRefreshHandle\(\)\) \{[\s\S]{0,900}cloud\.auth\.refreshSession\(\)/.test(syncSrc),
+  'restoreAuth 在无会话但仍有句柄时须强制续期恢复')
+ok(/ACQUIRE_SESSION_BUDGET_MS = 9000/.test(syncSrc), '会话获取须有总预算，防止叠加超时')
+ok(syncSrc.includes('filterStalePushes'), '推送前须复核云端时间戳，杜绝盲覆盖')
+ok(syncSrc.includes('pullConflictRows'), '并发冲突项须当轮落地本机')
+ok(syncSrc.includes('export function getPendingCount()'), '须暴露待推送队列条数')
+ok(syncSrc.includes('PENDING_CHANGE_EVENT'), '待推送队列变化须派发事件供 UI 实时反馈')
+ok(authSrc.includes('const recoverSession = useCallback'), 'auth 须有统一会话恢复入口')
+ok(authSrc.includes('recoverTimerRef'), '会话恢复须有退避重试定时器')
+ok(authSrc.includes('sessionRecovering'), 'AuthState 须暴露会话恢复状态')
+ok(authSrc.includes('sessionRecoveringRef.current && !userRef.current'), '会话恢复期间触发面不得因 user 为空而停摆')
+ok(/if \(!data\) \{[\s\S]{0,200}recoverSessionRef\.current\?\.\(true\)/.test(authSrc),
+  '保活检查拿到空会话时须触发强制续期恢复，不得直接 return')
+ok(/if \(!active \|\| prevId !== expectedPrevId\) return/.test(authSrc),
+  'SIGNED_OUT 二次确认期间若已重新登录，不得把新会话打回离线态')
+ok(/finishSyncing\('pending'[\s\S]{0,400}getPendingCount\(\)/.test(authSrc) ||
+  authSrc.includes('const queued = getPendingCount()'), 'pending 文案须展示滞留改动条数')
+ok(layoutSrc.includes('pendingCount'), '顶部与设置面板须展示待上云条数')
+ok(layoutSrc.includes('同步范围：'), '设置面板须明确同步范围与冲突/重试策略')
+
+// ---------- 运行时：注入假云 SDK 验证真实调用顺序 ----------
+const KEY = 'workbuddy-cloud.session.wbpk_6G3nteaUKurmlxHnjcgVk3_BV5PE2vtrQdfg0w8QGMoc8pGU0tkMwCX'
+const ls = new Map()
+globalThis.window = {
+  localStorage: {
+    getItem: (k) => ls.get(k) ?? null,
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k),
+  },
+  location: { host: 'xingce-workbench-ai.app.workbuddy.host', href: 'https://xingce-workbench-ai.app.workbuddy.host/' },
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  dispatchEvent: () => true,
+  setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 40)),
+  clearTimeout: (id) => clearTimeout(id),
+}
+globalThis.history = { replaceState: () => {} }
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+
+const mod = await import('../node_modules/.cache/sync-cloud-mock.mjs')
+const { restoreAuth, acquireSession, syncNow, queuePush, flushPendingNow, getPendingCount, hasStoredRefreshHandle } = mod
+
+let activeCloud = null
+globalThis.__FAKE_CLOUD__ = {
+  auth: {
+    getSession: (...args) => activeCloud.auth.getSession(...args),
+    refreshSession: (...args) => activeCloud.auth.refreshSession(...args),
+  },
+  database: {
+    from: (...args) => activeCloud.database.from(...args),
+  },
+}
+
+function mockCloud({ getSession, refreshSession, mainRows = [], recheckRows = [], conflictRows = [] }) {
+  const calls = { getSession: 0, refreshSession: 0, mainSelect: 0, recheck: 0, upserts: [], conflictSelect: 0 }
+  const cloud = {
+    auth: {
+      getSession: async () => { calls.getSession += 1; return getSession(calls.getSession) },
+      refreshSession: async () => { calls.refreshSession += 1; return refreshSession(calls.refreshSession) },
+    },
+    database: {
+      from: () => ({
+        select: (cols) => ({
+          in: async () => {
+            if (String(cols).includes('payload,updated_at,deleted')) {
+              calls.conflictSelect += 1
+              return { data: conflictRows, error: null }
+            }
+            calls.recheck += 1
+            return { data: recheckRows, error: null }
+          },
+          then: (resolve) => {
+            calls.mainSelect += 1
+            return Promise.resolve({ data: mainRows, error: null }).then(resolve)
+          },
+        }),
+        upsert: async (chunk) => { calls.upserts.push(chunk); return { error: null } },
+      }),
+    },
+  }
+  activeCloud = cloud
+  return { cloud, calls }
+}
+
+const validSession = { user: { id: 'u-recover', name: 'Tester' }, expiresAt: Date.now() + 3600_000, refreshToken: 'handle-1' }
+
+// ① 启动恢复：两次 getSession 空 + refreshSession 首次 504 + 再次强制续期成功
+ls.set(KEY, JSON.stringify({ accessToken: 'expired', refreshToken: 'handle-1', expiresAt: Date.now() - 1000, user: { id: 'u-recover', name: 'Tester' } }))
+ok(hasStoredRefreshHandle(), '本地应识别到可续期句柄')
+const rec = mockCloud({
+  getSession: (i) => i <= 2 ? { data: null, error: null } : { data: validSession, error: null },
+  refreshSession: (i) => i === 1 ? { data: null, error: { kind: 'network', message: '504', status: 504 } } : { data: validSession, error: null },
+})
+const restored = await restoreAuth()
+ok(restored?.id === 'u-recover', '启动瞬时续期失败后须自动恢复登录态，而非要求重新登录')
+ok(rec.calls.refreshSession >= 2, '须持续强制续期直至恢复或句柄失效')
+
+// ② 会话获取预算：静默空会话判暂时可用且不超时
+const stuck = mockCloud({
+  getSession: () => ({ data: null, error: null }),
+  refreshSession: () => ({ data: null, error: null }),
+})
+const t0 = Date.now()
+const acquired = await acquireSession(stuck.cloud)
+const elapsed = Date.now() - t0
+ok(acquired.session === null && acquired.transient === true, 'SDK 静默空会话须判暂时不可用')
+ok(elapsed < 11_000, `会话获取须受总预算约束（实测 ${elapsed}ms）`)
+
+// ③ 并发写冲突保护：本地 updatedAt=3000，初始云端=2000，推送前复核发现远端已到 4000
+ls.set('xingce-cache-v1-docs', JSON.stringify([{ id: 'd1', title: 'local-3000', updatedAt: 3000 }]))
+const race = mockCloud({
+  getSession: () => ({ data: validSession, error: null }),
+  refreshSession: () => ({ data: validSession, error: null }),
+  mainRows: [{ store: 'docs', item_id: 'd1', payload: { id: 'd1', title: 'remote-2000' }, updated_at: 2000, deleted: false }],
+  recheckRows: [{ store: 'docs', item_id: 'd1', updated_at: 4000, deleted: false }],
+  conflictRows: [{ store: 'docs', item_id: 'd1', payload: { id: 'd1', title: 'remote-4000' }, updated_at: 4000, deleted: false }],
+})
+const raceResult = await syncNow()
+ok(raceResult.ok, '并发冲突下同步本身仍应成功完成')
+ok(race.calls.upserts.length === 0, '远端已更新到 4000 时不得用本地 3000 旧快照 upsert')
+ok(race.calls.conflictSelect >= 1, '须拉取冲突项的远端完整内容')
+const localAfter = JSON.parse(ls.get('xingce-cache-v1-docs') || '[]')
+ok(localAfter.some((d) => d.id === 'd1' && d.title === 'remote-4000'), '并发冲突须当轮把远端新版落地本机')
+
+// ④ 即时推送队列：待推送项 outdated 时不得覆盖远端较新版
+queuePush('docs', 'd2', { id: 'd2', title: 'queued-old' }, 1000)
+ok(getPendingCount() === 1, '待推送队列应含 1 项')
+const flush = mockCloud({
+  getSession: () => ({ data: validSession, error: null }),
+  refreshSession: () => ({ data: validSession, error: null }),
+  recheckRows: [{ store: 'docs', item_id: 'd2', updated_at: 5000, deleted: false }],
+  conflictRows: [{ store: 'docs', item_id: 'd2', payload: { id: 'd2', title: 'remote-5000' }, updated_at: 5000, deleted: false }],
+})
+flushPendingNow()
+await new Promise((resolve) => setTimeout(resolve, 100))
+ok(flush.calls.upserts.length === 0, '待推送旧项不得盲覆盖远端较新版')
+ok(getPendingCount() === 0, '过期待推送项经远端新版落地后应出队，避免永久滞留')
+
+console.log(`cloud-session-recovery: ${n}/${n} 断言通过`)

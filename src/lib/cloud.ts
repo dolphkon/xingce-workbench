@@ -5,6 +5,10 @@ const ENDPOINT = 'https://xingce-workbench-ai.app.workbuddy.host'
 const OAUTH_RELAY = 'https://www.workbuddy.cn/v2/as/genie-baas/oauth'
 const PUBLISHABLE_KEY = 'wbpk_6G3nteaUKurmlxHnjcgVk3_BV5PE2vtrQdfg0w8QGMoc8pGU0tkMwCX'
 
+/** SDK 会话在 localStorage 的存储键前缀，用于判断本地是否仍保有可续期句柄 */
+const SESSION_STORAGE_PREFIX = 'workbuddy-cloud.session.'
+export const SESSION_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}${PUBLISHABLE_KEY}`
+
 /** 云同步只在绑定的发布域名可用；其它域名（如 GitHub Pages）退回本地模式 */
 export const CLOUD_AVAILABLE = (() => {
   try {
