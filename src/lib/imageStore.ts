@@ -14,6 +14,7 @@
  */
 
 import { CLOUD_AVAILABLE, getCloud } from './cloud'
+import { getSessionGuarded } from './sync'
 import {
   cloudRefToPath, dataUrlToBlob, isCloudRef, isDataUrl, makeCloudRef,
 } from './imageRef'
@@ -44,7 +45,7 @@ async function sessionUid(): Promise<string | null> {
   if (!promise) return null
   try {
     const cloud = await promise
-    const { data } = await cloud.auth.getSession()
+    const { data } = await getSessionGuarded(cloud)
     return data?.user?.id ?? null
   } catch {
     return null

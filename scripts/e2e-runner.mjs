@@ -67,6 +67,7 @@ const SCRIPTS = [
   'e2e-newline-no-paragraph-spacing.mjs',
   'e2e-typing-performance.mjs',
   'e2e-cloud-session-recovery.mjs',
+  'e2e-login-persistence.mjs',
   'e2e-editor-attach.mjs',
   'e2e-insert-document.mjs',
   'e2e-sidebar-collapse.mjs',

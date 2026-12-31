@@ -148,6 +148,59 @@ export function hasStoredRefreshHandle(): boolean {
   }
 }
 
+/** Web Locks 名称：同域所有标签页/页面共用同一 publishableKey 的 refresh 句柄 */
+const REFRESH_LOCK_NAME = `${SESSION_STORAGE_KEY}:refresh`
+/** 同一 refresh 句柄下短时复用已取得的会话，避免一轮同步链路反复触发 SDK 续期轮换 */
+const ACQUIRED_SESSION_TTL_MS = 10_000
+
+function readStoredRefreshToken(): string | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { refreshToken?: unknown }
+    return typeof parsed?.refreshToken === 'string' && parsed.refreshToken ? parsed.refreshToken : null
+  } catch {
+    return null
+  }
+}
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Navigator & {
+    locks?: { request: (name: string, callback: () => Promise<T>) => Promise<T> }
+  }).locks
+  if (!locks?.request) return fn()
+  return locks.request(REFRESH_LOCK_NAME, fn)
+}
+
+/**
+ * 跨标签页安全的会话读取。
+ * SDK 的 getSession() 在 token 临期（<90s）时会内部触发续期并轮换 refresh_token，
+ * 因此它与 refreshSession() 一样需要跨页串行化，否则同域两页同时 getSession()
+ * 会用同一句柄并发请求 /v1/token。
+ */
+export async function getSessionGuarded(cloud: CloudForSync): Promise<SessionResult> {
+  return withRefreshLock(() => cloud.auth.getSession())
+}
+
+/**
+ * 跨标签页安全的强制续期。
+ * 云 SDK 的 refresh_token 单次轮换；同域多标签页（主站 + ipad-app.html）共用
+ * localStorage 里的同一句柄，若并发调用 /v1/token，必有一个拿 invalid_grant →
+ * SDK abandon() 清空共享 session 并广播 SIGNED_OUT，表现为「刚扫码登录就被要求重新登录」。
+ * 用 Web Locks 串行化，并在获得锁后先读会话：若其它页已轮换并落盘新会话则直接复用。
+ * 注意：这里在锁内直接调用 cloud.auth.getSession()，不得调用 getSessionGuarded（会重入死锁）。
+ */
+export async function refreshSessionGuarded(cloud: CloudForSync): Promise<RefreshResult> {
+  const fallback: RefreshResult = { data: null, error: { kind: 'network', message: '会话续期超时', status: 0 } }
+  return withRefreshLock(async () => {
+    const latest = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+      data: null, error: { kind: 'network', message: '会话读取超时', status: 0 },
+    } as SessionResult)
+    if (latest.data?.user?.id) return { data: latest.data, error: null } as RefreshResult
+    return withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
+  })
+}
+
 /**
  * 拿可用会话。云 SDK 在 access token 临期时会自动续期；续期若遇网络抖动会进入
  * 60s 冷却，期间 getSession() 直接返回 null（但本地 refresh token 仍有效）。
@@ -159,27 +212,45 @@ export function hasStoredRefreshHandle(): boolean {
  * 总耗时受 ACQUIRE_SESSION_BUDGET_MS 约束，防止多段超时叠加撑爆同步看门狗。
  */
 let sessionGate: Promise<{ session: SyncSession | null; transient: boolean }> | null = null
+let acquiredCache: { handle: string; session: SyncSession; at: number } | null = null
 export async function acquireSession(cloud: CloudForSync): Promise<{ session: SyncSession | null; transient: boolean }> {
   if (sessionGate) return sessionGate
   sessionGate = (async () => {
+    const handleNow = readStoredRefreshToken()
+    if (handleNow && acquiredCache && acquiredCache.handle === handleNow && Date.now() - acquiredCache.at < ACQUIRED_SESSION_TTL_MS) {
+      return { session: acquiredCache.session, transient: false }
+    }
+    const remember = (session: SyncSession | null) => {
+      const handle = readStoredRefreshToken()
+      acquiredCache = session && handle ? { handle, session, at: Date.now() } : null
+    }
     const deadline = Date.now() + ACQUIRE_SESSION_BUDGET_MS
     const budget = () => Math.max(250, Math.min(SESSION_REFRESH_TIMEOUT_MS, deadline - Date.now()))
     const sessionTimeout: SessionResult = { data: null, error: { kind: 'network', message: '会话读取超时', status: 0 } }
-    const first = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
-    if (first.data?.user?.id) return { session: first.data as SyncSession, transient: false }
+    const first = await withTimeout(getSessionGuarded(cloud), budget(), sessionTimeout)
+    if (first.data?.user?.id) {
+      remember(first.data as SyncSession)
+      return { session: first.data as SyncSession, transient: false }
+    }
 
     // 给 SDK 内部 inflight 刷新/跨标签页会话落盘一点时间，避免 OAuth 回调竞态读到空值
     await delay(120)
-    const second = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
-    if (second.data?.user?.id) return { session: second.data as SyncSession, transient: false }
+    const second = await withTimeout(getSessionGuarded(cloud), budget(), sessionTimeout)
+    if (second.data?.user?.id) {
+      remember(second.data as SyncSession)
+      return { session: second.data as SyncSession, transient: false }
+    }
 
     // 强制续期一次（ignoreCooldown）：这是修复「点击同步显示会话尚未就绪」的关键
     const fallback: RefreshResult = {
       data: null,
       error: { kind: 'network', message: '会话续期超时', status: 0 },
     }
-    const refreshed = await withTimeout(cloud.auth.refreshSession(), budget(), fallback)
-    if (refreshed.data?.user?.id) return { session: refreshed.data as SyncSession, transient: false }
+    const refreshed = await withTimeout(refreshSessionGuarded(cloud), budget(), fallback)
+    if (refreshed.data?.user?.id) {
+      remember(refreshed.data as SyncSession)
+      return { session: refreshed.data as SyncSession, transient: false }
+    }
 
     // SDK 的 forceRefresh() 在「冷却中 / 网络抖动 / inflight 竞态」下会静默返回 null，
     // 经 refreshSession() 包装成 { data: null, error: null }（不是 error！）。
@@ -187,8 +258,11 @@ export async function acquireSession(cloud: CloudForSync): Promise<{ session: Sy
     // 用户明明已登录却看到会话错误。这里再给 SDK 一点时间并复核一次会话落盘，
     // 之后按「本地是否仍有 refresh 句柄」区分暂时不可用与确实未登录。
     await delay(150)
-    const third = await withTimeout(cloud.auth.getSession(), budget(), sessionTimeout)
-    if (third.data?.user?.id) return { session: third.data as SyncSession, transient: false }
+    const third = await withTimeout(getSessionGuarded(cloud), budget(), sessionTimeout)
+    if (third.data?.user?.id) {
+      remember(third.data as SyncSession)
+      return { session: third.data as SyncSession, transient: false }
+    }
     return { session: null, transient: true }
   })().finally(() => { sessionGate = null })
   return sessionGate
@@ -249,10 +323,10 @@ export async function restoreAuth(): Promise<SyncUser | null> {
   if (!CLOUD_AVAILABLE) return null
   const cloudPromise = getCloud()
   if (!cloudPromise) return null
-  const cloud = await cloudPromise
 
   if (!hasCallback) {
-    const result = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+    const cloud = await cloudPromise
+    const result = await withTimeout(getSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, {
       data: null,
       error: { kind: 'network', message: '会话读取超时', status: 0 },
     } as SessionResult)
@@ -269,9 +343,9 @@ export async function restoreAuth(): Promise<SyncUser | null> {
       // 覆盖启动瞬间连续抖动的场景，成功即恢复登录态。
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (attempt > 0) await delay(200)
-        const forced = await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, refresh)
+        const forced = await withTimeout(refreshSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, refresh)
         if (forced.data?.user?.id) return currentUser(forced.data)
-        const retry = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+        const retry = await withTimeout(getSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, {
           data: null,
           error: { kind: 'network', message: '会话读取超时', status: 0 },
         } as SessionResult)
@@ -281,8 +355,11 @@ export async function restoreAuth(): Promise<SyncUser | null> {
     return null
   }
 
+  // in-flight 必须在任何 await 之前设置：StrictMode 双挂载 / 并发恢复若各自
+  // await getCloud() 后才检查，会重复消费一次性 OAuth code，导致刚登录即失效。
   if (!oauthRestoreInFlight) {
     oauthRestoreInFlight = (async () => {
+      const cloud = await cloudPromise
       const provider = url.searchParams.get('provider')
       let session: Awaited<ReturnType<typeof cloud.auth.handleWechatWebCallback>>['data'] = null
       let callbackError = false
@@ -296,7 +373,7 @@ export async function restoreAuth(): Promise<SyncUser | null> {
       history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
       if (session && !callbackError) return currentUser(session)
       // 回调失败或竞态未返回 session：复核真实会话，避免"扫码成功却显示未登录/已过期"。
-      const retry = await cloud.auth.getSession()
+      const retry = await getSessionGuarded(cloud)
       return currentUser(retry.data)
     })().finally(() => { oauthRestoreInFlight = null })
   }
@@ -439,8 +516,8 @@ export async function syncNow(): Promise<SyncResult> {
           data: null,
           error: { kind: 'network', message: '会话续期超时', status: 0 },
         }
-        await withTimeout(cloud.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS, fallback)
-        const retry = await withTimeout(cloud.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS, {
+        await withTimeout(refreshSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, fallback)
+        const retry = await withTimeout(getSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, {
           data: null,
           error: { kind: 'network', message: '会话读取超时', status: 0 },
         } as SessionResult)
