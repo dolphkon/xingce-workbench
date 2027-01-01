@@ -95,7 +95,7 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'h5': lines.push(`##### ${block.text || md}`); break
       case 'h6': lines.push(`###### ${block.text || md}`); break
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
-      case 'bullet': lines.push(`- ${md}`); break
+      case 'bullet': lines.push(`${block.indent ? '  ' : ''}- ${md}`); break
       case 'number': lines.push(`${labels[index] || '1.'} ${md}`); break
       case 'quote': lines.push(`> ${block.quoteTitle?.trim() ? `**${block.quoteTitle.trim()}**\n> ` : ''}${md}`); break
       case 'code': lines.push('```' + (block.language ?? ''), block.text, '```'); break
@@ -188,8 +188,11 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
       continue
     }
     if (/^[-*]\s+/.test(trimmed)) {
+      const indent = /^\s{2,}[-*]\s+/.test(line) ? 1 : 0
       const text = trimmed.replace(/^[-*]\s+/, '')
-      blocks.push(makeBlock('bullet', inlineToHtml(text), text))
+      const block = makeBlock('bullet', inlineToHtml(text), text)
+      if (indent) block.indent = indent
+      blocks.push(block)
       index += 1
       continue
     }
@@ -267,7 +270,9 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
       case 'h5': return `<h5${align}>${inlineToHtml(block.text)}</h5>`
       case 'h6': return `<h6${align}>${inlineToHtml(block.text)}</h6>`
       case 'todo': return `<p><input type="checkbox" ${block.checked ? 'checked' : ''} disabled> ${block.html}</p>`
-      case 'bullet': return `<ul><li>${block.html}</li></ul>`
+      case 'bullet': return block.indent
+        ? `<ul><li style="margin-left:24px">${block.html}</li></ul>`
+        : `<ul><li>${block.html}</li></ul>`
       case 'number': return `<ol><li>${block.html}</li></ol>`
       case 'quote': return `<blockquote>${block.quoteTitle?.trim() ? `<strong>${escapeHtml(block.quoteTitle.trim())}</strong><br>` : ''}${block.html}</blockquote>`
       case 'code': return `<pre><code>${escapeHtml(block.text)}</code></pre>`

@@ -927,6 +927,10 @@ html[data-theme='dark'] .kb-cross-sep-mark { background: rgba(106, 169, 255, .8)
 .kb-be-content-quote { padding-left: 27px; color: var(--text); font-size: calc(14.5px * var(--font-scale)); line-height: 1.75; }
 .kb-be-content-quote:empty::before { content: ''; pointer-events: none; }
 .kb-be-marker { font-weight: 600; line-height: 1.9; }
+/* 无序列表圆点与有序序号共用 1.6em 标记槽：正文左边缘严格对齐，圆点居中于槽内 */
+.kb-be-bullet .kb-be-marker { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; text-align: center; }
+/* 无序列表二级缩进：整行（圆点 + 正文）右移 24px，与一级正文形成清晰层级 */
+.kb-be-block.kb-be-bullet[data-indent='1'] { padding-left: 24px; }
 /* 有序列表序号：点击可自定义；保持与正文同一视觉基线，不抢占输入焦点 */
 .kb-be-marker-number { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.9; text-align: right; cursor: text; }
 .kb-be-marker-number:hover { background: var(--surface-muted); color: var(--primary); }

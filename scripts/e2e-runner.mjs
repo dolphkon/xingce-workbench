@@ -44,6 +44,7 @@ const SCRIPTS = [
   'e2e-editing-keys.mjs',
   'e2e-heading-hint-formula.mjs',
   'e2e-editor-number-list.mjs',
+  'e2e-bullet-indent.mjs',
   'e2e-enter-ordered-list.mjs',
   'e2e-doc-sketch.mjs',
   'e2e-editor-images-outline.mjs',

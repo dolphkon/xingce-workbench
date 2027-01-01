@@ -583,6 +583,12 @@ const BlockItem = memo(function BlockItem({
   const [numberEditing, setNumberEditing] = useState(false)
   const [numberDraft, setNumberDraft] = useState('')
   const numberCancelRef = useRef(false)
+  // 无序列表双击空格进二级：记录首次空格时刻；空块首次空格延迟还原为文本，给双击留窗口
+  const lastSpaceAtRef = useRef(0)
+  const spaceRestoreTimerRef = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (spaceRestoreTimerRef.current !== null) window.clearTimeout(spaceRestoreTimerRef.current)
+  }, [])
 
   const focusContentStart = () => {
     requestAnimationFrame(() => {
@@ -1038,7 +1044,44 @@ const BlockItem = memo(function BlockItem({
         }
       }
     }
+    // 无序列表二级缩进：Tab 从二级返回一级（仅拦截二级，不影响其它块的 Tab 行为）
+    if (event.key === 'Tab' && block.type === 'bullet' && (block.indent ?? 0) > 0) {
+      event.preventDefault()
+      event.stopPropagation()
+      lastSpaceAtRef.current = 0
+      onUpdate({ indent: 0 })
+      return
+    }
     const empty = isBlockEmpty(block, ref.current)
+    // 一级无序列表双击空格进入二级：
+    // 空块首次空格延迟还原为文本，给第二次空格留窗口；非空块首次空格正常输入，第二次撤销该空格
+    if (block.type === 'bullet' && !(block.indent ?? 0) && event.key === ' '
+      && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+      const now = Date.now()
+      if (now - lastSpaceAtRef.current <= 360) {
+        event.preventDefault()
+        event.stopPropagation()
+        lastSpaceAtRef.current = 0
+        if (spaceRestoreTimerRef.current !== null) {
+          window.clearTimeout(spaceRestoreTimerRef.current)
+          spaceRestoreTimerRef.current = null
+        } else if (!empty) {
+          document.execCommand('delete')
+        }
+        onUpdate({ indent: 1 })
+        return
+      }
+      lastSpaceAtRef.current = now
+      if (empty && total > 1 && spaceRestoreTimerRef.current === null) {
+        event.preventDefault()
+        event.stopPropagation()
+        spaceRestoreTimerRef.current = window.setTimeout(() => {
+          spaceRestoreTimerRef.current = null
+          onRestoreToText()
+        }, 360)
+        return
+      }
+    }
     // 空块：Backspace 删除；空格还原为普通文本块（已有附件的附件块保留）
     if (empty && total > 1) {
       if (event.key === 'Backspace') {
@@ -1347,6 +1390,7 @@ const BlockItem = memo(function BlockItem({
   return (
     <div className={`kb-be-block kb-be-${block.type}${block.type === 'text' && !(block.text ?? '').trim() ? ' kb-be-empty-line' : ''}`}
       data-block-id={block.id}
+      data-indent={block.type === 'bullet' ? (block.indent ?? 0) : undefined}
       tabIndex={!isRich && block.type !== 'attachment' ? 0 : undefined}
       onKeyDown={!isRich && block.type !== 'attachment' ? handleKeyDown : undefined}>
       {showHeadingLevel && /^h[1-6]$/.test(block.type)
@@ -1405,7 +1449,8 @@ const BlockItem = memo(function BlockItem({
           <div ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
             style={block.align ? { textAlign: block.align } : undefined}
             suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
-            onInput={handleInput} onPaste={handlePaste} onKeyDown={handleKeyDown} />
+            onInput={handleInput} onPaste={handlePaste} onKeyDown={handleKeyDown}
+            onBlur={() => { lastSpaceAtRef.current = 0 }} />
         ) : renderSpecial()}
       </div>
     </div>
@@ -1862,7 +1907,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     updateBlock(id, {
       type: 'text', html: '', text: '', checked: undefined, language: undefined, rows: undefined,
       src: undefined, href: undefined, docId: undefined, attachments: undefined, imgWidth: undefined, align: undefined,
-      numberLabel: undefined,
+      numberLabel: undefined, indent: undefined,
     })
     focusBlock(id)
   }
@@ -1872,7 +1917,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const el = getBlockEl(containerRef.current, id)
     const html = el?.innerHTML ?? ''
     const text = (el?.innerText ?? '').replace(/\n$/, '')
-    updateBlock(id, { type: 'text', html, text, numberLabel: undefined, quoteTitle: undefined })
+    updateBlock(id, { type: 'text', html, text, numberLabel: undefined, quoteTitle: undefined, indent: undefined })
     requestAnimationFrame(() => {
       const next = getBlockEl(containerRef.current, id)
       if (!next?.isContentEditable) return
@@ -1925,6 +1970,8 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     if (index < 0) return
     const newType: BlockType = listTypes.includes(block.type) ? block.type : 'text'
     const newBlock = makeBlock(newType, tailHtml, tailText)
+    // 二级无序列表回车延续二级缩进，一级仍为一级（不影响其它列表）
+    if (block.type === 'bullet' && block.indent) newBlock.indent = block.indent
     const next = [...blocksRef.current]
     next[index] = {
       ...block,

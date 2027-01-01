@@ -2373,3 +2373,9 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **间距收紧**：`.fw-doc-outline` 左内边距 18→6px，层级缩进每级 16→12px（level-2~6：12/24/36/48/60px）；同样三级标题的三角距面板左 51→31px、文字起点 71→51px，消除大片空白。
 - **图标 1:1 复刻**：像素测量参考图三角为 6×4px 实心下三角、中心色 `#91918e`；移除 `DocOutline.tsx` 中的 `▾` 文本字符，改用 `.fw-outline-caret::before` CSS 实心三角（`border-left/right: 3px transparent; border-top: 4px currentColor`），颜色 `var(--ol-caret)` = `#91918e`；折叠态仅旋转 `::before` -90°，避免按钮整体旋转位移。
 - **回归**：`e2e-outline-flowus.mjs` 新增图标 6×4px / `#91918e` / 折叠旋转 / `panelPadLeft: 6px` / `caretGapFromPanel <= 8` / `childIndent === 12` 断言；`typecheck`/`test:refine`/`build` 全绿，7 组大纲相关 E2E 全 PASS。
+
+**本轮（2027-01-01 15:0x · 无序列表与有序列表对齐 + 二级缩进切换）**：
+- **对齐**：`.kb-be-marker` 原未设槽宽，导致无序圆点宽 8px、有序序号槽 29px，正文左边缘相差 21px。新增 `.kb-be-bullet .kb-be-marker`（`min-width: 1.6em; padding: 0 2px; text-align: center`），与 `.kb-be-marker-number` 共用标记槽；实测两者 `markerX=386 / markerW=29 / contentX=423` 完全一致。
+- **二级缩进**：`DocBlock` 新增 `indent?: number`（0 一级 / 1 二级），`.kb-be-block.kb-be-bullet[data-indent='1']` 左内边距 24px。`BlockEditor.tsx` 一级无序列表 360ms 内双击空格进入二级（空块首次空格延迟 360ms 还原文本、非空块撤销首次空格；失焦重置时间戳），二级按 Tab 返回一级（仅拦截二级，不影响其它块 Tab）；二级回车延续二级缩进；`exitList`/`restoreToText` 清除 `indent`。
+- **导出**：`blocks.ts` Markdown 导出二级为 `  - `、导入识别两空格缩进还原 `indent:1`；HTML 导出为 `<li style="margin-left:24px">`。
+- **回归**：新增 `scripts/e2e-bullet-indent.mjs`（对齐、双击空格进二级、Tab 回一级、单次空格仍还原文本、重载持久化）纳入 `e2e-runner.mjs`；新增 `scripts/test-block-bullet-indent.mjs` 纳入 `test:blocks`。`typecheck`/`test:blocks`/`test:refine`/`build` 全绿，列表相关 5 组及引用/清除格式 E2E 全 PASS（`e2e-slash-menu.mjs` 的 `lineHeadAfterHome` 仍为既有基线失败，无新增回归）。
