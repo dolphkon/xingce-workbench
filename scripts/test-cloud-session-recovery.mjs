@@ -245,4 +245,24 @@ globalThis.window.fetch = realFetch
 ok(tokenAttempts7 === 1 && invalidGrants7 === 0, `同页并发续期须串行（token 请求 ${tokenAttempts7} 次，invalid_grant ${invalidGrants7} 次）`)
 ok(h1?.user?.id === 'u-recover' && h2?.user?.id === 'u-recover', '同页并发续期后两路均应恢复有效会话，不得被判过期')
 
+// ⑦ 服务端 token 响应缺失 expires_in 时，落盘会话不得呈现「登录即过期」
+// SDK parseSession 对缺失 expires_in 默认按 0 秒落盘 → expiresAt=落盘时刻 → 每次请求都触发
+// /v1/token 轮换，并发请求必有一方 invalid_grant → abandon 清会话 → 误报刚登录就过期。
+// 落盘出口须统一修正为默认 TTL。
+ls.delete(KEY)
+ls.set('xingce-cloud-session-backup-v1', JSON.stringify({ accessToken: 'expired', refreshToken: 'R-no-ttl', expiresAt: Date.now() - 1000, user: { id: 'u-recover', name: 'Tester' } }))
+globalThis.window.fetch = async (url, init) => {
+  if (String(url) === tokenUrl) {
+    // 真实场景：服务端响应不携带 expires_in（SDK 会落盘成 0 秒有效期）
+    return makeTokenResponse(200, { access_token: 'access-R-no-ttl', refresh_token: 'R-no-ttl', sub: 'u-recover', name: 'Tester' })
+  }
+  return realFetch(url, init)
+}
+const healed7 = await rb()
+globalThis.window.fetch = realFetch
+const storedRaw7 = JSON.parse(String(ls.get(KEY)))
+ok(healed7?.user?.id === 'u-recover', '缺失 expires_in 的续期响应须能恢复会话')
+ok(storedRaw7.expiresAt > Date.now() + 5 * 60 * 1000, `落盘会话须修正为有效 TTL（expiresAt 剩余 ${Math.round((storedRaw7.expiresAt - Date.now()) / 1000)}s），不得一落盘即过期`)
+ok(storedRaw7.expiresAt === healed7.expiresAt, '恢复返回值与落盘会话须一致，避免上层持有过期句柄')
+
 console.log(`cloud-session-recovery: ${n}/${n} 断言通过`)

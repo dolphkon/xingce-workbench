@@ -3148,6 +3148,24 @@
   function xcWriteBackup(s) {
     try { localStorage.setItem(XC_BACKUP_KEY, JSON.stringify(s)) } catch (e) {}
   }
+  /* 会话过期时间异常修正：云 SDK 对缺失 expires_in 的 token 响应默认按 0 秒落盘，
+     会话一落盘即被判为「已过期」，此后每次请求都触发 /v1/token 轮换，并发请求
+     必有一方 invalid_grant → SDK abandon() 清会话 → 误报「刚登录就过期」。
+     在会话落盘出口统一修正：expiresAt 已过期或短于下限时按默认 TTL 延长。 */
+  var XC_DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000
+  var XC_MIN_SESSION_TTL_MS = 5 * 60 * 1000
+  function xcSanitizeExpiry(s) {
+    if (!s || typeof s !== 'object') return s
+    var now = Date.now()
+    var expiresAt = typeof s.expiresAt === 'number' ? s.expiresAt : 0
+    if (!(expiresAt > now + XC_MIN_SESSION_TTL_MS)) {
+      var safe = {}
+      for (var k in s) { if (Object.prototype.hasOwnProperty.call(s, k)) safe[k] = s[k] }
+      safe.expiresAt = now + XC_DEFAULT_SESSION_TTL_MS
+      return safe
+    }
+    return s
+  }
   function xcReadLease() {
     try {
       var p = JSON.parse(localStorage.getItem(XC_LEASE_KEY) || 'null')
@@ -3223,11 +3241,12 @@
             user: { id: uid, name: (p.user && p.user.name) || (backup.user && backup.user.name) || '用户' },
             raw: p
           }
-          localStorage.setItem(XC_SESSION_KEY, JSON.stringify(next))
-          xcWriteBackup(next)
+          var safeNext = xcSanitizeExpiry(next)
+          localStorage.setItem(XC_SESSION_KEY, JSON.stringify(safeNext))
+          xcWriteBackup(safeNext)
           var c = cloud || xcCloud
-          try { if (c && c.auth && c.auth.sessions) c.auth.sessions.commitSignIn(next) } catch (e) {}
-          return next
+          try { if (c && c.auth && c.auth.sessions) c.auth.sessions.commitSignIn(safeNext) } catch (e) {}
+          return safeNext
         })
       }).catch(function () { return null })
     })
@@ -3254,7 +3273,7 @@
       var sessions = auth.sessions
       if (sessions && sessions.store && typeof sessions.store.write === 'function') {
         var origWrite = sessions.store.write.bind(sessions.store)
-        sessions.store.write = function (s) { origWrite(s); if (s && s.refreshToken) xcWriteBackup(s) }
+        sessions.store.write = function (s) { var safe = xcSanitizeExpiry(s); origWrite(safe); if (safe && safe.refreshToken) xcWriteBackup(safe) }
       }
       if (sessions && typeof sessions.abandon === 'function') {
         var origAbandon = sessions.abandon.bind(sessions)

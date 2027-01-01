@@ -11,6 +11,27 @@ export const SESSION_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}${PUBLISHABLE_KEY}`
 /** SDK 主动 abandon() 前的句柄备份：用于跨页误清后无损恢复，而非立即提示重新登录 */
 export const SESSION_BACKUP_KEY = 'xingce-cloud-session-backup-v1'
 const TOKEN_PATH = '/.cloud/auth/v1/token'
+/**
+ * 会话过期时间异常修正阈值。
+ *
+ * 云 SDK 的 parseSession 对缺失 expires_in 的 token 响应默认按 0 秒处理：
+ * expiresAt = 落盘时刻，会话一落盘即被判为「已过期」，此后每次数据请求都会触发
+ * /v1/token 轮换（refresh_token 单次轮换下并发请求必有一方 invalid_grant → SDK
+ * abandon() 清会话 → 误报「刚登录就过期」）。这是「登录同步问题」的根因。
+ * 这里在会话落盘的唯一出口统一修正：expiresAt 已过期或短于 MIN_SESSION_TTL_MS
+ * 时，按默认 TTL 延长到「现在 + DEFAULT_SESSION_TTL_MS」，消除「登录即过期」状态。
+ */
+const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000
+const MIN_SESSION_TTL_MS = 5 * 60 * 1000
+
+function sanitizeSessionExpiry(session: StoredSession): StoredSession {
+  const now = Date.now()
+  const expiresAt = typeof session?.expiresAt === 'number' ? session.expiresAt : 0
+  if (!(expiresAt > now + MIN_SESSION_TTL_MS)) {
+    return { ...session, expiresAt: now + DEFAULT_SESSION_TTL_MS }
+  }
+  return session
+}
 
 /** 云同步只在绑定的发布域名可用；其它域名（如 GitHub Pages）退回本地模式 */
 export const CLOUD_AVAILABLE = (() => {
@@ -223,15 +244,16 @@ export async function restoreSessionFromBackup(client?: CloudClient): Promise<St
       },
     }
     if (!restored.user.id) return null
-    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(restored))
-    writeJson(SESSION_BACKUP_KEY, restored)
+    const safe = sanitizeSessionExpiry(restored)
+    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(safe))
+    writeJson(SESSION_BACKUP_KEY, safe)
     // 广播 SIGNED_IN，让本页与其它标签页的监听器立即恢复登录态
     const cloud = client ?? await getSharedClient().catch(() => null)
     try {
       const sessions = (cloud?.auth as unknown as { sessions?: { commitSignIn?: (s: StoredSession) => void } } | undefined)?.sessions
-      sessions?.commitSignIn?.(restored)
+      sessions?.commitSignIn?.(safe)
     } catch { /* ignore */ }
-    return restored
+    return safe
   })
 }
 
@@ -276,8 +298,9 @@ function guardAuthSession(client: CloudClient): CloudClient {
     if (sessions?.store && typeof sessions.store.write === 'function') {
       const origWrite = sessions.store.write.bind(sessions.store)
       sessions.store.write = (session: StoredSession) => {
-        origWrite(session)
-        if (session?.refreshToken) writeJson(SESSION_BACKUP_KEY, session)
+        const safe = sanitizeSessionExpiry(session)
+        origWrite(safe)
+        if (safe?.refreshToken) writeJson(SESSION_BACKUP_KEY, safe)
       }
     }
     if (sessions && typeof sessions.abandon === 'function') {

@@ -296,6 +296,48 @@ try {
   assert.ok(!/云登录已过期|点击重新登录/.test(r.leaseLock.p1.title + r.leaseLock.p2.title), '无 Web Locks 时两页仍应保持登录态')
   await ctx6.close()
 
+  // ⑦ 根因场景：服务端 token 响应不返回 expires_in（真实线上表现）。
+  // SDK parseSession 对缺失 expires_in 默认按 0 秒落盘 → 登录即过期 → 每次数据请求
+  // 都触发 /v1/token 轮换 → 并发轮换 invalid_grant → abandon 清会话 → 误报「登录过期」。
+  // 落盘出口须修正为默认 TTL：登录后会话有效，且点击同步不再无故轮换刷新句柄。
+  const ctx7 = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  const p7 = await ctx7.newPage()
+  let tokenCalls7 = 0
+  await setupPage(p7, {
+    onLoginWeb: (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      // 刻意不带 expires_in，复现真实服务端响应
+      body: JSON.stringify({ access_token: 'login-access-7', refresh_token: 'R-no-ttl', sub: 'u-e2e', name: 'E2E User' }),
+    }),
+    onToken: (route) => {
+      tokenCalls7 += 1
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ access_token: `access-7-${tokenCalls7}`, refresh_token: `R-no-ttl-${tokenCalls7}`, sub: 'u-e2e', name: 'E2E User' }),
+      })
+    },
+  })
+  await p7.goto(`${HOST}/?code=abc&state=xyz&provider=wechat&sharecode=QEQEGZR6PN`, { waitUntil: 'domcontentloaded' })
+  await p7.waitForSelector('.topbar-sync-mini', { timeout: 20_000 })
+  await p7.waitForFunction(() => /已同步|同步中/.test(document.querySelector('.topbar-sync-mini')?.title || ''), null, { timeout: 20_000 })
+  r.noTtl = await status(p7)
+  assert.ok(!/登录|过期/.test(r.noTtl.title || ''), '服务端不返回 expires_in 时，登录成功后仍须保持登录态')
+  // 会话落盘须被修正为有效 TTL，不得一落盘即过期
+  const ttl7 = await p7.evaluate((key) => {
+    const s = JSON.parse(localStorage.getItem(key) || '{}')
+    return { expiresAt: s.expiresAt || 0, refreshToken: s.refreshToken || null }
+  }, SESSION_KEY)
+  assert.ok(ttl7.expiresAt > Date.now() + 5 * 60 * 1000,
+    `缺失 expires_in 时落盘会话须修正为有效 TTL（剩余 ${Math.round((ttl7.expiresAt - Date.now()) / 1000)}s）`)
+  assert.equal(ttl7.refreshToken, 'R-no-ttl', '登录落盘须保留原始刷新句柄，不被无故替换')
+  // 登录后会话有效 → 点击同步不应再触发 /v1/token 轮换（根因消除的关键证据）
+  await p7.locator('.topbar-sync-mini').click({ force: true })
+  await p7.waitForTimeout(1500)
+  r.noTtlAfterSync = { ...(await status(p7)), tokenCalls: tokenCalls7 }
+  assert.equal(tokenCalls7, 0, '会话有效时数据请求不得反复触发 /v1/token 轮换（根因已消除）')
+  assert.ok(!/云登录已过期|点击重新登录/.test(r.noTtlAfterSync.title || ''), '同步后仍须保持登录态，不得误报过期')
+  await ctx7.close()
+
   assert.deepEqual(errors, [], '不应有 JS 报错')
   console.log('E2E 登录态保持：PASS')
   console.log(JSON.stringify(r, null, 1))
