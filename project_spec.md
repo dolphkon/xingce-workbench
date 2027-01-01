@@ -2363,3 +2363,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **问题 1（输入 `/` 选工具后斜杠不消失）**：`BlockEditor.tsx` 的 `applySlashItem` 中，空白块分支删除范围误用 `slash.tokenStart → slash.tokenEnd`（只删查询词，漏 `/`），而文字后分支用 `slash.slashOffset → slash.tokenEnd`（含 `/`）。统一改为从 `slashOffset` 起删，与文字后一致；未选择工具（Esc / 继续打字）仅关菜单、斜杠保留，`e2e-quote-callout.mjs` 用例③覆盖。
 - **问题 2（文档引用效果复刻参考图）**：参考图为浅灰圆角信息卡——小灰底文档图标 + 加粗标题 + 缩进正文（含红字强调）。`DocBlock` 新增 `quoteTitle?: string`；`BlockEditor.tsx` 将 `/引用` 生成的 `quote` 块渲染为 `.kb-be-quote-card`（`.kb-be-quote-icon` + `.kb-be-quote-title` 标题输入 + `.kb-be-content-quote` 缩进正文，标题回车落正文、正文保留富文本颜色），`src/styles/global.css` 配套样式（圆角 9px、正文缩进 27px、默认 `--surface-muted` 背景）。`blocks.ts` Markdown/HTML 导出保留标题。顺带修复块类型切换时 React 重建 contentEditable 节点导致 `lastHtml` 守卫跳过同步、清除格式后引用正文变空的问题（新增 `lastType` ref，类型变化强制同步 DOM）。
 - **验证**：新增 `scripts/e2e-quote-callout.mjs`（3 组：斜杠清除+卡片结构、标题/红字正文编辑与重载持久化、Esc 保留斜杠）并纳入 `e2e-runner.mjs`；`typecheck` / `test:refine` / `test:blocks` / `build` 全绿，`e2e-quote-callout` / `e2e-insert-document` / `e2e-clear-format-all` 全 PASS；全量 E2E 中 13 项失败经未改动基线逐一核对均为既有环境问题，本次改动未引入新回归。
+
+**本轮（2027-01-01 14:2x · 右侧大纲复刻 FlowUs 效果）**：按参考图重做 `.fw-doc-outline` 排版与选中态，交互结构不变。
+- **排版/缩进**：面板宽度 288→244px、字号固定 13px、行高 28px、左边距 18px；折叠三角槽 12px 且位于选中胶囊之外，父级标题胶囊起点距面板左 30px、子级统一再缩进 16px（每深一级 +16px）；长标题单行 `nowrap + ellipsis` 省略，不再折行。
+- **配色/选中态**：父级 `#373532` 字重 600、子级 `#91918e` 字重 400、三角 `#91918e`；选中背景仅作用于 `.fw-outline-text` 胶囊（`#f0f0f0`、圆角 5px、padding 3px 8px），悬停 `#f7f7f7`，无蓝色左边线；深色主题同步适配。
+- **回归**：新增 `scripts/e2e-outline-flowus.mjs` 并纳入 `e2e-runner.mjs`（断言面板宽度/字号/行高/选中胶囊与三角位置/16px 缩进/单行省略/折叠与 ··· 菜单）；同步更新 `e2e-contextmenu-selection.mjs`（大纲宽度 ≥240、单行）与 `e2e-editor-format-preserve.mjs`（`nowrap`、三角 12px）Layout 断言以匹配新规格。`typecheck`/`test:refine`/`build` 全绿，7 组大纲相关 E2E 全 PASS。

@@ -134,7 +134,8 @@ r.layout = await page.evaluate(() => {
     maxLines: Math.max(...items.map((t) => Math.round(t.scrollHeight / parseFloat(getComputedStyle(t).lineHeight)))),
   }
 })
-r.layoutOk = r.layout.scrollPaddingLeft <= 32 && r.layout.outlineWidth >= 270 && r.layout.maxLines <= 2
+// FlowUs 大纲复刻：窄面板 244px + 单行省略（maxLines = 1）
+r.layoutOk = r.layout.scrollPaddingLeft <= 32 && r.layout.outlineWidth >= 240 && r.layout.maxLines <= 1
 
 console.log(JSON.stringify({ r, errors }, null, 2))
 await browser.close()

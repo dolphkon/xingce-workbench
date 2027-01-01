@@ -72,6 +72,7 @@ const SCRIPTS = [
   'e2e-editor-attach.mjs',
   'e2e-insert-document.mjs',
   'e2e-quote-callout.mjs',
+  'e2e-outline-flowus.mjs',
   'e2e-sidebar-collapse.mjs',
   'e2e-sidebar-tree.mjs',
   'e2e-mobile-knowledge.mjs',

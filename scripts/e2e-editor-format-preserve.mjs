@@ -123,7 +123,7 @@ const ok = errors.length === 0
   && r.afterStyleH3.length === 4 && textsOf(r.afterStyleH3).every((t, i) => t === originalTexts[i])
   && r.afterStyleH3[0].type === 'h3'
   && r.afterReload.length === 4 && textsOf(r.afterReload).every((t, i) => t === originalTexts[i])
-  && r.outline.hasL3 && r.outline.fullTitle && r.outline.whiteSpace === 'normal'
+  && r.outline.hasL3 && r.outline.fullTitle && r.outline.whiteSpace === 'nowrap'
   && r.outline.caretWidth === '12px'
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

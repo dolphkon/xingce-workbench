@@ -1241,27 +1241,27 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
 .fw-doc-body { flex: 1; min-height: 0; display: flex; }
 .fw-doc-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 40px 30px 80px; }
 .fw-doc-canvas { width: 100%; max-width: 940px; margin: 0 auto; }
-/* 右侧文档大纲：按参考图复刻——层级树 + 父级加粗 / 子级常规 + 三角展开折叠 + 右上角 ··· */
+/* 右侧文档大纲：复刻 FlowUs 大纲——窄面板 + 三角在选中胶囊外 + 子级统一缩进 + 单行省略 + 浅灰选中底 */
 .fw-doc-outline {
-  --ol-bg: var(--fw-side-bg);
-  --ol-border: var(--fw-line);
-  --ol-parent: var(--fw-ink);
-  --ol-child: var(--fw-ink-muted);
-  --ol-caret: #98a2b0;
-  --ol-hover: var(--fw-hover);
-  --ol-active: var(--fw-active);
+  --ol-bg: #ffffff;
+  --ol-border: #f0f0f0;
+  --ol-parent: #373532;
+  --ol-child: #91918e;
+  --ol-caret: #91918e;
+  --ol-hover: #f7f7f7;
+  --ol-active: #f0f0f0;
   --ol-popup: #ffffff;
-  flex: 0 0 288px; width: 288px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
-  overflow-y: auto; padding: 10px 8px 24px 4px; font-size: calc(11px * var(--font-scale));
+  flex: 0 0 244px; width: 244px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
+  overflow-y: auto; padding: 10px 8px 24px 18px; font-size: 13px;
 }
 html[data-theme='dark'] .fw-doc-outline {
   --ol-bg: var(--fw-side-bg);
   --ol-border: var(--fw-line);
   --ol-parent: var(--fw-ink);
-  --ol-child: var(--fw-ink-muted);
+  --ol-child: #9a9a9a;
   --ol-caret: #8c8c8c;
-  --ol-hover: var(--fw-hover);
-  --ol-active: var(--fw-active);
+  --ol-hover: rgba(255, 255, 255, .06);
+  --ol-active: rgba(255, 255, 255, .11);
   --ol-popup: var(--fw-hover);
 }
 .fw-outline-top { display: flex; justify-content: flex-end; align-items: center; height: 24px; padding-right: 2px; }
@@ -1271,23 +1271,25 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-more-menu { position: absolute; top: 26px; right: 0; z-index: 30; width: 116px; padding: 5px; background: var(--ol-popup); border: 1px solid var(--ol-border); border-radius: 7px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
 .fw-outline-more-menu button { width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-parent); font-size: 12px; text-align: left; cursor: pointer; }
 .fw-outline-more-menu button:hover { background: var(--ol-hover); }
-.fw-outline-list { display: flex; flex-direction: column; gap: 1px; }
-/* 层级缩进收敛：加宽面板 + 缩小字号，尽量让标题一行显示（最长不超过两行）。
-   压缩 caret 与各层缩进，让「知识3 习近平新时代中国特色社会主义思想的核心要义」这类长标题完整可见。 */
-.fw-outline-item { display: flex; align-items: flex-start; width: 100%; min-height: 24px; padding: 3px 4px 3px 2px; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
-.fw-outline-item:hover { background: var(--ol-hover); }
-.fw-outline-item.active { background: var(--ol-active); color: var(--ol-parent); }
-.fw-outline-item.level-1 { font-weight: 700; color: var(--ol-parent); }
-.fw-outline-item.level-2 { font-weight: 400; padding-left: 8px; }
-.fw-outline-item.level-3 { font-weight: 400; padding-left: 12px; color: var(--ol-caret); }
-.fw-outline-item.level-4 { font-weight: 400; padding-left: 16px; font-size: calc(10.5px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-5 { font-weight: 400; padding-left: 20px; font-size: calc(10px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-item.level-6 { font-weight: 400; padding-left: 24px; font-size: calc(10px * var(--font-scale)); color: var(--ol-caret); }
-.fw-outline-caret { flex: 0 0 10px; width: 10px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 9px; display: grid; place-items: center; transition: transform .15s ease; }
+.fw-outline-list { display: flex; flex-direction: column; gap: 0; }
+/* 每行 = 12px 三角槽 + 标题胶囊；胶囊 padding 恒定，选中时只变色不位移。
+   层级每深一级增加 16px 缩进，长标题单行省略（与 FlowUs 一致）。 */
+.fw-outline-item { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 20px; text-align: left; cursor: pointer; }
+.fw-outline-item:hover { background: transparent; }
+.fw-outline-item.active { background: transparent; color: var(--ol-parent); }
+.fw-outline-item.level-1 { font-weight: 600; color: var(--ol-parent); }
+.fw-outline-item.level-2 { font-weight: 400; padding-left: 16px; }
+.fw-outline-item.level-3 { font-weight: 400; padding-left: 32px; color: var(--ol-child); }
+.fw-outline-item.level-4 { font-weight: 400; padding-left: 48px; color: var(--ol-child); }
+.fw-outline-item.level-5 { font-weight: 400; padding-left: 64px; color: var(--ol-child); }
+.fw-outline-item.level-6 { font-weight: 400; padding-left: 80px; color: var(--ol-child); }
+.fw-outline-caret { flex: 0 0 12px; width: 12px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; transition: transform .15s ease; }
 .fw-outline-caret:hover { color: var(--ol-parent); }
 .fw-outline-caret.collapsed { transform: rotate(-90deg); }
 .fw-outline-caret.placeholder { pointer-events: none; }
-.fw-outline-text { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+.fw-outline-text { flex: 1; min-width: 0; padding: 3px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fw-outline-item:hover .fw-outline-text { background: var(--ol-hover); }
+.fw-outline-item.active .fw-outline-text { background: var(--ol-active); color: var(--ol-parent); }
 .fw-outline-children { animation: fw-outline-expand .14s ease-out; }
 @keyframes fw-outline-expand { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .fw-doc-canvas-file { max-width: 100%; }
