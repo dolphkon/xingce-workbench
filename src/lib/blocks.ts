@@ -97,7 +97,7 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
       case 'todo': lines.push(`- [${block.checked ? 'x' : ' '}] ${md}`); break
       case 'bullet': lines.push(`- ${md}`); break
       case 'number': lines.push(`${labels[index] || '1.'} ${md}`); break
-      case 'quote': lines.push(`> ${md}`); break
+      case 'quote': lines.push(`> ${block.quoteTitle?.trim() ? `**${block.quoteTitle.trim()}**\n> ` : ''}${md}`); break
       case 'code': lines.push('```' + (block.language ?? ''), block.text, '```'); break
       case 'divider': lines.push('---'); break
       case 'table':
@@ -269,7 +269,7 @@ export function blocksToHtml(blocks: DocBlock[], title = ''): string {
       case 'todo': return `<p><input type="checkbox" ${block.checked ? 'checked' : ''} disabled> ${block.html}</p>`
       case 'bullet': return `<ul><li>${block.html}</li></ul>`
       case 'number': return `<ol><li>${block.html}</li></ol>`
-      case 'quote': return `<blockquote>${block.html}</blockquote>`
+      case 'quote': return `<blockquote>${block.quoteTitle?.trim() ? `<strong>${escapeHtml(block.quoteTitle.trim())}</strong><br>` : ''}${block.html}</blockquote>`
       case 'code': return `<pre><code>${escapeHtml(block.text)}</code></pre>`
       case 'divider': return '<hr>'
       case 'table': return `<table>${(block.rows ?? []).map((row, i) =>

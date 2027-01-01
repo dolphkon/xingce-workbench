@@ -411,6 +411,8 @@ export interface DocBlock {
   align?: 'left' | 'center' | 'right' | 'justify'
   /** 有序列表自定义序号（number 块）：纯数字会成为后续自动编号的起点，其他字符只影响本项 */
   numberLabel?: string
+  /** 引用块标题（quote 块）：卡片顶部加粗标题，与正文分开存储 */
+  quoteTitle?: string
   /** 附件列表（attachment 块） */
   attachments?: DocAttachment[]
 }

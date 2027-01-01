@@ -468,6 +468,7 @@ function isBlockEmpty(block: DocBlock, el?: HTMLElement | null): boolean {
     case 'image': case 'video': return !block.src
     case 'link': return !block.href
     case 'docref': return !block.docId
+    case 'quote': return !block.quoteTitle?.trim() && !(el?.innerText ?? block.text ?? '').trim()
     case 'attachment': return !(block.attachments ?? []).length && !(el?.innerText ?? block.text ?? '').trim()
     default: return !(el?.innerText ?? block.text ?? '').trim()
   }
@@ -563,6 +564,7 @@ const BlockItem = memo(function BlockItem({
   const imageRef = useRef<HTMLImageElement>(null)
   const pendingImageWidth = useRef(block.imgWidth ?? 100)
   const lastHtml = useRef(block.html)
+  const lastType = useRef(block.type)
   const mounted = useRef(false)
   const isRich = !['code', 'table', 'divider', 'image', 'video', 'link', 'docref', 'attachment'].includes(block.type)
 
@@ -771,12 +773,15 @@ const BlockItem = memo(function BlockItem({
         mounted.current = true
       }
       lastHtml.current = block.html
+      lastType.current = block.type
       return
     }
-    // 类型切换（如附件取消后回到文本块）时强制同步 DOM，避免残留上一次的输入
-    if (!mounted.current || block.html !== lastHtml.current) {
+    // 类型切换（如附件取消后回到文本块、引用卡片 ↔ 正文）会重建 contentEditable 节点，
+    // 必须强制同步 DOM，即使 block.html 未变，否则新节点为空导致内容丢失。
+    if (!mounted.current || block.html !== lastHtml.current || block.type !== lastType.current) {
       el.innerHTML = block.html
       lastHtml.current = block.html
+      lastType.current = block.type
       mounted.current = true
     }
     // 正文内嵌图片统一加缩略图/缩放/大图控件（渲染层，不写回数据）
@@ -1378,8 +1383,25 @@ const BlockItem = memo(function BlockItem({
               setNumberEditing(true)
             }}>{numberLabel}</button>
         ))}
-        {block.type === 'quote' && <span className="kb-be-quote-marker" />}
-        {isRich ? (
+        {block.type === 'quote' ? (
+          <div className="kb-be-quote-card">
+            <div className="kb-be-quote-head">
+              <span className="kb-be-quote-icon" aria-hidden="true">F</span>
+              <input className="kb-be-quote-title" value={block.quoteTitle ?? ''}
+                placeholder="引用标题" aria-label="引用标题"
+                onChange={(e) => onUpdate({ quoteTitle: e.target.value })}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === 'Enter') { e.preventDefault(); ref.current?.focus({ preventScroll: true }) }
+                  else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur() }
+                }} />
+            </div>
+            <div ref={ref} className="kb-be-content kb-be-content-quote" contentEditable
+              style={block.align ? { textAlign: block.align } : undefined}
+              suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
+              onInput={handleInput} onPaste={handlePaste} onKeyDown={handleKeyDown} />
+          </div>
+        ) : isRich ? (
           <div ref={ref} className={`kb-be-content kb-be-content-${block.type}`} contentEditable
             style={block.align ? { textAlign: block.align } : undefined}
             suppressContentEditableWarning spellCheck={false} data-placeholder={placeholderOf(block.type)}
@@ -1850,7 +1872,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     const el = getBlockEl(containerRef.current, id)
     const html = el?.innerHTML ?? ''
     const text = (el?.innerText ?? '').replace(/\n$/, '')
-    updateBlock(id, { type: 'text', html, text, numberLabel: undefined })
+    updateBlock(id, { type: 'text', html, text, numberLabel: undefined, quoteTitle: undefined })
     requestAnimationFrame(() => {
       const next = getBlockEl(containerRef.current, id)
       if (!next?.isContentEditable) return
@@ -1990,7 +2012,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         const current = blocksRef.current.find((block) => block.id === slash.blockId)
         const html = el ? cleanDecoratedHtml(el) : (current?.html ?? '')
         const text = el ? (el.innerText ?? '').replace(/\n$/, '') : (current?.text ?? '')
-        updateBlock(slash.blockId, { type: item.type, html, text, numberLabel: undefined })
+        updateBlock(slash.blockId, { type: item.type, html, text, numberLabel: undefined, quoteTitle: item.type === 'quote' ? current?.quoteTitle : undefined })
         setSlash(null)
         focusBlock(slash.blockId)
         return
@@ -2014,12 +2036,14 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
       return
     }
 
-    // 空白块：直接转换为所选类型，只移除「/xxx」命令 token，绝不连带清空块里原有的文字。
+    // 空白块：直接转换为所选类型，只移除「/xxx」命令 token（含「/」本身），绝不连带清空块里原有的文字。
+    // 删除范围必须从 slashOffset（含「/」）到 tokenEnd，与文字后场景一致；
+    // 只删 tokenStart→tokenEnd 会残留「/」，表现为选工具后斜杠不消失。
     // 即使判定为 empty，也要按偏移把 token 之外的文字保留下来（选中文字后输 / 的场景）。
     let keptHtml = ''
     let keptText = ''
     if (el) {
-      const start = findTextPosition(el, slash.tokenStart)
+      const start = findTextPosition(el, slash.slashOffset)
       const end = findTextPosition(el, slash.tokenEnd)
       if (start && end) {
         try {
@@ -2041,6 +2065,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
     }
     const patch: Partial<DocBlock> = { type: item.type, html: keptHtml, text: keptText }
     if (item.type !== 'number') patch.numberLabel = undefined
+    if (item.type !== 'quote') patch.quoteTitle = undefined
     if (item.type === 'todo') patch.checked = false
     if (item.type === 'code') patch.language = 'javascript'
     if (item.type === 'table') patch.rows = [['', ''], ['', '']]
@@ -2282,7 +2307,7 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
         if (!blockId || !root || segment.collapsed) return
         const block = blocksRef.current.find((item) => item.id === blockId)
         const typePatch = block && CLEARABLE_BLOCK_TYPES.has(block.type)
-          ? { type: 'text' as const, numberLabel: undefined }
+          ? { type: 'text' as const, numberLabel: undefined, quoteTitle: undefined }
           : {}
         // 对齐统一回正文左对齐，避免清除格式后一段居中、一段两端对齐
         clearFormatInBlock(root, segment, null)

@@ -918,7 +918,14 @@ html[data-theme='dark'] .kb-cross-sep-mark { background: rgba(106, 169, 255, .8)
 .kb-be-content-h4 { font-size: calc(17px * var(--font-scale)); font-weight: 600; line-height: 1.5; min-height: 1.5em; }
 .kb-be-content-h5 { font-size: calc(15.5px * var(--font-scale)); font-weight: 600; line-height: 1.55; min-height: 1.5em; }
 .kb-be-content-h6 { font-size: calc(14.5px * var(--font-scale)); font-weight: 600; line-height: 1.6; min-height: 1.5em; color: var(--text-muted); }
-.kb-be-content-quote { border-left: 3px solid var(--primary); padding-left: 14px; color: var(--text-muted); }
+/* 引用块：复刻「学习指引」信息卡——浅灰圆角卡片 + 小文档图标 + 加粗标题 + 缩进正文 */
+.kb-be-quote-card { width: 100%; box-sizing: border-box; border-radius: 9px; background: var(--surface-muted); border: 1px solid transparent; padding: 12px 16px 14px; }
+.kb-be-quote-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.kb-be-quote-icon { width: 19px; height: 19px; flex: 0 0 19px; display: grid; place-items: center; border-radius: 3px; background: rgba(130, 134, 140, .45); color: #fff; font-size: calc(11px * var(--font-scale)); font-weight: 700; line-height: 1; user-select: none; }
+.kb-be-quote-title { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 0; color: var(--text); font: inherit; font-size: calc(15px * var(--font-scale)); font-weight: 700; line-height: 1.5; }
+.kb-be-quote-title::placeholder { color: var(--text-light); font-weight: 500; }
+.kb-be-content-quote { padding-left: 27px; color: var(--text); font-size: calc(14.5px * var(--font-scale)); line-height: 1.75; }
+.kb-be-content-quote:empty::before { content: ''; pointer-events: none; }
 .kb-be-marker { font-weight: 600; line-height: 1.9; }
 /* 有序列表序号：点击可自定义；保持与正文同一视觉基线，不抢占输入焦点 */
 .kb-be-marker-number { flex: 0 0 auto; min-width: 1.6em; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.9; text-align: right; cursor: text; }
