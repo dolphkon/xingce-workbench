@@ -143,7 +143,7 @@ export default function DocOutline({ blocks, scrollRootRef }: Props) {
             <button type="button" className={`fw-outline-caret${isCollapsed ? ' collapsed' : ''}`}
               title={isCollapsed ? '展开子标题' : '折叠子标题'}
               aria-label={isCollapsed ? '展开子标题' : '折叠子标题'}
-              onClick={(event) => { event.stopPropagation(); toggle(node.id) }}>▾</button>
+              onClick={(event) => { event.stopPropagation(); toggle(node.id) }} />
           ) : <span className="fw-outline-caret placeholder" aria-hidden="true" />}
           <span className="fw-outline-text">{node.text}</span>
         </div>

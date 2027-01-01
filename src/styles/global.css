@@ -1252,7 +1252,7 @@ html[data-theme='dark'] .fw-menu-sep { background: var(--border); }
   --ol-active: #f0f0f0;
   --ol-popup: #ffffff;
   flex: 0 0 244px; width: 244px; border-left: 1px solid var(--ol-border); background: var(--ol-bg);
-  overflow-y: auto; padding: 10px 8px 24px 18px; font-size: 13px;
+  overflow-y: auto; padding: 10px 8px 24px 6px; font-size: 13px;
 }
 html[data-theme='dark'] .fw-doc-outline {
   --ol-bg: var(--fw-side-bg);
@@ -1273,19 +1273,21 @@ html[data-theme='dark'] .fw-doc-outline {
 .fw-outline-more-menu button:hover { background: var(--ol-hover); }
 .fw-outline-list { display: flex; flex-direction: column; gap: 0; }
 /* 每行 = 12px 三角槽 + 标题胶囊；胶囊 padding 恒定，选中时只变色不位移。
-   层级每深一级增加 16px 缩进，长标题单行省略（与 FlowUs 一致）。 */
+   层级每深一级增加 12px 缩进，长标题单行省略；左留白收紧以贴近正文。 */
 .fw-outline-item { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ol-child); font-size: inherit; line-height: 20px; text-align: left; cursor: pointer; }
 .fw-outline-item:hover { background: transparent; }
 .fw-outline-item.active { background: transparent; color: var(--ol-parent); }
 .fw-outline-item.level-1 { font-weight: 600; color: var(--ol-parent); }
-.fw-outline-item.level-2 { font-weight: 400; padding-left: 16px; }
-.fw-outline-item.level-3 { font-weight: 400; padding-left: 32px; color: var(--ol-child); }
-.fw-outline-item.level-4 { font-weight: 400; padding-left: 48px; color: var(--ol-child); }
-.fw-outline-item.level-5 { font-weight: 400; padding-left: 64px; color: var(--ol-child); }
-.fw-outline-item.level-6 { font-weight: 400; padding-left: 80px; color: var(--ol-child); }
-.fw-outline-caret { flex: 0 0 12px; width: 12px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; transition: transform .15s ease; }
+.fw-outline-item.level-2 { font-weight: 400; padding-left: 12px; }
+.fw-outline-item.level-3 { font-weight: 400; padding-left: 24px; color: var(--ol-child); }
+.fw-outline-item.level-4 { font-weight: 400; padding-left: 36px; color: var(--ol-child); }
+.fw-outline-item.level-5 { font-weight: 400; padding-left: 48px; color: var(--ol-child); }
+.fw-outline-item.level-6 { font-weight: 400; padding-left: 60px; color: var(--ol-child); }
+/* 折叠/展开三角 1:1 复刻 FlowUs：6×4px 实心下三角，#91918e，折叠态原地旋转 -90° */
+.fw-outline-caret { flex: 0 0 12px; width: 12px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--ol-caret); display: flex; align-items: center; justify-content: flex-start; cursor: pointer; }
+.fw-outline-caret::before { content: ''; display: block; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; transition: transform .15s ease; }
 .fw-outline-caret:hover { color: var(--ol-parent); }
-.fw-outline-caret.collapsed { transform: rotate(-90deg); }
+.fw-outline-caret.collapsed::before { transform: rotate(-90deg); }
 .fw-outline-caret.placeholder { pointer-events: none; }
 .fw-outline-text { flex: 1; min-width: 0; padding: 3px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fw-outline-item:hover .fw-outline-text { background: var(--ol-hover); }

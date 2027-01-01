@@ -2368,3 +2368,8 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **排版/缩进**：面板宽度 288→244px、字号固定 13px、行高 28px、左边距 18px；折叠三角槽 12px 且位于选中胶囊之外，父级标题胶囊起点距面板左 30px、子级统一再缩进 16px（每深一级 +16px）；长标题单行 `nowrap + ellipsis` 省略，不再折行。
 - **配色/选中态**：父级 `#373532` 字重 600、子级 `#91918e` 字重 400、三角 `#91918e`；选中背景仅作用于 `.fw-outline-text` 胶囊（`#f0f0f0`、圆角 5px、padding 3px 8px），悬停 `#f7f7f7`，无蓝色左边线；深色主题同步适配。
 - **回归**：新增 `scripts/e2e-outline-flowus.mjs` 并纳入 `e2e-runner.mjs`（断言面板宽度/字号/行高/选中胶囊与三角位置/16px 缩进/单行省略/折叠与 ··· 菜单）；同步更新 `e2e-contextmenu-selection.mjs`（大纲宽度 ≥240、单行）与 `e2e-editor-format-preserve.mjs`（`nowrap`、三角 12px）Layout 断言以匹配新规格。`typecheck`/`test:refine`/`build` 全绿，7 组大纲相关 E2E 全 PASS。
+
+**本轮（2027-01-01 14:4x · 大纲间距收紧 + 折叠图标 1:1 复刻）**：用户反馈右侧大纲与正文间距过大、折叠/展开图标须与 FlowUs 参考图 1:1 一致。
+- **间距收紧**：`.fw-doc-outline` 左内边距 18→6px，层级缩进每级 16→12px（level-2~6：12/24/36/48/60px）；同样三级标题的三角距面板左 51→31px、文字起点 71→51px，消除大片空白。
+- **图标 1:1 复刻**：像素测量参考图三角为 6×4px 实心下三角、中心色 `#91918e`；移除 `DocOutline.tsx` 中的 `▾` 文本字符，改用 `.fw-outline-caret::before` CSS 实心三角（`border-left/right: 3px transparent; border-top: 4px currentColor`），颜色 `var(--ol-caret)` = `#91918e`；折叠态仅旋转 `::before` -90°，避免按钮整体旋转位移。
+- **回归**：`e2e-outline-flowus.mjs` 新增图标 6×4px / `#91918e` / 折叠旋转 / `panelPadLeft: 6px` / `caretGapFromPanel <= 8` / `childIndent === 12` 断言；`typecheck`/`test:refine`/`build` 全绿，7 组大纲相关 E2E 全 PASS。

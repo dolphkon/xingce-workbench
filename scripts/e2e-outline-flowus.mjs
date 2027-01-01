@@ -48,7 +48,7 @@ r.metrics = await page.evaluate(() => {
   const activeCaret = active?.querySelector('.fw-outline-caret')
   const child = document.querySelector('.fw-outline-item.level-2')
   const childText = child?.querySelector('.fw-outline-text')
-  const cs = (el) => el ? getComputedStyle(el) : null
+  const cs = (el, pseudo) => el ? getComputedStyle(el, pseudo || null) : null
   const box = (el) => el ? el.getBoundingClientRect() : null
   return {
     panelWidth: Math.round(box(panel).width),
@@ -58,6 +58,12 @@ r.metrics = await page.evaluate(() => {
     activeRadius: cs(activeText).borderRadius,
     caretOutsidePill: cs(activeCaret) ? box(activeCaret).right <= box(activeText).left + 0.5 : true,
     caretWidth: cs(activeCaret)?.width,
+    caretArrowWidth: activeCaret ? parseFloat(cs(activeCaret, '::before').borderLeftWidth)
+      + parseFloat(cs(activeCaret, '::before').borderRightWidth) : 0,
+    caretArrowHeight: activeCaret ? parseFloat(cs(activeCaret, '::before').borderTopWidth) : 0,
+    caretArrowColor: activeCaret ? cs(activeCaret, '::before').borderTopColor : '',
+    panelPadLeft: cs(panel).paddingLeft,
+    caretGapFromPanel: activeCaret ? Math.round(box(activeCaret).left - box(panel).left) : 0,
     childIndent: Math.round(box(childText).left - box(activeText).left),
     whiteSpace: cs(childText).whiteSpace,
     textOverflow: cs(childText).textOverflow,
@@ -85,6 +91,10 @@ r.activeAfterClick = await page.evaluate(() => {
 await page.locator('.fw-outline-caret:not(.placeholder)').nth(1).click()
 await page.waitForTimeout(120)
 r.rowsAfterFold = await page.locator('.fw-outline-item').count()
+r.foldIcon = await page.evaluate(() => {
+  const c = document.querySelector('.fw-outline-caret.collapsed')
+  return c ? { transform: getComputedStyle(c, '::before').transform, arrowWidth: parseFloat(getComputedStyle(c, '::before').borderLeftWidth) + parseFloat(getComputedStyle(c, '::before').borderRightWidth) } : null
+})
 await page.locator('.fw-outline-caret:not(.placeholder)').nth(1).click()
 await page.waitForTimeout(120)
 r.rowsAfterUnfold = await page.locator('.fw-outline-item').count()
@@ -101,12 +111,16 @@ const ok = errors.length === 0
   && r.metrics.panelWidth === 244 && r.metrics.fontSize === '13px'
   && r.metrics.rowHeight === 28 && r.metrics.activeBg === 'rgb(240, 240, 240)'
   && r.metrics.activeRadius === '5px' && r.metrics.caretOutsidePill
-  && r.metrics.caretWidth === '12px' && r.metrics.childIndent === 16
+  && r.metrics.caretWidth === '12px' && r.metrics.childIndent === 12
+  && r.metrics.caretArrowWidth === 6 && r.metrics.caretArrowHeight === 4
+  && r.metrics.caretArrowColor === 'rgb(145, 145, 142)'
+  && r.metrics.panelPadLeft === '6px' && r.metrics.caretGapFromPanel <= 8
   && r.metrics.whiteSpace === 'nowrap' && r.metrics.textOverflow === 'ellipsis' && r.metrics.singleLine
   && r.metrics.parentWeight === '600' && r.metrics.childWeight === '400'
   && r.metrics.count === 13
   && r.activeAfterClick?.text === '专题二 重要会议讲话' && r.activeAfterClick.borderLeft === '0px'
   && r.rowsAfterFold === 8 && r.rowsAfterUnfold === 13
+  && r.foldIcon?.arrowWidth === 6 && r.foldIcon?.transform !== 'none'
   && r.moreMenu.join('/') === '全部展开/全部折叠/复制大纲'
 console.log(ok ? '\nE2E PASS: FlowUs 大纲排版/缩进/选中胶囊复刻通过' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
