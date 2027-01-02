@@ -278,14 +278,14 @@ try {
   assert.equal(r.done.marker.phase, 'done', '标记应记录完成态')
   assert.deepEqual(r.done.cacheDocs, ['doc-cloud-1'], '本地缓存应被云端数据覆盖（旧本地文档消失）')
   assert.equal(state.upserts.length - upsertBaseline, 0, '覆盖恢复全程不得推送任何本地数据（含旧待推送队列）')
-  assert.equal(r.done.hasTopbar, false, '用户确认进入应用前仍由门禁页接管')
+  assert.equal(r.done.hasTopbar, false, '同步完成瞬间仍由门禁页接管，随后自动进入')
   const idbAfterDone = await idbDocIds(page)
   r.idbAfterDone = idbAfterDone
   assert.ok(idbAfterDone.includes('doc-cloud-1') && !idbAfterDone.includes('doc-old-local'), 'IndexedDB 应被云端数据覆盖')
 
-  // ---------- 5. 进入应用 ----------
-  await page.locator('.cloud-reset-enter').click()
-  await page.waitForSelector('.topbar-settings', { timeout: 25_000 })
+  // ---------- 5. 自动进入应用（无需手动点击按钮） ----------
+  await page.waitForSelector('.topbar-settings', { timeout: 12_000 })
+  r.autoEntered = true
   await page.waitForTimeout(800)
   r.afterEnter = await snapshot(page)
   assert.equal(r.afterEnter.marker, null, '进入应用后重置标记应移除')
@@ -311,7 +311,6 @@ try {
     p2.waitForSelector('.topbar-settings', { timeout: 25_000 }),
   ])
   await p1.waitForTimeout(1800)
-  const s1Baseline = s1.upserts.length
   await p1.locator('.topbar-settings').click()
   await p1.locator('.settings-data-reset').click()
   await p1.locator('.data-reset-confirm-btn').click()
@@ -321,7 +320,11 @@ try {
     hasTopbar: Boolean(document.querySelector('.topbar-settings')),
   }))
   assert.equal(r.otherTabGate.hasTopbar, false, '其他标签页收到重置标记后须立即刷新进入门禁，不得停留在旧应用继续写入')
-  assert.ok(s1.upserts.length <= s1Baseline, '另一标签页刷新进入门禁后不得继续向云端推送旧本地数据')
+  await p1.waitForSelector('.cloud-reset-gate', { timeout: 15_000 })
+  await p1.waitForTimeout(300)
+  const s1GateBaseline = s1.upserts.length
+  await p1.waitForTimeout(1200)
+  assert.equal(s1.upserts.length, s1GateBaseline, '标签页进入门禁后不得继续向云端推送旧本地数据')
   await ctx2.close()
 
   r.errors = errors

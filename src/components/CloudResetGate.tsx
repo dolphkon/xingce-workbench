@@ -37,6 +37,7 @@ export default function CloudResetGate() {
   const [loginBusy, setLoginBusy] = useState(false)
   const [taskBusy, setTaskBusy] = useState(false)
   const startedRef = useRef(false)
+  const enteredRef = useRef(false)
 
   const runTask = useCallback((kind: 'clear' | 'restore') => {
     setActionError(null)
@@ -116,9 +117,18 @@ export default function CloudResetGate() {
     else runTask('restore')
   }
 
-  const handleEnter = () => {
+  const handleEnter = useCallback(() => {
+    if (enteredRef.current) return
+    enteredRef.current = true
     enterAfterReset()
-  }
+  }, [])
+
+  // 云端数据完整落地后自动进入应用：留 1.5s 展示同步完成结果与恢复条数，期间可点按钮立即进入
+  useEffect(() => {
+    if (marker?.phase !== 'done' || enteredRef.current) return
+    const timer = window.setTimeout(handleEnter, 1500)
+    return () => window.clearTimeout(timer)
+  }, [marker?.phase, handleEnter])
 
   return (
     <div className="cloud-reset-gate" data-phase={phase} data-stage={failedAt ?? ''} role="dialog" aria-modal="true" aria-label="清除本地数据并同步云端">
@@ -206,10 +216,10 @@ export default function CloudResetGate() {
             </p>
             <p className="cloud-reset-result">{marker?.message || `已从云端恢复 ${marker?.pulled ?? 0} 项最新数据`}</p>
             <p className="cloud-reset-sub">
-              本地数据已与云端最新数据一致{marker?.user?.name ? `（${marker.user.name}）` : ''}。
+              本地数据已与云端最新数据一致{marker?.user?.name ? `（${marker.user.name}）` : ''}，即将自动进入应用。
             </p>
             <button className="btn btn-primary cloud-reset-enter" onClick={handleEnter}>
-              进入应用
+              立即进入应用
             </button>
           </div>
         )}

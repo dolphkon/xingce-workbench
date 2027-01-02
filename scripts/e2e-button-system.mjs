@@ -358,6 +358,11 @@ try {
   assert.ok(enter.height >= 44 && enter.width >= doneCard.width - 40, '进入应用按钮应整行铺满且高度 ≥ 44px')
   r.gateDone = { enter: { width: Number(enter.width.toFixed(1)), height: enter.height }, statusContrast: Number(doneContrast.toFixed(2)) }
 
+  // 完成态手动「立即进入应用」按钮仍可提前跳过等待
+  await mpage.locator('.cloud-reset-enter').click()
+  await mpage.waitForSelector('.topbar-settings', { timeout: 20_000 })
+  assert.equal(await mpage.evaluate((key) => localStorage.getItem(key), MARKER_KEY), null, '点击立即进入应用后应移除重置标记')
+
   await mctx.close()
   assert.deepEqual(errors, [], `页面运行期不应报错：${errors.join(' | ')}`)
   console.log('e2e-button-system PASS', JSON.stringify(r))
