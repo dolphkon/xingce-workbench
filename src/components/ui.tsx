@@ -1,4 +1,5 @@
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 const paths: Record<string, ReactNode> = {
   home: <><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></>,
@@ -92,13 +93,23 @@ export function Modal({
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
+    // 弹窗打开时锁定背景滚动，避免移动端穿透滚动与层级错位
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
+    return () => {
+      window.removeEventListener('keydown', handler)
+      document.body.style.overflow = prevOverflow
+    }
   }, [onClose])
 
-  return (
+  // 挂载到 body，避免被设置面板等 fixed/overflow 容器的层叠上下文裁剪或遮挡
+  return createPortal(
     <div
       className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -113,7 +124,8 @@ export function Modal({
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
