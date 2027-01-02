@@ -233,14 +233,20 @@ await page.mouse.click(singleEnd.x, singleEnd.y)
 await page.keyboard.press('Meta+v')
 await page.waitForTimeout(250)
 r.singleBlocks = await blocksData()
-r.singleOk = r.singleBlocks.length === SEED.length && !r.singleBlocks.some((b) => b.html === '' && b.text === '目标段落')
+r.singleOk = r.singleBlocks.length === SEED.length
+  && r.singleBlocks.filter((b) => b.text?.includes('目标段落')).length === 2
+  && !r.singleBlocks.some((b) => /<span[^>]*>\s*<\/span>/.test(b.html))
 
 // ⑦ 外部纯文本多行粘贴不受影响：拆为独立普通文本块
 await reset()
-await page.evaluate(() => navigator.clipboard.writeText('外部行一\n外部行二'))
 const extTarget = await box('dst', 0)
 await page.mouse.click(extTarget.x, extTarget.y)
-await page.keyboard.press('Meta+v')
+await page.evaluate(() => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', '外部行一\n外部行二')
+  const target = document.querySelector('.kb-be-block[data-block-id="dst"] .kb-be-content')
+  target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+})
 await page.waitForTimeout(300)
 r.extBlocks = await blocksData()
 r.extOk = r.extBlocks.some((b) => b.text === '外部行一' && b.type === 'text')
