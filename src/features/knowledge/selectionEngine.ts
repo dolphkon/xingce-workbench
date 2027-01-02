@@ -463,6 +463,8 @@ export class SelectionEngine {
   private echoUntil = 0
   /** 取消选区后短时间内拦截迟到的非折叠 selectionchange（macOS 异步补发旧选区） */
   private cancelEchoUntil = 0
+  /** 清除 ::highlight 的下一帧删除句柄：防止清理中途又被新选区覆盖 */
+  private clearHighlightToken = 0
   private contextMenuHold = false
   /** 右键菜单被再次右键/Esc 关闭后，等待紧随其后的 contextmenu/selectionchange 再统一清原生选区 */
   private menuDismissArmed = false
@@ -747,12 +749,18 @@ export class SelectionEngine {
     }
   }
   private clearOverlay() {
+    const token = ++this.clearHighlightToken
     if (this.highlightSupported) {
-      // 部分内核对「删除已登记 Highlight」不重绘：先登记空 Highlight 强制刷新再删除，
-      // 保证点空白/Esc/复制后选中高亮一定消失
+      // 部分内核对「删除已登记 Highlight」不重绘：先登记空 Highlight 强制刷新，
+      // 再于下一帧删除——同步 set+delete 会被合并为一次样式计算，蓝色高亮不会消失。
       try {
         CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight())
-        CSS.highlights.delete(CROSS_HIGHLIGHT)
+        const drop = () => {
+          if (token !== this.clearHighlightToken) return
+          try { CSS.highlights.delete(CROSS_HIGHLIGHT) } catch { /* 忽略 */ }
+        }
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(drop)
+        else drop()
       } catch {
         try { CSS.highlights.delete(CROSS_HIGHLIGHT) } catch { /* 忽略 */ }
       }
@@ -770,6 +778,7 @@ export class SelectionEngine {
 
   /** 统一呈现一份 DocSelection；块内用原生 Range、跨块用 Highlight/覆盖层 */
   setSelection(anchor: DocPoint, focus: DocPoint, opts: { keepToolbar?: boolean; adopt?: boolean } = {}) {
+    if (!opts.adopt) this.cancelEchoUntil = 0
     const container = this.cb.getContainer()
     const els = crossBlockEls(container)
     if (!els.some((el) => el.dataset.blockId === anchor.blockId) || !els.some((el) => el.dataset.blockId === focus.blockId)) {
@@ -808,6 +817,8 @@ export class SelectionEngine {
     const painted = segments.filter((segment) => segment.toString().length > 0)
     const pureSeparators = painted.length === 0
     if (this.highlightSupported) {
+      // 取消新选区前可能还有上一帧的延迟删除，作废它避免误删当前高亮
+      this.clearHighlightToken += 1
       // 零长段落分隔符无法被 ::highlight 直接着色，因此除登记 Highlight 状态外，
       // 两条渲染路径都补画绝对定位的窄竖条，保证纯分隔符选区可见。
       CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight(...(pureSeparators ? segments : painted)))
@@ -849,7 +860,9 @@ export class SelectionEngine {
     if (native?.rangeCount && !native.isCollapsed) {
       try { native.removeAllRanges() } catch { try { native.collapseToEnd() } catch { /* 忽略 */ } }
     }
-    if (caretAt) this.cancelEchoUntil = performance.now() + 260
+    // 不只限带光标点的取消：macOS/WebKit 在点空白后可能异步补发取消前的非折叠选区，
+    // 若没有这段拦截窗口，onSelectionChange 会把旧选区重新采纳并画回蓝色高亮，表现为「无法取消」。
+    this.cancelEchoUntil = performance.now() + 260
   }
 
   clear(opts: { caretAt?: DocPoint; collapseNative?: boolean } = {}) {
@@ -1461,7 +1474,7 @@ export class SelectionEngine {
     if (!sel) { if (this.state) this.clear(); return }
     // macOS 可能在点击取消后延迟补发取消前的非折叠选区：先于 echoUntil 拦截并折叠，
     // 否则迟到的 selectionchange 会被 echoUntil 放行，把旧选区重新自绘回来。
-    if (performance.now() < this.cancelEchoUntil && !sel.isCollapsed) {
+    if (this.dragMode === 'idle' && performance.now() < this.cancelEchoUntil && !sel.isCollapsed) {
       if (this.expectedDocPoint) this.collapseNative(this.expectedDocPoint)
       else { try { sel.collapseToEnd() } catch { sel.removeAllRanges() } }
       this.suppressEcho()
