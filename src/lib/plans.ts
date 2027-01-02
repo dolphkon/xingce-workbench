@@ -164,6 +164,15 @@ export async function clearPlans(): Promise<void> {
   )
 }
 
+/**
+ * 硬清空计划本地缓存与墓碑（不写删除墓碑、不触发同步钩子）。
+ * 仅用于「清除本地数据并从云端覆盖恢复」：覆盖前先清干净，避免旧计划/墓碑混入。
+ */
+export function resetLocalPlans(): void {
+  writeLocal([])
+  writeTombstones([])
+}
+
 /* ---------- 统计与计时辅助 ---------- */
 
 export function secondsOf(plan: StudyPlan, now = Date.now()): number {

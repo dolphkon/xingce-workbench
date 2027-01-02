@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CLOUD_AVAILABLE, getCloud } from './cloud'
+import { hasResetMarker, RESET_MARKER_KEY } from './resetMarker'
 import {
   acquireSession, flushPendingNow, getPendingCount, getSessionGuarded, hasStoredRefreshHandle,
   LOCAL_CHANGE_EVENT, PENDING_CHANGE_EVENT, refreshSessionGuarded, restoreAuth,
@@ -258,6 +259,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sync = useCallback(async (manual = false) => {
     if (!CLOUD_AVAILABLE) return
+    // 重置流程进行中：由 CloudResetGate 独占流程，禁止常规同步并发干扰
+    if (hasResetMarker()) return
     if (syncingRef.current) {
       // 同步进行中又被触发（手动点击 / 本地写入）：记下来，结束后补跑一次。
       // 关键：编辑错题会连续写 mistakes + bank 两条数据，第二条若撞上正在进行的同步
@@ -372,6 +375,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 这样保存后无需等待 30s 轮询即可推上云、并把云端其它设备的新版拉回本机。
   useEffect(() => {
     if (!CLOUD_AVAILABLE) return
+    if (hasResetMarker()) return
     const schedule = () => {
       dirtyRef.current = true
       // 未登录不主动同步（queuePush 已落盘，登录后由 onAuthStateChange 补推），图标保持离线态
@@ -395,6 +399,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!CLOUD_AVAILABLE) return
+    // 重置流程进行中：不启动自动恢复/自动同步/保活，全部交由 CloudResetGate 接管
+    if (hasResetMarker()) return
     const cloudPromise = getCloud()
     if (!cloudPromise) return
     let active = true
@@ -648,6 +654,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [sync, finishSyncing])
+
+  // 多标签页一致性：另一标签页触发了「清除本地数据」时，本页立即刷新进入重置门禁，
+  // 避免旧页面用内存中的旧数据继续写缓存/推云端。重置门禁页自身不挂载本监听。
+  useEffect(() => {
+    if (hasResetMarker()) return
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== RESET_MARKER_KEY || !event.newValue) return
+      try { window.location.reload() } catch { /* ignore */ }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const signIn = useCallback(async () => {
     const error = await signInWithWechat()

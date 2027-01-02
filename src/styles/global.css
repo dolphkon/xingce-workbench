@@ -3599,3 +3599,74 @@ html[data-theme='dark'] .qb-list-page .qb-chip.qb-region-chip { color: #9aa3ae; 
   font-size: calc(11px * var(--font-scale)); font-weight: 700; cursor: pointer;
 }
 .qb-review-btn:hover { filter: brightness(0.96); }
+
+/* ---------- 清除本地数据并同步云端：设置入口与重置门禁 ---------- */
+.settings-data-actions .settings-data-reset { flex-basis: 100%; }
+.settings-data-reset:disabled { opacity: .55; cursor: not-allowed; }
+.data-reset-confirm p { margin: 0 0 8px; font-size: calc(13px * var(--font-scale)); line-height: 1.7; }
+.data-reset-confirm ul { margin: 0 0 10px; padding-left: 20px; font-size: calc(12px * var(--font-scale)); line-height: 1.8; color: var(--text-muted); }
+.data-reset-confirm .data-reset-warning {
+  padding: 9px 11px; border-radius: 8px;
+  background: var(--warning-bg); color: var(--warning);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.cloud-reset-gate {
+  position: fixed; inset: 0; z-index: 9000;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px;
+  background: var(--bg);
+  overflow-y: auto;
+}
+.cloud-reset-card {
+  width: min(520px, 100%);
+  padding: 30px 30px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+}
+.cloud-reset-brand { font-size: calc(12px * var(--font-scale)); font-weight: 700; letter-spacing: .08em; color: var(--primary); }
+.cloud-reset-title { margin: 6px 0 20px; font-size: calc(20px * var(--font-scale)); font-weight: 700; color: var(--text); line-height: 1.35; }
+.cloud-reset-steps { list-style: none; margin: 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.cloud-reset-step { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--font-scale)); color: var(--text-light); }
+.cloud-reset-step-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%;
+  border: 1.5px solid var(--border-strong); background: var(--surface-muted);
+  font-size: 11px; font-weight: 700; color: var(--text-light);
+}
+.cloud-reset-step.active { color: var(--text); font-weight: 600; }
+.cloud-reset-step.active .cloud-reset-step-dot { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
+.cloud-reset-step.done { color: var(--text-muted); }
+.cloud-reset-step.done .cloud-reset-step-dot { border-color: var(--success); background: var(--success-bg); color: var(--success); }
+.cloud-reset-step.failed { color: var(--danger); font-weight: 600; }
+.cloud-reset-step.failed .cloud-reset-step-dot { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.cloud-reset-body { display: flex; flex-direction: column; gap: 10px; }
+.cloud-reset-status {
+  margin: 0; display: flex; align-items: center; gap: 8px;
+  font-size: calc(14px * var(--font-scale)); font-weight: 600; color: var(--text);
+}
+.cloud-reset-status-error { color: var(--danger); }
+.cloud-reset-status-done { color: var(--success); }
+.cloud-reset-sub { margin: 0; font-size: calc(12px * var(--font-scale)); line-height: 1.7; color: var(--text-muted); }
+.cloud-reset-scope { color: var(--text-light); font-size: calc(11px * var(--font-scale)); }
+.cloud-reset-result { margin: 0; font-size: calc(13px * var(--font-scale)); font-weight: 600; color: var(--text); }
+.cloud-reset-error {
+  padding: 9px 11px; border-radius: 8px;
+  background: var(--danger-bg); color: var(--danger);
+  font-size: calc(12px * var(--font-scale)); line-height: 1.6;
+  word-break: break-word;
+}
+.cloud-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cloud-reset-card .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.cloud-reset-spinner {
+  display: inline-block; width: 14px; height: 14px; flex: 0 0 14px;
+  border: 2px solid var(--border-strong); border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: cloud-reset-spin .8s linear infinite;
+}
+@keyframes cloud-reset-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cloud-reset-spinner { animation-duration: 2.4s; }
+}

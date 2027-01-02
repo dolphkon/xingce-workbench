@@ -3,8 +3,9 @@ import { clearAll, exportAll, importAll } from '../lib/db'
 import { clearPlans, loadPlans, savePlans } from '../lib/plans'
 import { useAuth } from '../lib/auth'
 import { emitSyncApplied } from '../lib/sync'
+import { startLocalReset } from '../lib/localReset'
 import type { BackupData } from '../types'
-import { ConfirmDialog, Icon } from './ui'
+import { ConfirmDialog, Icon, Modal } from './ui'
 
 /**
  * 设置面板内的数据管理：备份导出 / 导入 / 清空。
@@ -14,7 +15,8 @@ export default function DataManagement() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
-  const { sync } = useAuth()
+  const [confirmReset, setConfirmReset] = useState(false)
+  const { sync, available } = useAuth()
 
   const handleExport = async () => {
     try {
@@ -58,6 +60,12 @@ export default function DataManagement() {
     setNotice('所有数据已清空')
   }
 
+  const handleResetLocal = () => {
+    setConfirmReset(false)
+    // 写入重置标记并整页刷新，由 CloudResetGate 在干净页面上清理本地并引导重新登录/云端恢复
+    startLocalReset()
+  }
+
   return (
     <div className="settings-data-management">
       <div className="settings-data-actions">
@@ -70,7 +78,18 @@ export default function DataManagement() {
         <button className="btn btn-sm settings-data-danger" onClick={() => setConfirmClear(true)}>
           <Icon name="trash" size={14} /> 清空数据
         </button>
+        <button
+          className="btn btn-sm settings-data-reset"
+          onClick={() => setConfirmReset(true)}
+          disabled={!available}
+          title={available ? '清除本机本项目的本地数据后，重新微信登录并自动从云端覆盖恢复最新数据' : '当前域名不支持云同步，无法从云端恢复数据'}
+        >
+          <Icon name="refresh" size={14} /> 清除本地缓存并同步云端
+        </button>
       </div>
+      {!available && (
+        <p className="settings-hint">当前访问域名未开通云同步，清除本地数据后将无法从云端恢复，已停用该入口。</p>
+      )}
       <input
         ref={fileRef}
         type="file"
@@ -90,6 +109,32 @@ export default function DataManagement() {
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => void handleClear()}
         />
+      )}
+      {confirmReset && (
+        <Modal
+          title="清除本地缓存并同步云端"
+          onClose={() => setConfirmReset(false)}
+          wide
+          footer={
+            <>
+              <button className="btn" onClick={() => setConfirmReset(false)}>取消</button>
+              <button className="btn btn-danger data-reset-confirm-btn" onClick={handleResetLocal}>
+                清除并重新登录
+              </button>
+            </>
+          }
+        >
+          <div className="data-reset-confirm">
+            <p>将清除<b>当前浏览器中「行测工作台」的本地数据</b>，清理范围仅限本项目（当前站点），不影响其他网站或其他账号的数据，<b>也不会删除云端数据</b>：</p>
+            <ul>
+              <li>错题、题库、知识文档、母题、学习计划、文件夹、分类、试卷、刷题记录等本地数据与缓存</li>
+              <li>待推送同步队列、图片缓存、剪贴板缓存、界面偏好与本地配置</li>
+              <li>本机上的云登录会话（清除后需要重新微信登录）</li>
+            </ul>
+            <p>清除完成后会进入重新登录步骤，微信登录成功后<b>自动从云端拉取最新数据并覆盖本地</b>，恢复完成前应用保持锁定。</p>
+            <p className="data-reset-warning"><b>注意：</b>尚未同步到云端的本地改动会随清除丢失且不可恢复，建议先「导出备份」。</p>
+          </div>
+        </Modal>
       )}
     </div>
   )

@@ -69,6 +69,7 @@ const SCRIPTS = [
   'e2e-newline-no-paragraph-spacing.mjs',
   'e2e-typing-performance.mjs',
   'e2e-cloud-session-recovery.mjs',
+  'e2e-local-reset.mjs',
   'e2e-login-persistence.mjs',
   'e2e-cross-page-ipad-lock.mjs',
   'e2e-editor-attach.mjs',

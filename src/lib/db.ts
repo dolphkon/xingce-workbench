@@ -450,3 +450,30 @@ export async function clearAll(): Promise<void> {
     await tx.done
   })
 }
+
+/**
+ * 硬清空所有业务 store：内存镜像、localStorage 缓存与墓碑、IndexedDB 全部清空，
+ * 不写删除墓碑、不触发同步钩子。仅供「清除本地数据并从云端覆盖恢复」使用：
+ * 覆盖前先把本地清到真正的空，避免旧缓存/墓碑混入云端数据。
+ */
+export async function resetLocalStores(): Promise<void> {
+  const stores: StoreName[] = ['mistakes', 'docs', 'mothers', 'plans', 'categories', 'folders', 'papers', 'practiceRecords', 'bank']
+  cacheMap.clear()
+  stores.forEach((store) => {
+    try {
+      window.localStorage.removeItem(`${CACHE_PREFIX}${store}`)
+      window.localStorage.removeItem(`${DELETED_PREFIX}${store}`)
+    } catch {
+      // 存储不可用时忽略，IDB 仍会清空
+    }
+  })
+  let db: IDBPDatabase<WorkbenchDB>
+  try {
+    db = await getDB()
+  } catch {
+    return
+  }
+  const tx = db.transaction(stores, 'readwrite')
+  await Promise.all(stores.map((store) => tx.objectStore(store).clear()))
+  await tx.done
+}

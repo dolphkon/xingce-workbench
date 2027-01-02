@@ -5,9 +5,11 @@ import {
 import { addSyncHook, pauseSync, resumeSync } from './syncHook'
 import {
   applyLocal, buildSnapshot, collectLocal, emitSyncApplied, mergeStores,
-  STORES, type LocalEntry,
+  STORES, type ApplyEntry, type LocalEntry,
 } from './snapshot'
-import type { StoreName } from './db'
+import { resetLocalStores, type StoreName } from './db'
+import { resetLocalPlans } from './plans'
+import { hasResetMarker } from './resetMarker'
 import type { BackupData } from '../types'
 import { hasRealImage, reconcileImageSync } from './syncSource'
 
@@ -430,6 +432,8 @@ export async function signOut(): Promise<void> {
  */
 export async function syncNow(): Promise<SyncResult> {
   if (!CLOUD_AVAILABLE) return { ok: false, code: 'OFFLINE', message: '当前域名不支持云同步', pushed: 0, pulled: 0 }
+  // 重置流程进行中（本地已清空/等待重新登录/正在覆盖恢复）：禁止常规双向同步把旧数据推回云端
+  if (hasResetMarker()) return { ok: false, code: 'OFFLINE', message: '正在重置本地数据，请稍候', pushed: 0, pulled: 0 }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { ok: false, code: 'OFFLINE', message: '网络不可用，改动已保存在本地', pushed: 0, pulled: 0 }
   }
@@ -592,6 +596,8 @@ restorePending()
 
 export function queuePush(store: string, id: string, payload: Record<string, unknown> | null, updatedAt: number): void {
   if (!CLOUD_AVAILABLE) return
+  // 重置流程期间禁止积累/推送本地改动（此时本地数据随时会被云端覆盖）
+  if (hasResetMarker()) return
   pendingPushes.set(`${store}:${id}`, { store, id, payload: payload ?? {}, updatedAt, deleted: !payload })
   persistPending()
   if (pushTimer != null) window.clearTimeout(pushTimer)
@@ -600,6 +606,7 @@ export function queuePush(store: string, id: string, payload: Record<string, unk
 
 /** 立即冲刷待推送队列（网络恢复 / 页面离开时调用，fire-and-forget） */
 export function flushPendingNow(): void {
+  if (hasResetMarker()) return
   if (pushTimer != null) { window.clearTimeout(pushTimer); pushTimer = null }
   if (pendingPushes.size === 0) return
   void flushPushes()
@@ -607,7 +614,7 @@ export function flushPendingNow(): void {
 
 async function flushPushes(): Promise<void> {
   pushTimer = null
-  if (pendingPushes.size === 0) return
+  if (pendingPushes.size === 0 || hasResetMarker()) return
   const cloudPromise = getCloud()
   if (!cloudPromise) return
   const cloud = await cloudPromise
@@ -653,6 +660,140 @@ async function flushPushes(): Promise<void> {
     // 网络/服务端失败不丢数据：队列仍在内存且已落盘，等待下次触发重试
     console.warn('[云同步] 即时推送失败，已保留待推送队列：', describeSyncError(err))
   }
+}
+
+/** 清空待推送队列（内存 + 落盘）：「清除本地数据并从云端覆盖恢复」时调用，防止旧改动回写云端 */
+export function clearPendingQueue(): void {
+  pendingPushes.clear()
+  if (pushTimer != null) { window.clearTimeout(pushTimer); pushTimer = null }
+  try { window.localStorage.removeItem(PENDING_PUSH_KEY) } catch { /* ignore */ }
+  if (typeof window !== 'undefined') window.dispatchEvent?.(new Event(PENDING_CHANGE_EVENT))
+}
+
+export interface CloudOverwriteResult {
+  ok: boolean
+  message: string
+  /** 从云端恢复（写入本地）的实体条数 */
+  pulled: number
+  /** 按云端墓碑从本地移除的实体条数 */
+  removed: number
+  code?: SyncIssueCode
+}
+
+/** 覆盖恢复专用：分页拉取云端全部行，避免单次响应行数上限导致「覆盖」丢失云端数据 */
+const OVERWRITE_PAGE_SIZE = 500
+async function fetchAllCloudRows(cloud: CloudForSync): Promise<CloudRow[]> {
+  const rows: CloudRow[] = []
+  const seen = new Set<string>()
+  let prevFirst = ''
+  for (let page = 0; page < 400; page += 1) {
+    const from = page * OVERWRITE_PAGE_SIZE
+    const res = await cloud.database.from('workbench_items')
+      .select('store,item_id,payload,updated_at,deleted')
+      .order('item_id', { ascending: true })
+      .order('store', { ascending: true })
+      .range(from, from + OVERWRITE_PAGE_SIZE - 1)
+    if (res.error) throw res.error
+    const chunk = (res.data ?? []) as CloudRow[]
+    if (chunk.length === 0) break
+    const firstKey = `${chunk[0].store}\u0000${chunk[0].item_id}`
+    // 防服务端忽略 range 造成重复页无限循环
+    if (page > 0 && firstKey === prevFirst) break
+    prevFirst = firstKey
+    chunk.forEach((row) => {
+      const key = `${row.store}\u0000${row.item_id}`
+      if (seen.has(key)) return
+      seen.add(key)
+      rows.push(row)
+    })
+    if (chunk.length < OVERWRITE_PAGE_SIZE) break
+  }
+  return rows
+}
+
+/**
+ * 「清除本地数据并同步云端最新数据」专用：以云端为准的覆盖式恢复。
+ *
+ * 与 syncNow 的双向合并不同：
+ *   1. 不推送任何本地数据（此时本地已清空，也不允许把任何本地内容写回云端）；
+ *   2. 先完整拉取云端全部行（拉取失败时不动本地，保持"已清除"的干净状态）；
+ *   3. 拉取成功后在一个 pauseSync 临界区内硬清本地 9 个 store、墓碑、学习计划与待推送队列，
+ *      再把云端行逐条写入（删除行落为本地墓碑）；
+ *   4. 凭证过期时续期后完整重试；其余失败直接返回 ok:false，由外层门禁停留在错误态重试，
+ *      不会进入「本地一半旧数据一半云端数据」的不一致状态。
+ */
+export async function pullCloudOverwrite(): Promise<CloudOverwriteResult> {
+  if (!CLOUD_AVAILABLE) return { ok: false, code: 'OFFLINE', message: '当前域名不支持云同步', pulled: 0, removed: 0 }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, code: 'OFFLINE', message: '网络不可用，请检查网络后重试', pulled: 0, removed: 0 }
+  }
+  const cloudPromise = getCloud()
+  if (!cloudPromise) return { ok: false, code: 'OFFLINE', message: '云同步初始化失败', pulled: 0, removed: 0 }
+  const cloud = await cloudPromise
+
+  for (let authRetry = 0; authRetry < 2; authRetry += 1) {
+    const { session, transient } = await acquireSession(cloud)
+    if (!session) {
+      return {
+        ok: false,
+        code: transient ? 'SESSION_WAITING' : 'NO_SESSION',
+        message: transient ? '云会话暂时不可用，请稍后重试' : '请重新微信登录',
+        pulled: 0,
+        removed: 0,
+      }
+    }
+    try {
+      const fetchedRows = await fetchAllCloudRows(cloud)
+      const rows = fetchedRows.filter((row) => STORES.includes(row.store) && row.item_id)
+      const applies: ApplyEntry[] = rows.map((row) => {
+        const deleted = Boolean(row.deleted) || !row.payload || Object.keys(row.payload).length === 0
+        return {
+          store: row.store,
+          item: deleted ? null : (row.payload as Record<string, unknown>),
+          deleteId: deleted ? row.item_id : null,
+        }
+      })
+      const pulled = applies.filter((entry) => entry.item).length
+      const removed = applies.length - pulled
+
+      pauseSync()
+      try {
+        await resetLocalStores()
+        resetLocalPlans()
+        clearPendingQueue()
+        if (applies.length) await applyLocal(applies)
+      } finally {
+        resumeSync()
+      }
+      emitSyncApplied()
+      return {
+        ok: true,
+        pulled,
+        removed,
+        message: `已从云端恢复 ${pulled} 项最新数据${removed ? `，同步云端删除 ${removed} 项` : ''}`,
+      }
+    } catch (err) {
+      if (authRetry === 0 && isSessionRejected(err)) {
+        const fallback: RefreshResult = {
+          data: null,
+          error: { kind: 'network', message: '会话续期超时', status: 0 },
+        }
+        await withTimeout(refreshSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, fallback)
+        const retry = await withTimeout(getSessionGuarded(cloud), SESSION_REFRESH_TIMEOUT_MS, {
+          data: null,
+          error: { kind: 'network', message: '会话读取超时', status: 0 },
+        } as SessionResult)
+        if (!retry.data?.user?.id) {
+          return { ok: false, code: 'SESSION_WAITING', message: '云会话暂时不可用，请稍后重试', pulled: 0, removed: 0 }
+        }
+        continue
+      }
+      const message = describeSyncError(err)
+      console.error('[云同步] 覆盖恢复失败：', err)
+      return { ok: false, message, pulled: 0, removed: 0 }
+    }
+  }
+  return { ok: false, code: 'SESSION_WAITING', message: '云会话暂时不可用，请稍后重试', pulled: 0, removed: 0 }
 }
 
 /** 备份导出时附带云端同步标记，导入时把数据并入本地后统一上云 */
