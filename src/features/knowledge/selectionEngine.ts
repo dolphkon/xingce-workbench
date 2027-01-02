@@ -16,6 +16,17 @@
 import type { DocBlock } from '../../types'
 import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { pasteLines } from './blockEditing'
+import {
+  KB_BLOCKS_MIME,
+  mergeClipboardPieces,
+  piecesToHtml,
+  piecesToPlainText,
+  readClipboardPayload,
+  serializeClipboardPayload,
+  type ClipboardPayload,
+  type ClipboardPiece,
+  type MergeResult,
+} from './clipboardBlocks'
 
 export type DocPoint = { blockId: string; offset: number }
 export type DocSelection = { anchor: DocPoint; focus: DocPoint }
@@ -150,13 +161,50 @@ export function orderedSpan(a: DocPoint, b: DocPoint, container: HTMLElement | n
   return comparePoints(a, b, container) <= 0 ? { from: a, to: b } : { from: b, to: a }
 }
 
-/** 端点区间 → 每块一段 Range（视觉、复制、删除共用）。段间只以块边界为分隔，不插入空格。 */
-export function rangeSegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+export interface SegmentEntry {
+  range: Range
+  blockId: string
+  root: HTMLElement
+  startOffset: number
+  endOffset: number
+}
+
+/** 按块内字符偏移裁切整块克隆：保留包裹选中文本的 <b>/<span style> 等行内祖先。
+ *  Range.cloneContents() 在选区恰好覆盖单个文本节点时只克隆文本、剥掉外层样式，
+ *  必须从完整的块 DOM 克隆树中裁切才能保证字体/颜色/字号/行距不丢。 */
+export function sliceHtmlByOffsets(
+  root: HTMLElement,
+  startOffset: number,
+  endOffset: number,
+  cleanHtml: (el: HTMLElement) => string,
+): string {
+  const clone = root.cloneNode(true) as HTMLElement
+  const len = blockTextLength(clone)
+  const a = Math.max(0, Math.min(startOffset, len))
+  const b = Math.max(a, Math.min(endOffset, len))
+  const cut = (from: { node: Node; offset: number }, to: { node: Node; offset: number }) => {
+    try {
+      const range = document.createRange()
+      range.setStart(from.node, from.offset)
+      range.setEnd(to.node, to.offset)
+      range.deleteContents()
+    } catch { /* 忽略异常节点 */ }
+  }
+  if (b < len) cut(blockPointAt(clone, b), { node: clone, offset: clone.childNodes.length })
+  if (a > 0) cut({ node: clone, offset: 0 }, blockPointAt(clone, a))
+  clone.querySelectorAll('b,strong,i,em,u,s,strike,del,sub,sup,span,font,a,code').forEach((el) => {
+    if (!el.textContent && !el.querySelector('br,img')) el.remove()
+  })
+  return cleanHtml(clone)
+}
+
+/** 端点区间 → 每块一段 Range 及其块 id（视觉、复制、删除共用）。段间只以块边界为分隔，不插入空格。 */
+function rangeSegmentEntries(container: HTMLElement | null, from: DocPoint, to: DocPoint): SegmentEntry[] {
   const els = crossBlockEls(container)
   const fromIndex = els.findIndex((el) => el.dataset.blockId === from.blockId)
   const toIndex = els.findIndex((el) => el.dataset.blockId === to.blockId)
   if (fromIndex < 0 || toIndex < 0) return []
-  const segments: Range[] = []
+  const segments: SegmentEntry[] = []
   for (let i = fromIndex; i <= toIndex; i += 1) {
     const root = blockEditRoot(els[i])
     if (!root) continue
@@ -169,25 +217,42 @@ export function rangeSegments(container: HTMLElement | null, from: DocPoint, to:
       const range = document.createRange()
       range.setStart(start.node, start.offset)
       range.setEnd(end.node, end.offset)
-      segments.push(range)
+      segments.push({ range, blockId: els[i].dataset.blockId ?? '', root, startOffset, endOffset })
     } catch { /* 跳过异常块 */ }
   }
   return segments
 }
 
-/** 供复制使用的有效段：只裁掉端点落在「非空块边界」产生的首尾零长段，保留中间空段落。 */
-export function copySegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+export function rangeSegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+  return rangeSegmentEntries(container, from, to).map((entry) => entry.range)
+}
+
+/** 供复制使用的有效段：只裁掉端点落在「非空块边界」产生的首尾零长段，保留中间空段落。
+ *  同时携带所属块数据与字符偏移，便于剪贴板还原段落样式、行距、缩进、列表/编号等属性。 */
+export function copySegmentEntries(
+  container: HTMLElement | null,
+  from: DocPoint,
+  to: DocPoint,
+  blocks: DocBlock[] = [],
+): Array<SegmentEntry & { block: DocBlock | undefined }> {
   const els = crossBlockEls(container)
-  const segments = rangeSegments(container, from, to)
-  if (segments.length <= 1) return segments
+  const byId = new Map(blocks.map((block) => [block.id, block]))
+  const out = rangeSegmentEntries(container, from, to).map((entry) => ({
+    ...entry,
+    block: byId.get(entry.blockId),
+  }))
+  if (out.length <= 1) return out
   const fromEl = els.find((el) => el.dataset.blockId === from.blockId)
   const toEl = els.find((el) => el.dataset.blockId === to.blockId)
   const fromLen = fromEl ? blockTextLength(blockEditRoot(fromEl) ?? fromEl) : 0
   const toLen = toEl ? blockTextLength(blockEditRoot(toEl) ?? toEl) : 0
-  const out = [...segments]
-  if (out[0].toString().trim() === '' && fromLen > 0 && from.offset >= fromLen) out.shift()
-  if (out.length > 1 && out[out.length - 1].toString().trim() === '' && toLen > 0 && to.offset <= 0) out.pop()
+  if (out[0].range.toString().trim() === '' && fromLen > 0 && from.offset >= fromLen) out.shift()
+  if (out.length > 1 && out[out.length - 1].range.toString().trim() === '' && toLen > 0 && to.offset <= 0) out.pop()
   return out
+}
+
+export function copySegments(container: HTMLElement | null, from: DocPoint, to: DocPoint): Range[] {
+  return copySegmentEntries(container, from, to).map((entry) => entry.range)
 }
 
 /** 字符中心二分：原生 caret API 不可用时的 WebView 兜底 */
@@ -795,15 +860,7 @@ export class SelectionEngine {
     const loRoot = els.find((el) => el.dataset.blockId === all[lo].id) ? blockEditRoot(els.find((el) => el.dataset.blockId === all[lo].id)!) : null
     const hiRoot = els.find((el) => el.dataset.blockId === all[hi].id) ? blockEditRoot(els.find((el) => el.dataset.blockId === all[hi].id)!) : null
     if (!loRoot || !hiRoot) return null
-    const slice = (root: HTMLElement, a: number, b: number) => {
-      const pa = blockPointAt(root, a), pb = blockPointAt(root, b)
-      const range = document.createRange()
-      range.setStart(pa.node, pa.offset)
-      range.setEnd(pb.node, pb.offset)
-      const holder = document.createElement('div')
-      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
-      return { html: this.cb.cleanHtml(holder), text: range.toString() }
-    }
+    const slice = (root: HTMLElement, a: number, b: number) => this.sliceHtml(root, a, b)
     const loLen = blockTextLength(loRoot), hiLen = blockTextLength(hiRoot)
     const head = slice(loRoot, 0, Math.min(span.from.offset, loLen))
     const tail = lo === hi
@@ -1114,32 +1171,48 @@ export class SelectionEngine {
     if (!span || span.from.blockId === span.to.blockId) return false
     return rangeSegments(this.cb.getContainer(), span.from, span.to).every((s) => s.toString().length === 0)
   }
+  /** 跨段选中内容 → 带块级属性的富文本片段（与 text/plain 的裁剪规则完全一致） */
+  private collectClipboardPieces(): ClipboardPiece[] {
+    if (this.isSeparatorOnly()) return [{ type: 'text', html: '', text: '' }]
+    const span = this.span()
+    if (!span) return []
+    return copySegmentEntries(this.cb.getContainer(), span.from, span.to, this.cb.getBlocks())
+      .map(({ range, block, root, startOffset, endOffset }) => {
+        const piece: ClipboardPiece = {
+          type: block?.type ?? 'text',
+          html: sliceHtmlByOffsets(root, startOffset, endOffset, this.cb.cleanHtml),
+          text: range.toString(),
+        }
+        if (block) {
+          piece.align = block.align
+          piece.indent = block.indent
+          piece.numberLabel = block.numberLabel
+          piece.quoteTitle = block.quoteTitle
+          piece.checked = block.checked
+          piece.language = block.language
+          piece.rows = block.rows
+          piece.src = block.src
+          piece.href = block.href
+          piece.docId = block.docId
+          piece.imgWidth = block.imgWidth
+          piece.attachments = block.attachments
+        }
+        return piece
+      })
+  }
   private onCopy(event: ClipboardEvent) {
     // 系统右键菜单的复制/剪切可能发生在同块原生选区上，先释放右键冻结，避免后续失焦不清理
     this.contextMenuHold = false
     // 块内原生选区完全交回浏览器：保留富文本复制、双击选词、系统菜单等默认行为
     if (!this.isCross) return
     const sepOnly = this.isSeparatorOnly()
-    const segments = this.copySegments()
-    const text = sepOnly ? '\n' : segments.map((range) => range.toString()).join('\n')
+    const pieces = this.collectClipboardPieces()
+    const text = sepOnly ? '\n' : piecesToPlainText(pieces)
     event.preventDefault()
-    event.clipboardData?.setData('text/plain', text)
-    try {
-      const holder = document.createElement('div')
-      if (sepOnly) {
-        const part = document.createElement('div')
-        part.setAttribute('data-kb-cross', '1')
-        holder.appendChild(part)
-      } else {
-        segments.forEach((segment) => {
-          const part = document.createElement('div')
-          part.setAttribute('data-kb-cross', '1')
-          part.appendChild(segment.cloneContents())
-          holder.appendChild(part)
-        })
-      }
-      event.clipboardData?.setData('text/html', holder.innerHTML)
-    } catch { /* 富文本写入失败不影响纯文本复制 */ }
+    try { event.clipboardData?.setData('text/plain', text) } catch { /* 忽略 */ }
+    // 自定义 MIME 与 text/html 双通道：系统右键菜单经 OS 剪贴板丢自定义 MIME 时由 HTML 兜底
+    try { event.clipboardData?.setData('text/html', piecesToHtml(pieces)) } catch { /* 富文本写入失败不影响纯文本复制 */ }
+    try { event.clipboardData?.setData(KB_BLOCKS_MIME, serializeClipboardPayload(pieces)) } catch { /* 部分环境不支持自定义 MIME */ }
     if (event.type === 'cut') {
       const caret = this.applyEdit(null)
       if (caret) this.focusCaret(caret)
@@ -1147,7 +1220,7 @@ export class SelectionEngine {
     }
     this.clear()
     this.suppressEcho()
-    const tail = segments[segments.length - 1]
+    const tail = this.copySegments().slice(-1)[0]
     if (tail) {
       try {
         const sel = window.getSelection()
@@ -1161,6 +1234,13 @@ export class SelectionEngine {
       } catch { /* 节点失效时忽略 */ }
     }
   }
+  /** 按偏移裁切块 HTML 与纯文本，保留行内样式祖先 */
+  private sliceHtml(root: HTMLElement, a: number, b: number): { html: string; text: string } {
+    const html = sliceHtmlByOffsets(root, a, b, this.cb.cleanHtml)
+    const holder = document.createElement('div')
+    holder.innerHTML = html
+    return { html, text: holder.textContent ?? '' }
+  }
   /** 折叠光标处粘贴纯段落分隔符：按当前光标拆成两块，光标落在新段落开头 */
   private insertParagraphBreakAtCaret(): CaretTarget | null {
     const point = caretPoint(this.cb.getContainer())
@@ -1172,15 +1252,7 @@ export class SelectionEngine {
     if (idx < 0 || !root) return null
     const len = blockTextLength(root)
     const offset = Math.min(point.offset, len)
-    const slice = (a: number, b: number) => {
-      const range = document.createRange()
-      const pa = blockPointAt(root, a), pb = blockPointAt(root, b)
-      range.setStart(pa.node, pa.offset)
-      range.setEnd(pb.node, pb.offset)
-      const holder = document.createElement('div')
-      try { holder.appendChild(range.cloneContents()) } catch { /* 空片段 */ }
-      return { html: this.cb.cleanHtml(holder), text: range.toString() }
-    }
+    const slice = (a: number, b: number) => this.sliceHtml(root, a, b)
     const head = slice(0, offset), tail = slice(offset, len)
     const next = [...all]
     next[idx] = { ...all[idx], html: head.html, text: head.text }
@@ -1188,6 +1260,47 @@ export class SelectionEngine {
     next.splice(idx + 1, 0, blank)
     this.cb.commit(next)
     return { blockId: blank.id, offset: 0 }
+  }
+  /** 富文本片段粘贴：按选区/光标切片后一次 commit，完整保留每段块类型与块级属性 */
+  private applyRichPaste(payload: ClipboardPayload): CaretTarget | null {
+    const container = this.cb.getContainer()
+    const all = this.cb.getBlocks()
+    const els = crossBlockEls(container)
+    const span = this.span()
+    const slice = (root: HTMLElement, a: number, b: number) => this.sliceHtml(root, a, b)
+    let lo: number, hi: number, head: { html: string; text: string }, tail: { html: string; text: string }
+    if (span) {
+      lo = all.findIndex((b) => b.id === span.from.blockId)
+      hi = all.findIndex((b) => b.id === span.to.blockId)
+      if (lo < 0 || hi < 0) return null
+      const loEl = els.find((el) => el.dataset.blockId === all[lo].id)
+      const hiEl = els.find((el) => el.dataset.blockId === all[hi].id)
+      const loRoot = loEl ? blockEditRoot(loEl) : null
+      const hiRoot = hiEl ? blockEditRoot(hiEl) : null
+      if (!loRoot || !hiRoot) return null
+      const loLen = blockTextLength(loRoot), hiLen = blockTextLength(hiRoot)
+      head = slice(loRoot, 0, Math.min(span.from.offset, loLen))
+      tail = lo === hi
+        ? slice(loRoot, Math.min(span.to.offset, loLen), loLen)
+        : slice(hiRoot, Math.min(span.to.offset, hiLen), hiLen)
+    } else {
+      const point = caretPoint(container)
+      if (!point) return null
+      lo = hi = all.findIndex((b) => b.id === point.blockId)
+      if (lo < 0) return null
+      const el = els.find((item) => item.dataset.blockId === point.blockId)
+      const root = el ? blockEditRoot(el) : null
+      if (!root) return null
+      const len = blockTextLength(root)
+      const offset = Math.min(point.offset, len)
+      head = slice(root, 0, offset)
+      tail = slice(root, offset, len)
+    }
+    const result: MergeResult | null = mergeClipboardPieces({ all, lo, hi, head, tail, pieces: payload.pieces })
+    if (!result) return null
+    this.cb.commit(result.next)
+    this.clear()
+    return result.caret
   }
   private onPaste(event: ClipboardEvent) {
     this.contextMenuHold = false
@@ -1201,9 +1314,19 @@ export class SelectionEngine {
     }
     const separatorOnly = /^\r?\n$/.test(text)
       || /^<div[^>]*data-kb-cross="1"[^>]*>\s*(?:<br\s*\/?>)?\s*<\/div>$/i.test(html.trim())
-    if (!separatorOnly && !this.isCross) return
     const target = event.target as HTMLElement | null
-    if (separatorOnly && !this.isCross && !this.cb.getContainer()?.contains(target ?? null)) return
+    const inEditor = Boolean(this.cb.getContainer()?.contains(target ?? null))
+    // 内部富文本载荷优先无损还原：跨段选区替换与单段光标插入走同一条路径
+    const payload = inEditor ? readClipboardPayload(clipboard) : null
+    if (payload && !separatorOnly) {
+      event.preventDefault()
+      event.stopPropagation()
+      const caret = this.applyRichPaste(payload) ?? this.applyEdit(text)
+      if (caret) this.focusCaret(caret)
+      return
+    }
+    if (!separatorOnly && !this.isCross) return
+    if (separatorOnly && !this.isCross && !inEditor) return
     if (!text && !separatorOnly) return
     event.preventDefault()
     event.stopPropagation()

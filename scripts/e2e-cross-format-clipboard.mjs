@@ -1,0 +1,269 @@
+// 跨段富文本剪贴板回归：复制/剪切/粘贴完整保留段落样式、字体样式、行距、缩进、列表/编号与块级属性；
+// 右键菜单（仅标准 text/plain + text/html 通道）与 Ctrl+C/X/V 行为一致，单段与外部粘贴不受影响。
+import { chromium } from 'playwright-core'
+
+const BASE = process.env.E2E_BASE || 'http://localhost:5173/'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const DOC = 'e2e-cross-format-clipboard'
+const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
+const page = await ctx.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+const SEED = [
+  { id: 'h2', type: 'h2', html: '<b>二级标题</b><span style="color:#e03131;font-size:18px;line-height:2">红字大字</span>', text: '二级标题红字大字', align: 'center' },
+  { id: 'bul', type: 'bullet', html: '<i>二级缩进</i><span style="font-weight:700">加粗</span>', text: '二级缩进加粗', indent: 1 },
+  { id: 'num', type: 'number', html: '<u>自定义编号</u>', text: '自定义编号', numberLabel: '7、' },
+  { id: 'quo', type: 'quote', html: '<span style="color:#e03131">引用红字正文</span>', text: '引用红字正文', quoteTitle: '引用来源' },
+  { id: 'tod', type: 'todo', html: '已勾选待办', text: '已勾选待办', checked: true },
+  { id: 'emp', type: 'text', html: '', text: '' },
+  { id: 'dst', type: 'text', html: '目标段落', text: '目标段落' },
+  { id: 'end', type: 'text', html: '末尾段落', text: '末尾段落' },
+]
+
+await page.addInitScript(({ id, blocks }) => {
+  if (sessionStorage.getItem('e2e-cross-fmt-seeded')) return
+  sessionStorage.setItem('e2e-cross-fmt-seeded', '1')
+  const now = Date.now()
+  localStorage.setItem('xingce-cache-v1-docs', JSON.stringify([{
+    id, title: 'cross format clipboard E2E', content: '', category: '', tags: [], kind: 'page', createdAt: now, updatedAt: now,
+    blocks,
+  }]))
+  localStorage.setItem('xingce-kb-selected', id)
+}, { id: DOC, blocks: SEED })
+
+await page.goto(`${BASE}#/knowledge?doc=${DOC}`)
+await page.waitForSelector('.kb-be-editor')
+await page.waitForTimeout(300)
+
+const box = (id, off) => page.evaluate(({ id, off }) => {
+  const el = document.querySelector(`.kb-be-block[data-block-id="${id}"] .kb-be-content`)
+  if (!el) return null
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let node, seen = 0
+  while ((node = walker.nextNode())) {
+    const len = node.textContent.length
+    if (seen + len >= off) {
+      const r = document.createRange()
+      r.setStart(node, Math.min(off - seen, len))
+      r.collapse(true)
+      const rect = r.getClientRects()[0] || el.getBoundingClientRect()
+      return { x: rect.left, y: rect.top + rect.height / 2 }
+    }
+    seen += len
+  }
+  const rect = el.getBoundingClientRect()
+  return { x: rect.left + 2, y: rect.top + rect.height / 2 }
+}, { id, off })
+
+const drag = async (fromId, fromOff, toId, toOff) => {
+  const a = await box(fromId, fromOff), b = await box(toId, toOff)
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move(b.x, b.y, { steps: 30 })
+  await page.mouse.up()
+  await page.waitForTimeout(180)
+}
+
+/** 读当前编辑器实时块数据（含类型与全部块级属性，避免误读初始种子缓存） */
+const blocksData = () => page.evaluate(() => Array.from(document.querySelectorAll('.kb-be-editor .kb-be-block')).map((el) => {
+  const content = el.querySelector('.kb-be-content')
+  const m = /kb-be-(h1|h2|h3|h4|h5|h6|todo|bullet|number|quote|text|code|table|divider|image|video|link|docref|attachment)\b/.exec(el.className)
+  return {
+    id: el.dataset.blockId,
+    type: m?.[1] ?? 'text',
+    html: content?.innerHTML ?? '',
+    text: content?.innerText ?? '',
+    align: content?.style.textAlign || undefined,
+    indent: el.dataset.indent ? Number(el.dataset.indent) : undefined,
+    numberLabel: el.querySelector('.kb-be-marker-number')?.textContent || undefined,
+    quoteTitle: el.querySelector('.kb-be-quote-title')?.value || undefined,
+    checked: el.querySelector('.kb-be-check')?.checked,
+  }
+}))
+
+const hookClip = () => page.evaluate(() => {
+  window.__clip = {}
+  document.addEventListener('copy', (e) => {
+    window.__clip = {
+      plain: e.clipboardData?.getData('text/plain') ?? '',
+      html: e.clipboardData?.getData('text/html') ?? '',
+      custom: e.clipboardData?.getData('application/x-xingce-blocks') ?? '',
+    }
+  }, true)
+  document.addEventListener('cut', (e) => {
+    window.__clip = {
+      plain: e.clipboardData?.getData('text/plain') ?? '',
+      html: e.clipboardData?.getData('text/html') ?? '',
+      custom: e.clipboardData?.getData('application/x-xingce-blocks') ?? '',
+    }
+  }, true)
+})
+
+/** 模拟系统右键菜单：只携带 text/plain 与 text/html（OS 剪贴板会丢弃自定义 MIME） */
+const fireSystemMenuPaste = (plain, html) => page.evaluate(({ plain, html }) => {
+  const target = document.querySelector('.kb-be-block[data-block-id="dst"] .kb-be-content')
+  target.focus()
+  const node = document.createTreeWalker(target, NodeFilter.SHOW_TEXT).nextNode()
+  const sel = window.getSelection()
+  const caret = document.createRange()
+  if (node) caret.setStart(node, Math.min(2, node.textContent.length))
+  else caret.setStart(target, 0)
+  caret.collapse(true)
+  sel.removeAllRanges()
+  sel.addRange(caret)
+  const dt = new DataTransfer()
+  dt.setData('text/plain', plain)
+  dt.setData('text/html', html)
+  target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+}, { plain, html })
+
+const reset = async () => {
+  await page.reload()
+  await page.waitForSelector('.kb-be-editor')
+  await page.waitForTimeout(260)
+  await hookClip()
+}
+
+const assertFormatChain = (list, label) => {
+  const types = list.map((b) => b.type)
+  const h2 = list.find((b) => b.html?.includes('二级标题') && b.type === 'h2')
+  const bul = list.find((b) => b.html?.includes('二级缩进') && b.type === 'bullet')
+  const num = list.find((b) => b.html?.includes('自定义编号') && b.type === 'number')
+  return {
+    label,
+    types,
+    h2Ok: Boolean(h2) && h2.align === 'center' && /<b>二级标题<\/b>/.test(h2.html)
+      && /color:\s*#e03131/.test(h2.html) && /font-size:\s*18px/.test(h2.html) && /line-height:\s*2/.test(h2.html),
+    bulOk: Boolean(bul) && bul.indent === 1 && /<i>二级缩进<\/i>/.test(bul.html) && /font-weight:\s*700/.test(bul.html),
+    numOk: Boolean(num) && num.numberLabel === '7、' && /<u>自定义编号<\/u>/.test(num.html),
+    typesPresent: types.includes('h2') && types.includes('bullet') && types.includes('number'),
+  }
+}
+
+const r = {}
+
+// ① 快捷键跨段复制：三种剪贴板格式齐全，HTML 携带块类型与块级属性
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(180)
+r.copyClip = await page.evaluate(() => window.__clip)
+r.copyClipOk = r.copyClip.plain?.includes('二级标题') && r.copyClip.plain?.includes('二级缩进') && r.copyClip.plain?.includes('自定义编号')
+  && /data-kb-cross="1"/.test(r.copyClip.html)
+  && /data-kb-block-type="h2"/.test(r.copyClip.html)
+  && /data-kb-indent="1"/.test(r.copyClip.html)
+  && /data-kb-number-label="7、"/.test(r.copyClip.html)
+  && /font-size:\s*18px/.test(r.copyClip.html) && /line-height:\s*2/.test(r.copyClip.html)
+  && /<b>二级标题<\/b>/.test(r.copyClip.custom)
+  && JSON.parse(r.copyClip.custom).pieces.some((p) => p.type === 'bullet' && p.indent === 1)
+
+// ② 快捷键跨段复制 → 粘贴到目标块：段落样式/字体/行距/缩进/编号全保留
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(150)
+const dstPt = await box('dst', 4)
+await page.mouse.click(dstPt.x, dstPt.y)
+await page.keyboard.press('Meta+v')
+await page.waitForTimeout(350)
+r.afterCopyPaste = await blocksData()
+const chain1 = assertFormatChain(r.afterCopyPaste, 'copy-paste')
+r.copyPasteOk = chain1.h2Ok && chain1.bulOk && chain1.numOk && chain1.typesPresent
+  && r.afterCopyPaste.some((b) => b.text === '目标段落' || b.text?.includes('目标'))
+
+// ③ 快捷键跨段剪切 → 粘贴到目标位置：源选区清除、目标完整保留格式
+await reset()
+await drag('quo', 0, 'tod', 5)
+await page.keyboard.press('Meta+x')
+await page.waitForTimeout(200)
+r.cutClip = await page.evaluate(() => window.__clip)
+const afterCutData = await blocksData()
+r.cutRemovedOk = afterCutData.every((b) => !b.text?.includes('引用红字正文') && !b.text?.includes('已勾选待办'))
+const afterCutDst = await box('dst', 2)
+await page.mouse.click(afterCutDst.x, afterCutDst.y)
+await page.keyboard.press('Meta+v')
+await page.waitForTimeout(350)
+r.afterCutPaste = await blocksData()
+const quo = r.afterCutPaste.find((b) => b.type === 'quote' && b.html?.includes('引用红字正文'))
+const tod = r.afterCutPaste.find((b) => b.type === 'todo' && b.html?.includes('已勾选待办'))
+r.cutPasteOk = r.cutRemovedOk && Boolean(quo) && quo.quoteTitle === '引用来源'
+  && /color:\s*#e03131/.test(quo.html) && Boolean(tod) && tod.checked === true
+  && /data-kb-block-type="quote"/.test(r.cutClip.html) && /data-kb-quote-title="引用来源"/.test(r.cutClip.html)
+
+// ④ 右键菜单路径（OS 剪贴板仅 text/plain + text/html）：复制/粘贴与快捷键一致
+await reset()
+await drag('h2', 0, 'num', 5)
+const rp = await box('bul', 2)
+await page.mouse.click(rp.x, rp.y, { button: 'right' })
+await page.waitForTimeout(80)
+// 右键后触发复制（系统与快捷键共用同一 copy 事件）；用其 HTML 模拟 OS 剪贴板仅保留标准 MIME 的粘贴
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(150)
+const menuClip = await page.evaluate(() => window.__clip)
+await fireSystemMenuPaste(menuClip.plain, menuClip.html)
+await page.waitForTimeout(350)
+r.afterMenuPaste = await blocksData()
+const chain2 = assertFormatChain(r.afterMenuPaste, 'menu-paste')
+r.menuPasteOk = chain2.h2Ok && chain2.bulOk && chain2.numOk && chain2.typesPresent
+r.menuConsistencyOk = menuClip.plain === r.copyClip.plain && menuClip.html === r.copyClip.html
+
+// ⑤ 单段光标处粘贴跨段内容：head/tail 不丢，多段属性保留
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(150)
+const midDst = await box('dst', 2)
+await page.mouse.click(midDst.x, midDst.y)
+await page.keyboard.press('Meta+v')
+await page.waitForTimeout(350)
+r.afterInlinePaste = await blocksData()
+const chain3 = assertFormatChain(r.afterInlinePaste, 'inline-paste')
+r.inlinePasteOk = chain3.h2Ok && chain3.bulOk && chain3.numOk && chain3.typesPresent
+  && r.afterInlinePaste.some((b) => b.text?.startsWith('目标') || b.text?.includes('段落'))
+
+// ⑥ 单段原生选区复制/粘贴不受影响：保留富文本且不拆块
+await reset()
+await drag('dst', 0, 'dst', 4)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(150)
+const singleEnd = await box('end', 4)
+await page.mouse.click(singleEnd.x, singleEnd.y)
+await page.keyboard.press('Meta+v')
+await page.waitForTimeout(250)
+r.singleBlocks = await blocksData()
+r.singleOk = r.singleBlocks.length === SEED.length && !r.singleBlocks.some((b) => b.html === '' && b.text === '目标段落')
+
+// ⑦ 外部纯文本多行粘贴不受影响：拆为独立普通文本块
+await reset()
+await page.evaluate(() => navigator.clipboard.writeText('外部行一\n外部行二'))
+const extTarget = await box('dst', 0)
+await page.mouse.click(extTarget.x, extTarget.y)
+await page.keyboard.press('Meta+v')
+await page.waitForTimeout(300)
+r.extBlocks = await blocksData()
+r.extOk = r.extBlocks.some((b) => b.text === '外部行一' && b.type === 'text')
+  && r.extBlocks.some((b) => b.text?.includes('外部行二') && b.type === 'text')
+
+// ⑧ 刷新后格式持久化
+await page.reload()
+await page.waitForSelector('.kb-be-editor')
+await page.waitForTimeout(250)
+r.persist = await page.evaluate(() => {
+  const bul = document.querySelector('.kb-be-block.kb-be-bullet[data-indent="1"]')
+  const h2 = [...document.querySelectorAll('.kb-be-block.kb-be-h2')].find((el) => el.textContent?.includes('红字大字'))
+  return {
+    bulIndent: bul?.getAttribute('data-indent'),
+    h2Style: h2?.querySelector('span[style]')?.getAttribute('style') ?? '',
+  }
+})
+r.persistOk = r.persist.bulIndent === '1' && /color/.test(r.persist.h2Style) && /font-size/.test(r.persist.h2Style)
+
+r.errors = errors
+console.log(JSON.stringify(r, null, 2))
+const ok = errors.length === 0 && r.copyClipOk && r.copyPasteOk && r.cutPasteOk && r.menuPasteOk
+  && r.menuConsistencyOk && r.inlinePasteOk && r.singleOk && r.extOk && r.persistOk
+console.log(ok ? '\nE2E PASS: 跨段富文本剪切板格式保留 + 右键与快捷键一致 + 单段/外部粘贴回归' : '\nE2E FAIL')
+await browser.close()
+process.exit(ok ? 0 : 1)
