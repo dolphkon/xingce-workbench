@@ -284,7 +284,77 @@ r.afterWrappedPaste = await blocksData()
 const chain5 = assertFormatChain(r.afterWrappedPaste, 'wrapped-paste')
 r.wrappedPasteOk = chain5.h2Ok && chain5.bulOk && chain5.numOk && chain5.typesPresent
 
-// ⑪ 选中高亮可取消：复制后立即清除；点空白区取消；Esc 取消
+// ⑪ 宿主追加尾部换行/CRLF 到纯文本：缓存归一化匹配仍能无损还原（修复「粘贴退化为纯文本拆块」）
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(200)
+const plainTail = (await page.evaluate(() => window.__clip.plain)) ?? ''
+const firePlainOnly = (plain) => page.evaluate((plain) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', plain)
+  const target = document.querySelector('.kb-be-block[data-block-id="dst"] .kb-be-content')
+  target.focus()
+  target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+}, plain)
+await firePlainOnly(`${plainTail.replace(/\n/g, '\r\n')}\n`)
+await page.waitForTimeout(350)
+r.afterTrailingNewlinePaste = await blocksData()
+const chain6 = assertFormatChain(r.afterTrailingNewlinePaste, 'plain-with-trailing-newline')
+r.trailingNewlinePasteOk = chain6.h2Ok && chain6.bulOk && chain6.numOk && chain6.typesPresent
+  && !r.afterTrailingNewlinePaste.some((b) => b.type === 'text' && !b.html.startsWith('<b>') && b.text === '二级标题红字大字')
+
+// ⑫ 焦点不在编辑器时 Cmd+A 产生页面级原生选区：点空白区域必须取消选中与高亮
+await reset()
+r.pageSelBefore = await page.evaluate(() => {
+  const sel = window.getSelection()
+  sel.removeAllRanges()
+  const range = document.createRange()
+  range.selectNodeContents(document.body)
+  sel.addRange(range)
+  return sel.rangeCount > 0 && !sel.isCollapsed
+})
+const blankScroll = await page.evaluate(() => {
+  const scroll = document.querySelector('.fw-doc-scroll')
+  const rect = scroll.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.bottom - 10 }
+})
+await page.mouse.click(blankScroll.x, blankScroll.y)
+await page.waitForTimeout(220)
+r.pageSelAfterBlank = await page.evaluate(() => {
+  const sel = window.getSelection()
+  return Boolean(sel && sel.rangeCount && !sel.isCollapsed)
+})
+r.pageSelectionCancelOk = r.pageSelBefore && !r.pageSelAfterBlank
+
+// ⑬ 点在块留白（非 contenteditable）后 Cmd+A：走整篇文档选区并可被空白点击取消
+await reset()
+const padPt = await page.evaluate(() => {
+  const el = document.querySelector('.kb-be-block[data-block-id="h2"]')
+  const rect = el.getBoundingClientRect()
+  return { x: rect.left + 2, y: rect.top + rect.height / 2 }
+})
+await page.mouse.click(padPt.x, padPt.y)
+await page.waitForTimeout(120)
+await page.keyboard.press('Meta+a')
+await page.waitForTimeout(200)
+r.docSelectAfterPad = await page.evaluate(() => ({
+  hl: typeof CSS !== 'undefined' && CSS.highlights ? [...CSS.highlights.keys()] : [],
+  pageNative: (() => { const s = window.getSelection(); return Boolean(s && s.rangeCount && !s.isCollapsed && !document.querySelector('.kb-be-editor')?.contains(s.getRangeAt(0).commonAncestorContainer)) })(),
+}))
+await page.mouse.click(blankScroll.x, blankScroll.y)
+await page.waitForTimeout(220)
+r.docSelectCleared = await page.evaluate(() => {
+  const sel = window.getSelection()
+  const keys = typeof CSS !== 'undefined' && CSS.highlights ? [...CSS.highlights.keys()] : []
+  return { selCollapsed: !sel || !sel.rangeCount || sel.isCollapsed, keys }
+})
+r.pointerSelectOk = r.docSelectAfterPad.hl.includes('kb-cross-selection')
+  && !r.docSelectAfterPad.pageNative
+  && r.docSelectCleared.selCollapsed
+  && !r.docSelectCleared.keys.includes('kb-cross-selection')
+
+// ⑭ 选中高亮可取消：复制后立即清除；点空白区取消；Esc 取消
 await reset()
 await drag('h2', 0, 'num', 5)
 const hlKeys = () => page.evaluate(() => (typeof CSS !== 'undefined' && CSS.highlights ? [...CSS.highlights.keys()] : []))
@@ -328,7 +398,8 @@ r.errors = errors
 console.log(JSON.stringify(r, null, 2))
 const ok = errors.length === 0 && r.copyClipOk && r.copyPasteOk && r.cutPasteOk && r.menuPasteOk
   && r.menuConsistencyOk && r.inlinePasteOk && r.singleOk && r.extOk && r.persistOk
-  && r.strippedPasteOk && r.wrappedPasteOk && r.highlightCancelOk
+  && r.strippedPasteOk && r.wrappedPasteOk && r.trailingNewlinePasteOk
+  && r.pageSelectionCancelOk && r.pointerSelectOk && r.highlightCancelOk
 console.log(ok ? '\nE2E PASS: 跨段富文本剪切板格式保留 + 右键与快捷键一致 + 单段/外部粘贴回归' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)

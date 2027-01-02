@@ -18,6 +18,7 @@ import { escapeHtml, makeBlock } from '../../lib/blocks'
 import { pasteLines } from './blockEditing'
 import {
   KB_BLOCKS_MIME,
+  blocksFromPieces,
   mergeClipboardPieces,
   parseClipboardPayload,
   piecesToHtml,
@@ -52,6 +53,14 @@ export interface SelectionEngineCallbacks {
 
 const CROSS_HIGHLIGHT = 'kb-cross-selection'
 const DRAG_THRESHOLD = 3
+
+/** 事件目标可能是 document/文本节点等非元素：安全取最近元素匹配 */
+function closestElement(target: EventTarget | null, selector: string): HTMLElement | null {
+  if (!target || !(target as Node).nodeType) return null
+  const node = target as Node
+  const el = node.nodeType === 1 ? node as HTMLElement : node.parentElement
+  return el && typeof el.closest === 'function' ? el.closest<HTMLElement>(selector) : null
+}
 
 /** 可编辑内容根：正文块 / 图片说明 */
 export function blockEditRoot(el: HTMLElement): HTMLElement | null {
@@ -461,6 +470,8 @@ export class SelectionEngine {
   private dragAnchor: DocPoint | null = null
   private downX = 0
   private downY = 0
+  /** 最近一次指针按下落在编辑器内：焦点意外落到 body 时 Cmd/Ctrl+A 仍按整篇文档选区处理 */
+  private pointerInEditor = false
   private selectLock: { prev: string; prevTouch: string } | null = null
   private cleanups: Array<() => void> = []
 
@@ -503,7 +514,7 @@ export class SelectionEngine {
       window.addEventListener(type, fn, capture)
       this.cleanups.push(() => window.removeEventListener(type, fn, capture))
     }
-    on(editor, 'mousedown', (e) => this.onMouseDown(e), true)
+    on(editor, 'mousedown', (e) => { this.pointerInEditor = true; this.onMouseDown(e) }, true)
     on(document, 'mousedown', (e) => this.onDocMouseDown(e), true)
     on(document, 'touchstart', (e) => this.onDocTouch(e), true)
     on(document, 'focusin', (e) => this.onDocFocus(e), true)
@@ -553,7 +564,7 @@ export class SelectionEngine {
   }
 
   private crossKeepSelection(target: HTMLElement | null): boolean {
-    return Boolean(target?.closest('.kb-be-toolbar, .kb-be-popover, .kb-be-color-panel, .kb-be-style-menu, .kb-be-slash, .kb-be-mention-menu, .kb-be-attach-modal, .be-lightbox, .kb-be-image-grip, .kb-inline-img-grip'))
+    return Boolean(closestElement(target, '.kb-be-toolbar, .kb-be-popover, .kb-be-color-panel, .kb-be-style-menu, .kb-be-slash, .kb-be-mention-menu, .kb-be-attach-modal, .be-lightbox, .kb-be-image-grip, .kb-inline-img-grip'))
   }
   private scrollHost(): HTMLElement | null {
     return this.cb.getContainer()?.closest<HTMLElement>('.fw-doc-scroll, .kb-immersive-scroll') ?? null
@@ -751,6 +762,10 @@ export class SelectionEngine {
       this.overlay.remove()
       this.overlay = null
     }
+    // 兜底：异常中断/重复挂载可能留下孤儿覆盖层节点，点空白后统一清扫，避免高亮残留
+    try {
+      document.querySelectorAll('.kb-cross-overlay').forEach((node) => node.remove())
+    } catch { /* 忽略 */ }
   }
 
   /** 统一呈现一份 DocSelection；块内用原生 Range、跨块用 Highlight/覆盖层 */
@@ -829,6 +844,11 @@ export class SelectionEngine {
     const nativeInEditor = Boolean(native?.rangeCount && editor?.contains(native.getRangeAt(0).commonAncestorContainer))
     const activeInEditor = Boolean(editor && document.activeElement && editor.contains(document.activeElement))
     this.clear(caretAt || nativeInEditor || activeInEditor ? { caretAt, collapseNative: true } : {})
+    // 原生选区跨出编辑器（例如焦点不在编辑器时 Cmd+A 选中整页）：commonAncestor 不在编辑器内，
+    // 上面的 clear 不会折叠它；这里统一清掉，保证点空白/Esc/失焦后页面级选中也一定消失。
+    if (native?.rangeCount && !native.isCollapsed) {
+      try { native.removeAllRanges() } catch { try { native.collapseToEnd() } catch { /* 忽略 */ } }
+    }
     if (caretAt) this.cancelEchoUntil = performance.now() + 260
   }
 
@@ -978,7 +998,7 @@ export class SelectionEngine {
     this.menuDismissArmed = false
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) { this.endDrag(); return }
-    const hit = target?.closest('.kb-be-block') as HTMLElement | null
+    const hit = closestElement(target, '.kb-be-block')
     const point = hit?.dataset.blockId && this.cb.getContainer()?.contains(hit)
       ? pointFromClient(this.cb.getContainer(), event.clientX, event.clientY)
         ?? { blockId: hit.dataset.blockId, offset: 0 }
@@ -1072,7 +1092,7 @@ export class SelectionEngine {
     if (mod && (key === 'c' || key === 'x') && this.hasSelection()) { this.suppressEcho(); return }
 
     // 全选：整篇文档（起点块首 → 最后一个有文字的块尾，保留末尾固有空块语义）
-    if (mod && key === 'a' && !event.shiftKey && (inEditor || focusInDoc || this.hasSelection() || nativeInEditor)) {
+    if (mod && key === 'a' && !event.shiftKey && (inEditor || focusInDoc || this.hasSelection() || nativeInEditor || this.pointerInEditor)) {
       const els = crossBlockEls(editor)
       const first = els.find((el) => { const root = blockEditRoot(el); return root && blockTextNodes(root).length > 0 })
       const last = els.slice().reverse().find((el) => { const root = blockEditRoot(el); return root && blockTextNodes(root).length > 0 })
@@ -1183,34 +1203,61 @@ export class SelectionEngine {
     if (!span || span.from.blockId === span.to.blockId) return false
     return rangeSegments(this.cb.getContainer(), span.from, span.to).every((s) => s.toString().length === 0)
   }
-  /** 跨段选中内容 → 带块级属性的富文本片段（与 text/plain 的裁剪规则完全一致） */
+  /** 跨段选中内容 → 带块级属性的富文本片段（与 text/plain 的裁剪规则完全一致）。
+   *  逐段兜底：某一段裁切异常只影响该段，绝不因单块异常让整次复制退化为纯文本。 */
   private collectClipboardPieces(): ClipboardPiece[] {
     if (this.isSeparatorOnly()) return [{ type: 'text', html: '', text: '' }]
     const span = this.span()
     if (!span) return []
-    return copySegmentEntries(this.cb.getContainer(), span.from, span.to, this.cb.getBlocks())
-      .map(({ range, block, root, startOffset, endOffset }) => {
-        const piece: ClipboardPiece = {
-          type: block?.type ?? 'text',
-          html: sliceHtmlByOffsets(root, startOffset, endOffset, this.cb.cleanHtml),
-          text: range.toString(),
-        }
-        if (block) {
-          piece.align = block.align
-          piece.indent = block.indent
-          piece.numberLabel = block.numberLabel
-          piece.quoteTitle = block.quoteTitle
-          piece.checked = block.checked
-          piece.language = block.language
-          piece.rows = block.rows
-          piece.src = block.src
-          piece.href = block.href
-          piece.docId = block.docId
-          piece.imgWidth = block.imgWidth
-          piece.attachments = block.attachments
-        }
-        return piece
+    const entries = copySegmentEntries(this.cb.getContainer(), span.from, span.to, this.cb.getBlocks())
+    return entries.map(({ range, block, root, startOffset, endOffset }) => {
+      let html = ''
+      let text = ''
+      try {
+        html = sliceHtmlByOffsets(root, startOffset, endOffset, this.cb.cleanHtml)
+      } catch { html = '' }
+      try {
+        text = range.toString()
+      } catch { text = '' }
+      return this.pieceOf(block, html, text)
+    })
+  }
+  /** 降级片段：DOM 偏移切片失败时直接克隆选区片段，仍保留块类型与块级属性 */
+  private collectFallbackPieces(): ClipboardPiece[] {
+    try {
+      const span = this.span()
+      if (!span) return []
+      const entries = copySegmentEntries(this.cb.getContainer(), span.from, span.to, this.cb.getBlocks())
+      return entries.map(({ range, block }) => {
+        let html = ''
+        let text = ''
+        try {
+          const holder = document.createElement('div')
+          holder.appendChild(range.cloneContents())
+          html = this.cb.cleanHtml(holder)
+          text = range.toString() || holder.textContent || ''
+        } catch { /* 空片段 */ }
+        return this.pieceOf(block, html, text)
       })
+    } catch { return [] }
+  }
+  private pieceOf(block: DocBlock | undefined, html: string, text: string): ClipboardPiece {
+    const piece: ClipboardPiece = { type: block?.type ?? 'text', html, text }
+    if (block) {
+      piece.align = block.align
+      piece.indent = block.indent
+      piece.numberLabel = block.numberLabel
+      piece.quoteTitle = block.quoteTitle
+      piece.checked = block.checked
+      piece.language = block.language
+      piece.rows = block.rows
+      piece.src = block.src
+      piece.href = block.href
+      piece.docId = block.docId
+      piece.imgWidth = block.imgWidth
+      piece.attachments = block.attachments
+    }
+    return piece
   }
   private onCopy(event: ClipboardEvent) {
     // 系统右键菜单的复制/剪切可能发生在同块原生选区上，先释放右键冻结，避免后续失焦不清理
@@ -1219,23 +1266,28 @@ export class SelectionEngine {
     if (!this.isCross) return
     let pieces: ClipboardPiece[] = []
     let text = ''
-    let degraded = false
     try {
       const sepOnly = this.isSeparatorOnly()
       pieces = this.collectClipboardPieces()
       text = sepOnly ? '\n' : piecesToPlainText(pieces)
-    } catch { degraded = true }
-    if (degraded) {
-      // 单点异常兜底：至少写纯文本并照常清选区，绝不因一次裁切失败让复制整体失效、高亮卡死
+    } catch { pieces = [] }
+    if (!pieces.length) {
+      // 逐段兜底：仍写出带块属性的片段，绝不静默退化为「只有纯文本」
+      try {
+        pieces = this.collectFallbackPieces()
+        text = piecesToPlainText(pieces)
+      } catch { pieces = [] }
+    }
+    if (!text) {
       try { text = this.copySegments().map((s) => s.toString()).join('\n') } catch { text = '' }
     }
     event.preventDefault()
     try { event.clipboardData?.setData('text/plain', text) } catch { /* 忽略 */ }
-    if (!degraded) {
+    if (pieces.length) {
       // 自定义 MIME 与 text/html 双通道：系统右键菜单经 OS 剪贴板丢自定义 MIME 时由 HTML 兜底
       try { event.clipboardData?.setData('text/html', piecesToHtml(pieces)) } catch { /* 富文本写入失败不影响纯文本复制 */ }
       try { event.clipboardData?.setData(KB_BLOCKS_MIME, serializeClipboardPayload(pieces)) } catch { /* 部分环境不支持自定义 MIME */ }
-      // 第三通道：同页 sessionStorage 缓存，Safari/WebView 双通道全失时按纯文本匹配无损还原
+      // 第三通道：缓存载荷（session/localStorage + 内存），剪贴板双通道全失时按纯文本匹配无损还原
       try { stashClipboardPayload(text, serializeClipboardPayload(pieces)) } catch { /* 隐私模式等场景忽略 */ }
     }
     if (event.type === 'cut') {
@@ -1342,7 +1394,12 @@ export class SelectionEngine {
     const separatorOnly = /^\r?\n$/.test(text)
       || /^<div[^>]*data-kb-cross="1"[^>]*>\s*(?:<br\s*\/?>)?\s*<\/div>$/i.test(html.trim())
     const target = event.target as HTMLElement | null
-    const inEditor = Boolean(this.cb.getContainer()?.contains(target ?? null))
+    const container = this.cb.getContainer()
+    // 粘贴目标可能是 body（焦点不在 contenteditable 但光标仍在文档内），两种都按编辑器内粘贴处理
+    const inEditor = Boolean(
+      container?.contains(target ?? null)
+      || (document.activeElement && container?.contains(document.activeElement) && !closestElement(target, 'input, textarea')),
+    )
     // 内部富文本载荷优先无损还原：跨段选区替换与单段光标插入走同一条路径；
     // 剪贴板双通道全失（Safari/WebView 剥离自定义 MIME 并改写 HTML）时按纯文本匹配缓存兜底
     let payload = inEditor ? readClipboardPayload(clipboard) : null
@@ -1355,7 +1412,7 @@ export class SelectionEngine {
     if (payload && !separatorOnly) {
       event.preventDefault()
       event.stopPropagation()
-      const caret = this.applyRichPaste(payload) ?? this.applyEdit(text)
+      const caret = this.applyRichPaste(payload) ?? this.insertPiecesFallback(payload.pieces) ?? this.applyEdit(text)
       if (caret) this.focusCaret(caret)
       return
     }
@@ -1368,6 +1425,33 @@ export class SelectionEngine {
       ? (this.isCross ? this.applyEdit(null, { breakMode: 'paragraph' }) : this.insertParagraphBreakAtCaret())
       : this.applyEdit(text)
     if (caret) this.focusCaret(caret)
+  }
+  /** 对外：按内部载荷执行富文本粘贴（供 React 层兜底调用，避免宿主绕过引擎时退化为纯文本拆块） */
+  pasteRichPayload(payload: ClipboardPayload): boolean {
+    const caret = this.applyRichPaste(payload) ?? this.insertPiecesFallback(payload.pieces)
+    if (!caret) return false
+    this.focusCaret(caret)
+    return true
+  }
+  /** 富文本落库兜底：DOM 上下文异常（如光标所在块尚未渲染进列表）导致选区切片失败时，
+   *  直接按片段负载成块插入，保证类型/行内样式/缩进/编号等格式不丢。 */
+  private insertPiecesFallback(pieces: ClipboardPiece[]): CaretTarget | null {
+    try {
+      if (!pieces.length) return null
+      const container = this.cb.getContainer()
+      const all = this.cb.getBlocks()
+      if (!container || !all.length) return null
+      const created = blocksFromPieces(pieces)
+      if (!created.length) return null
+      const point = caretPoint(container)
+      let idx = point ? all.findIndex((b) => b.id === point.blockId) : -1
+      if (idx < 0) idx = all.length - 1
+      const next = [...all.slice(0, idx + 1), ...created, ...all.slice(idx + 1)]
+      this.cb.commit(next)
+      this.clear()
+      const last = created[created.length - 1]
+      return { blockId: last.id, offset: (last.text ?? '').length }
+    } catch { return null }
   }
 
   // ===== 状态维护 =====
@@ -1458,7 +1542,14 @@ export class SelectionEngine {
     const target = event.target as HTMLElement | null
     if (this.crossKeepSelection(target)) return
     if (target && this.cb.getContainer()?.contains(target)) return
+    this.pointerInEditor = false
     this.cancelSelection()
+    // 页面级原生选区（焦点不在编辑器时 Cmd+A 选中整页等）与输入框外的选区：点任意空白一律清掉，
+    // 避免「选中高亮点了空白还消不掉」
+    const sel = window.getSelection()
+    if (sel?.rangeCount && !sel.isCollapsed && !closestElement(target, 'input, textarea, select, [contenteditable="true"]')) {
+      try { sel.removeAllRanges() } catch { try { sel.collapseToEnd() } catch { /* 忽略 */ } }
+    }
   }
   private onDocTouch(event: TouchEvent) {
     const target = event.target as HTMLElement | null

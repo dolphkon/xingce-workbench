@@ -2392,3 +2392,13 @@ d1c3c90 feat: 优化同步配色并将主题字号设置移入设置面板
 - **修复 3（onCopy 异常兜底）**：`onCopy` 整体重构为 try/catch——载荷收集失败时降级为纯文本复制（`copySegments` 拼接），保证 `preventDefault`、三通道/缓存写出跳过但不中断，且 `clear()`（高亮清理 + 光标折叠）总是执行；剪切路径同样兜底。任何单点异常都不会再让复制整体失效或选中高亮卡死。
 - **修复 4（高亮清除重绘兜底）**：`clearOverlay()` 对 CSS Custom Highlight 先 `set(空 Highlight)` 强制重绘再 `delete`，规避部分内核「删除已登记 Highlight 不重绘」的问题；overlay 路径不变。
 - **回归**：`test-clipboard-blocks.mjs` 新增同页缓存 4 组断言（命中/不一致拒绝/尾部差异拒绝/损坏安全）纳入 `test:blocks`；`e2e-cross-format-clipboard.mjs` 扩至 12 组——新增 ⑨ 双通道剥离仅剩纯文本时按缓存无损还原、⑩ meta+wrapper 包裹 HTML 通道还原、⑪ 高亮生命周期（选中可见 → 复制后清除 → 点空白取消 → Esc 取消）。`typecheck`/`test:blocks`/`test:refine`/`build` 全绿；跨段/选区/剪贴板相关 13 组 E2E 全 PASS。
+
+**本轮（2027-01-02 · 跨段复制格式丢失与选中高亮无法取消的彻底修复）**：用户反馈上一轮修复后问题仍在（复制粘贴后标题/加粗/列表全部丢失；选中或复制后点空白区域高亮消不掉）。
+- **根因 1（格式丢失链路）**：粘贴时只要引擎拿不到内部富文本载荷，就会落入 `BlockEditor.handlePaste` 的「多行纯文本拆块」分支（`onPastePlainText`）或引擎 `applyEdit(text)`，把整段降级为普通文本块——截图字体跨度实测：标题由 bold 20px 变 17.7px 正文、加粗消失、无列表，与纯文本拆块完全一致。触发载荷缺失的原因组合：① 上一轮 `onCopy` 兜底在 `collectClipboardPieces` 任一异常时 `degraded=true`，**只写 text/plain，不写 html/自定义 MIME/缓存**；② 缓存匹配要求纯文本严格相等，宿主/系统剪贴板追加尾部换行、CRLF、NBSP 即失效；③ 缓存仅 sessionStorage，跨页签不可见；④ 宿主剥离标准通道时没有任何保底。
+- **根因 2（高亮无法取消）**：`cancelSelection()` 仅在原生选区 `commonAncestor` 落在编辑器内时折叠；焦点在编辑器外按 Cmd+A 产生**页面级原生选区**时点空白不折叠，且点块留白（非 contenteditable）时 Cmd+A 同样落成整页原生选区；覆盖层异常时可能残留孤儿节点。
+- **修复（最小范围、多点加固）**：
+  1. `clipboardBlocks.ts`：缓存匹配引入 `canonicalPlain` 归一化（CRLF/行分隔符/NBSP/行尾空白/尾部换行）；缓存三层落地（内存 → sessionStorage → localStorage，TTL 5 分钟），跨页签与隐私模式均可还原；新增 `blocksFromPieces()` 片段独立成块兜底。
+  2. `selectionEngine.ts`：`collectClipboardPieces` 逐段 try/catch（单块异常不再拖垮整次复制），新增 `collectFallbackPieces`（`cloneContents` 兜底仍带块属性），**任何降级路径都会写 html + 自定义 MIME + 缓存**；`onPaste` 富文本路径失败时依次走 `insertPiecesFallback`（按片段成块入库，不动 DOM 切片）再退 `applyEdit`；`inEditor` 兼容粘贴目标为 body 但焦点仍在文档内；对外新增 `pasteRichPayload` 供 React 兜底调用。
+  3. `BlockEditor.tsx`：`handlePaste` 遇到 `data-kb-cross` 内部 HTML **绝不再走纯文本拆块**——先交引擎 `pasteRichPayload` 按片段还原，还原失败交浏览器默认粘贴；外部多行纯文本拆块行为不变。
+  4. 选中取消：`cancelSelection` 末尾对任何残留原生选区（含页面级）统一 `removeAllRanges`；`onDocMouseDown` 左键点编辑器外（非输入/contenteditable）一律清原生选区；`clearOverlay` 清扫孤儿 `.kb-cross-overlay`；新增 `pointerInEditor` 标记——在块留白（非 editable）点击后 Cmd+A 也走整篇文档选区而非整页选区；`closestElement` 安全包装避免非元素事件目标抛错。
+- **回归**：`test-clipboard-blocks.mjs` 新增缓存归一化（尾部换行/CRLF/NBSP/内容差异）、localStorage 写入、`blocksFromPieces` 断言；`e2e-cross-format-clipboard.mjs` 扩至 15 组——新增 ⑪ 纯文本追加 CRLF+尾部换行缓存还原、⑫ 页面级原生选区点空白取消、⑬ 块留白点击后 Cmd+A 走文档选区并可取消。`typecheck`/`test:blocks`/`test:refine`/`build` 全绿；跨段/选区/剪贴板相关 14 组 E2E 全 PASS（一度因 `target?.closest` 非元素报错，已用 `closestElement` 修复并复测通过）。

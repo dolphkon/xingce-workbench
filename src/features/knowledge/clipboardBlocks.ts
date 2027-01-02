@@ -188,29 +188,66 @@ export function piecesToPlainText(pieces: ClipboardPiece[]): string {
 
 // ===== 同页复制缓存 =====
 // Safari / 部分内核 / WebView 会同时剥掉自定义 MIME 并改写 text/html，导致内部富文本
-// 载荷双通道全失、粘贴退化为纯文本拆块（格式全丢）。复制时在 sessionStorage 暂存一份
-// {plain, payload}，粘贴时剪贴板读不到载荷但纯文本与缓存完全一致即无损还原。
+// 载荷双通道全失、粘贴退化为纯文本拆块（格式全丢）。复制时暂存一份 {plain, payload}，
+// 粘贴时剪贴板读不到载荷但纯文本与缓存一致即无损还原。
+// 三处落地：sessionStorage（同页签）、localStorage（跨页签，5 分钟）、内存（隐私模式/存储受限）。
 const CLIP_CACHE_KEY = 'xingce-clip-payload-v1'
 const CLIP_CACHE_TTL = 5 * 60 * 1000
 
-export function stashClipboardPayload(plain: string, payload: string): void {
+interface ClipCacheEntry { plain: string; payload: string; at?: number }
+
+let memoryCache: ClipCacheEntry | null = null
+
+/** 纯文本归一化：CRLF/行分隔符/NBSP 与行尾空白差异不影响匹配，宿主追加尾部换行也能命中 */
+const canonicalPlain = (s: string): string =>
+  s.replace(/\r\n?/g, '\n')
+    .replace(/[\u2028\u2029]/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+$/gm, '')
+    .trim()
+
+function parseCacheEntry(raw: string | null): ClipCacheEntry | null {
+  if (!raw) return null
   try {
-    sessionStorage.setItem(CLIP_CACHE_KEY, JSON.stringify({ plain, payload, at: Date.now() }))
-  } catch { /* 隐私模式 / 配额受限时静默忽略 */ }
+    const obj = JSON.parse(raw) as Partial<ClipCacheEntry>
+    if (typeof obj.plain !== 'string' || typeof obj.payload !== 'string') return null
+    if (obj.at && Date.now() - obj.at > CLIP_CACHE_TTL) return null
+    return { plain: obj.plain, payload: obj.payload, at: obj.at }
+  } catch { return null }
+}
+
+function matchCache(entry: ClipCacheEntry | null, plain: string): string | null {
+  if (!entry) return null
+  const want = canonicalPlain(plain)
+  if (!want || !entry.plain) return null
+  return canonicalPlain(entry.plain) === want ? entry.payload : null
+}
+
+export function stashClipboardPayload(plain: string, payload: string): void {
+  const entry: ClipCacheEntry = { plain, payload, at: Date.now() }
+  memoryCache = entry
+  const raw = JSON.stringify(entry)
+  try { sessionStorage.setItem(CLIP_CACHE_KEY, raw) } catch { /* 隐私模式 / 配额受限时忽略 */ }
+  try { localStorage.setItem(CLIP_CACHE_KEY, raw) } catch { /* 同上 */ }
 }
 
 export function readCachedPayload(plain: string): string | null {
   if (!plain || plain.length > MAX_RAW) return null
-  try {
-    const raw = sessionStorage.getItem(CLIP_CACHE_KEY)
-    if (!raw) return null
-    const cache = JSON.parse(raw) as { plain?: string; payload?: string; at?: number }
-    if (typeof cache.plain !== 'string' || typeof cache.payload !== 'string') return null
-    if (cache.at && Date.now() - cache.at > CLIP_CACHE_TTL) return null
-    const norm = (s: string) => s.replace(/\r\n/g, '\n')
-    if (norm(cache.plain) !== norm(plain)) return null
-    return cache.payload
-  } catch { return null }
+  // 内存 → sessionStorage → localStorage：覆盖同页、隐私模式、跨页签粘贴
+  let hit = matchCache(memoryCache, plain)
+  if (hit) return hit
+  for (const storage of [safeStorage('sessionStorage'), safeStorage('localStorage')]) {
+    if (!storage) continue
+    try {
+      hit = matchCache(parseCacheEntry(storage.getItem(CLIP_CACHE_KEY)), plain)
+      if (hit) return hit
+    } catch { /* 存储不可用或损坏，继续下一层 */ }
+  }
+  return null
+}
+
+function safeStorage(name: 'sessionStorage' | 'localStorage'): Storage | null {
+  try { return (window as unknown as Record<string, Storage | undefined>)[name] ?? null } catch { return null }
 }
 
 export interface MergeContext {
@@ -246,6 +283,15 @@ function pieceToBlock(piece: ClipboardPiece, html: string, text: string, reuseId
     }
   }
   return base
+}
+
+/** 载荷片段 → 独立块（富文本落库兜底：DOM 切片失败时仍按片段类型与属性成块） */
+export function blocksFromPieces(pieces: ClipboardPiece[]): DocBlock[] {
+  return pieces.slice(0, MAX_PIECES).map((raw) => {
+    const piece = normalizePiece(raw)
+    if (!piece) return makeBlock('text', '', '')
+    return pieceToBlock(piece, sanitizeClipboardHtml(piece.html), piece.text)
+  })
 }
 
 /**

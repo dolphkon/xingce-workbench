@@ -8,6 +8,7 @@ import {
   type DocPoint, type OrderedSpan, type SelectionSnapshot,
 } from './selectionEngine'
 import { normalizeFormulaText } from './formulaText'
+import { htmlToPieces } from './clipboardBlocks'
 import { recognizeImage } from '../../lib/ocr'
 import { numberLabels, normalizeNumberLabel } from '../../lib/numberLabels'
 import { formatBytes } from '../../lib/docFile'
@@ -515,6 +516,8 @@ interface BlockItemProps {
   onMergeWithNext: () => void
   /** 纯文本粘贴（含多行）：交给父级按段落块插入，跨块选区粘贴也走同一条路径 */
   onPastePlainText: (text: string) => void
+  /** 内部富文本 HTML 粘贴兜底：交给选区引擎按片段还原块类型与格式，成功返回 true */
+  onPasteInternalHtml: (html: string) => boolean
   /** Ctrl/Cmd+Alt+↑/↓ 调整块顺序，替代悬浮拖拽手柄 */
   onMove: (delta: -1 | 1) => void
   onEnter: () => void
@@ -554,7 +557,7 @@ function blockItemEqual(prev: BlockItemProps, next: BlockItemProps): boolean {
 
 const BlockItem = memo(function BlockItem({
   block, total, numberLabel, docs, fileDocs, slashActive, showHeadingLevel, slashDismissedQuery, onSlashDismiss, onUpdate, onDelete, onRestoreToText, onExitList,
-  onMergeWithPrevious, onMergeWithNext, onPastePlainText, onMove, onEnter,
+  onMergeWithPrevious, onMergeWithNext, onPastePlainText, onPasteInternalHtml, onMove, onEnter,
   onSlash, onNavigateDoc,
   autoOpenAttach, onCancelEmptyAttach, onOpenFile, onOpenImage, onMention, mentionActive, updateCell, addRow, addCol,
 }: BlockItemProps) {
@@ -919,10 +922,14 @@ const BlockItem = memo(function BlockItem({
       // 带真实标签的富文本（Word / 网页 / 编辑器内部复制）保留浏览器默认行为；
       // 纯文本多行则拆成独立段落块——否则 n 行文字挤在一个 contenteditable 里，
       // 后续无法单独删除/排序某一行，看起来像「粘贴失灵」。
-      // 内部跨段复制带 data-kb-cross 标记：内容是「每段一个 <div>」，走纯文本拆块
-      // 才能还原为逐块段落；当作外部富文本交给浏览器会把整段塞进一个块，破坏段距。
+      // 内部跨段复制带 data-kb-cross 标记：绝不走纯文本拆块（会丢标题/加粗/列表/缩进）。
+      // 引擎已处理时不会到这里；这里只做兜底：按 HTML 片段还原富文本块，解析不出则交回浏览器默认粘贴。
       const internalCross = /data-kb-cross/.test(html)
-      const hasRichHtml = !internalCross && /<\s*[a-z][\s\S]*>/i.test(html)
+      if (internalCross) {
+        if (onPasteInternalHtml(html)) event.preventDefault()
+        return
+      }
+      const hasRichHtml = /<\s*[a-z][\s\S]*>/i.test(html)
       // 图片说明 / 附件说明是单行元数据，多行粘贴不该把正文拆出新的段落块
       const canSplit = block.type !== 'image' && block.type !== 'attachment'
       if (canSplit && !hasRichHtml && pasteLines(plain).length > 1) {
@@ -2683,6 +2690,10 @@ export default function BlockEditor({ blocks, docs = [], fileDocs = [], onChange
           onMergeWithPrevious={() => mergeWithPrevious(block.id)}
           onMergeWithNext={() => mergeWithNext(block.id)}
           onPastePlainText={(text) => pastePlainTextIntoBlock(block.id, text)}
+          onPasteInternalHtml={(html) => {
+            const payload = htmlToPieces(html)
+            return Boolean(payload && engineRef.current?.pasteRichPayload(payload))
+          }}
           onMove={(delta) => reorderBlock(block.id, delta)}
           onEnter={() => handleEnter(block)}
           onSlash={setSlash}
