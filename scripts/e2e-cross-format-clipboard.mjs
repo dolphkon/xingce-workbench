@@ -252,7 +252,65 @@ r.extBlocks = await blocksData()
 r.extOk = r.extBlocks.some((b) => b.text === '外部行一' && b.type === 'text')
   && r.extBlocks.some((b) => b.text?.includes('外部行二') && b.type === 'text')
 
-// ⑧ 刷新后格式持久化
+// ⑨ Safari/WebView 场景：剪贴板双通道全失（仅剩 text/plain），按同页缓存无损还原富文本
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(200)
+const stripPlain = (await page.evaluate(() => window.__clip.plain)) ?? ''
+const fireStrippedPaste = () => page.evaluate((plain) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', plain)
+  const target = document.querySelector('.kb-be-block[data-block-id="dst"] .kb-be-content')
+  target.focus()
+  target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+}, stripPlain)
+await fireStrippedPaste()
+await page.waitForTimeout(350)
+r.afterStrippedPaste = await blocksData()
+const chain4 = assertFormatChain(r.afterStrippedPaste, 'stripped-paste')
+r.strippedPasteOk = chain4.h2Ok && chain4.bulOk && chain4.numOk && chain4.typesPresent
+
+// ⑩ OS 剪贴板改写 HTML（meta 前缀 + Apple-interchange wrapper）：任意层级查找 data-kb-cross 仍可还原
+await reset()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(200)
+const menuHtml2 = (await page.evaluate(() => window.__clip.html)) ?? ''
+const menuPlain2 = (await page.evaluate(() => window.__clip.plain)) ?? ''
+await fireSystemMenuPaste(menuPlain2, `<meta charset='utf-8'><span class="Apple-interchange-newline">${menuHtml2}</span>`)
+await page.waitForTimeout(350)
+r.afterWrappedPaste = await blocksData()
+const chain5 = assertFormatChain(r.afterWrappedPaste, 'wrapped-paste')
+r.wrappedPasteOk = chain5.h2Ok && chain5.bulOk && chain5.numOk && chain5.typesPresent
+
+// ⑪ 选中高亮可取消：复制后立即清除；点空白区取消；Esc 取消
+await reset()
+await drag('h2', 0, 'num', 5)
+const hlKeys = () => page.evaluate(() => (typeof CSS !== 'undefined' && CSS.highlights ? [...CSS.highlights.keys()] : []))
+r.hlAfterSelect = await hlKeys()
+await page.keyboard.press('Meta+c')
+await page.waitForTimeout(200)
+r.hlAfterCopy = await hlKeys()
+await drag('h2', 0, 'num', 5)
+const blankPt = await page.evaluate(() => {
+  const editor = document.querySelector('.kb-be-editor')
+  const rect = editor.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.bottom - 6 }
+})
+await page.mouse.click(blankPt.x, blankPt.y)
+await page.waitForTimeout(200)
+r.hlAfterBlank = await hlKeys()
+await drag('h2', 0, 'num', 5)
+await page.keyboard.press('Escape')
+await page.waitForTimeout(200)
+r.hlAfterEsc = await hlKeys()
+r.highlightCancelOk = r.hlAfterSelect.includes('kb-cross-selection')
+  && !r.hlAfterCopy.includes('kb-cross-selection')
+  && !r.hlAfterBlank.includes('kb-cross-selection')
+  && !r.hlAfterEsc.includes('kb-cross-selection')
+
+// ⑫ 刷新后格式持久化
 await page.reload()
 await page.waitForSelector('.kb-be-editor')
 await page.waitForTimeout(250)
@@ -270,6 +328,7 @@ r.errors = errors
 console.log(JSON.stringify(r, null, 2))
 const ok = errors.length === 0 && r.copyClipOk && r.copyPasteOk && r.cutPasteOk && r.menuPasteOk
   && r.menuConsistencyOk && r.inlinePasteOk && r.singleOk && r.extOk && r.persistOk
+  && r.strippedPasteOk && r.wrappedPasteOk && r.highlightCancelOk
 console.log(ok ? '\nE2E PASS: 跨段富文本剪切板格式保留 + 右键与快捷键一致 + 单段/外部粘贴回归' : '\nE2E FAIL')
 await browser.close()
 process.exit(ok ? 0 : 1)

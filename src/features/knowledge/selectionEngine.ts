@@ -19,10 +19,13 @@ import { pasteLines } from './blockEditing'
 import {
   KB_BLOCKS_MIME,
   mergeClipboardPieces,
+  parseClipboardPayload,
   piecesToHtml,
   piecesToPlainText,
+  readCachedPayload,
   readClipboardPayload,
   serializeClipboardPayload,
+  stashClipboardPayload,
   type ClipboardPayload,
   type ClipboardPiece,
   type MergeResult,
@@ -733,7 +736,16 @@ export class SelectionEngine {
     }
   }
   private clearOverlay() {
-    if (this.highlightSupported) CSS.highlights.delete(CROSS_HIGHLIGHT)
+    if (this.highlightSupported) {
+      // 部分内核对「删除已登记 Highlight」不重绘：先登记空 Highlight 强制刷新再删除，
+      // 保证点空白/Esc/复制后选中高亮一定消失
+      try {
+        CSS.highlights.set(CROSS_HIGHLIGHT, new Highlight())
+        CSS.highlights.delete(CROSS_HIGHLIGHT)
+      } catch {
+        try { CSS.highlights.delete(CROSS_HIGHLIGHT) } catch { /* 忽略 */ }
+      }
+    }
     if (this.overlay) {
       this.overlay.textContent = ''
       this.overlay.remove()
@@ -1205,17 +1217,32 @@ export class SelectionEngine {
     this.contextMenuHold = false
     // 块内原生选区完全交回浏览器：保留富文本复制、双击选词、系统菜单等默认行为
     if (!this.isCross) return
-    const sepOnly = this.isSeparatorOnly()
-    const pieces = this.collectClipboardPieces()
-    const text = sepOnly ? '\n' : piecesToPlainText(pieces)
+    let pieces: ClipboardPiece[] = []
+    let text = ''
+    let degraded = false
+    try {
+      const sepOnly = this.isSeparatorOnly()
+      pieces = this.collectClipboardPieces()
+      text = sepOnly ? '\n' : piecesToPlainText(pieces)
+    } catch { degraded = true }
+    if (degraded) {
+      // 单点异常兜底：至少写纯文本并照常清选区，绝不因一次裁切失败让复制整体失效、高亮卡死
+      try { text = this.copySegments().map((s) => s.toString()).join('\n') } catch { text = '' }
+    }
     event.preventDefault()
     try { event.clipboardData?.setData('text/plain', text) } catch { /* 忽略 */ }
-    // 自定义 MIME 与 text/html 双通道：系统右键菜单经 OS 剪贴板丢自定义 MIME 时由 HTML 兜底
-    try { event.clipboardData?.setData('text/html', piecesToHtml(pieces)) } catch { /* 富文本写入失败不影响纯文本复制 */ }
-    try { event.clipboardData?.setData(KB_BLOCKS_MIME, serializeClipboardPayload(pieces)) } catch { /* 部分环境不支持自定义 MIME */ }
+    if (!degraded) {
+      // 自定义 MIME 与 text/html 双通道：系统右键菜单经 OS 剪贴板丢自定义 MIME 时由 HTML 兜底
+      try { event.clipboardData?.setData('text/html', piecesToHtml(pieces)) } catch { /* 富文本写入失败不影响纯文本复制 */ }
+      try { event.clipboardData?.setData(KB_BLOCKS_MIME, serializeClipboardPayload(pieces)) } catch { /* 部分环境不支持自定义 MIME */ }
+      // 第三通道：同页 sessionStorage 缓存，Safari/WebView 双通道全失时按纯文本匹配无损还原
+      try { stashClipboardPayload(text, serializeClipboardPayload(pieces)) } catch { /* 隐私模式等场景忽略 */ }
+    }
     if (event.type === 'cut') {
-      const caret = this.applyEdit(null)
-      if (caret) this.focusCaret(caret)
+      try {
+        const caret = this.applyEdit(null)
+        if (caret) this.focusCaret(caret)
+      } catch { this.clear() }
       return
     }
     this.clear()
@@ -1316,8 +1343,15 @@ export class SelectionEngine {
       || /^<div[^>]*data-kb-cross="1"[^>]*>\s*(?:<br\s*\/?>)?\s*<\/div>$/i.test(html.trim())
     const target = event.target as HTMLElement | null
     const inEditor = Boolean(this.cb.getContainer()?.contains(target ?? null))
-    // 内部富文本载荷优先无损还原：跨段选区替换与单段光标插入走同一条路径
-    const payload = inEditor ? readClipboardPayload(clipboard) : null
+    // 内部富文本载荷优先无损还原：跨段选区替换与单段光标插入走同一条路径；
+    // 剪贴板双通道全失（Safari/WebView 剥离自定义 MIME 并改写 HTML）时按纯文本匹配缓存兜底
+    let payload = inEditor ? readClipboardPayload(clipboard) : null
+    if (!payload && inEditor) {
+      try {
+        const cached = readCachedPayload(text)
+        payload = cached ? parseClipboardPayload(cached) : null
+      } catch { payload = null }
+    }
     if (payload && !separatorOnly) {
       event.preventDefault()
       event.stopPropagation()

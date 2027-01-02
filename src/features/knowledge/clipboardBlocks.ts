@@ -135,12 +135,15 @@ export function piecesToHtml(pieces: ClipboardPiece[]): string {
   }).join('')
 }
 
-/** 从 text/html 还原内部片段：系统右键菜单经 OS 剪贴板丢失自定义 MIME 时的核心通道 */
+/** 从 text/html 还原内部片段：系统右键菜单经 OS 剪贴板丢失自定义 MIME 时的核心通道。
+ *  OS 剪贴板回读可能改写 HTML（macOS Chrome 补 <meta> 前缀、Safari 可能套
+ *  Apple-interchange-newline 等 wrapper），因此任意层级查找 data-kb-cross 段并只取最外层。 */
 export function htmlToPieces(html: string): ClipboardPayload | null {
   if (!html || html.length > MAX_RAW || !/data-kb-cross/.test(html)) return null
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html')
-    const parts = Array.from(doc.body.children).filter((el) => el.getAttribute('data-kb-cross') === '1')
+    const all = Array.from(doc.body.querySelectorAll<HTMLElement>('[data-kb-cross="1"]'))
+    const parts = all.filter((el) => !el.parentElement?.closest('[data-kb-cross="1"]'))
     if (!parts.length) return null
     const pieces = parts.slice(0, MAX_PIECES).map((el) => {
       const piece: ClipboardPiece = {
@@ -181,6 +184,33 @@ export function readClipboardPayload(clipboard: DataTransfer | null): ClipboardP
 
 export function piecesToPlainText(pieces: ClipboardPiece[]): string {
   return pieces.map((p) => p.text).join('\n')
+}
+
+// ===== 同页复制缓存 =====
+// Safari / 部分内核 / WebView 会同时剥掉自定义 MIME 并改写 text/html，导致内部富文本
+// 载荷双通道全失、粘贴退化为纯文本拆块（格式全丢）。复制时在 sessionStorage 暂存一份
+// {plain, payload}，粘贴时剪贴板读不到载荷但纯文本与缓存完全一致即无损还原。
+const CLIP_CACHE_KEY = 'xingce-clip-payload-v1'
+const CLIP_CACHE_TTL = 5 * 60 * 1000
+
+export function stashClipboardPayload(plain: string, payload: string): void {
+  try {
+    sessionStorage.setItem(CLIP_CACHE_KEY, JSON.stringify({ plain, payload, at: Date.now() }))
+  } catch { /* 隐私模式 / 配额受限时静默忽略 */ }
+}
+
+export function readCachedPayload(plain: string): string | null {
+  if (!plain || plain.length > MAX_RAW) return null
+  try {
+    const raw = sessionStorage.getItem(CLIP_CACHE_KEY)
+    if (!raw) return null
+    const cache = JSON.parse(raw) as { plain?: string; payload?: string; at?: number }
+    if (typeof cache.plain !== 'string' || typeof cache.payload !== 'string') return null
+    if (cache.at && Date.now() - cache.at > CLIP_CACHE_TTL) return null
+    const norm = (s: string) => s.replace(/\r\n/g, '\n')
+    if (norm(cache.plain) !== norm(plain)) return null
+    return cache.payload
+  } catch { return null }
 }
 
 export interface MergeContext {

@@ -6,7 +6,17 @@ import {
   parseClipboardPayload,
   piecesToPlainText,
   mergeClipboardPieces,
+  stashClipboardPayload,
+  readCachedPayload,
 } from '../node_modules/.cache/clipboard-blocks.mjs'
+
+// Node 无 sessionStorage：单测注入内存桩
+const store = new Map()
+globalThis.sessionStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+}
 
 assert.equal(KB_BLOCKS_MIME, 'application/x-xingce-blocks')
 
@@ -124,5 +134,17 @@ assert.equal(single.caret.offset, '前标题'.length)
 // ⑦ 空输入安全返回
 assert.equal(mergeClipboardPieces({ all, lo: 0, hi: 0, head: { html: '', text: '' }, tail: { html: '', text: '' }, pieces: [] }), null)
 assert.equal(mergeClipboardPieces({ all, lo: 9, hi: 9, head: { html: '', text: '' }, tail: { html: '', text: '' }, pieces }), null)
+
+// ⑧ 同页复制缓存：纯文本精确匹配还原、不一致拒绝、无缓存拒绝
+stashClipboardPayload(piecesToPlainText(pieces), serializeClipboardPayload(pieces))
+const cachedRaw = readCachedPayload('标题\n二级项\n第一项\n引用正文\n待办')
+assert.ok(cachedRaw, '纯文本一致时应命中缓存')
+const cachedPayload = parseClipboardPayload(cachedRaw)
+assert.ok(cachedPayload && cachedPayload.pieces[0].type === 'h2' && cachedPayload.pieces[1].indent === 1)
+assert.equal(readCachedPayload('别的文本'), null, '纯文本不一致时不得命中缓存')
+assert.equal(readCachedPayload('标题\n二级项\n第一项\n引用正文\n待办 \n'), null, '尾部差异视为不同内容')
+assert.equal(readCachedPayload(''), null)
+store.set('xingce-clip-payload-v1', '{broken json')
+assert.equal(readCachedPayload('标题\n二级项\n第一项\n引用正文\n待办'), null, '缓存损坏时安全返回 null')
 
 console.log('PASS: 跨段富文本剪贴板载荷序列化、块属性还原与合并光标落点')
